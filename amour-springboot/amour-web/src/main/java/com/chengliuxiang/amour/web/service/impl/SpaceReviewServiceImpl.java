@@ -25,6 +25,7 @@ import com.chengliuxiang.amour.common.domain.mapper.SpaceReviewSubmissionMapper;
 import com.chengliuxiang.amour.common.domain.mapper.StoryChapterMapper;
 import com.chengliuxiang.amour.common.domain.mapper.StoryNodeMapper;
 import com.chengliuxiang.amour.common.enums.ResponseCodeEnum;
+import com.chengliuxiang.amour.common.event.SpaceReviewSubmittedEvent;
 import com.chengliuxiang.amour.common.exception.BizException;
 import com.chengliuxiang.amour.common.model.snapshot.AnniversaryPublicSnapshot;
 import com.chengliuxiang.amour.common.model.snapshot.HomeConfigPublicSnapshot;
@@ -41,6 +42,7 @@ import com.chengliuxiang.amour.web.service.SpaceContentAccessService;
 import com.chengliuxiang.amour.web.service.SpaceReviewService;
 import com.chengliuxiang.amour.web.utils.SpaceSnapshotComparator;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -114,6 +116,9 @@ public class SpaceReviewServiceImpl implements SpaceReviewService {
     private PhotoCategoryMapper photoCategoryMapper;
     @Resource
     private AnniversaryMapper anniversaryMapper;
+
+    @Resource
+    private ApplicationEventPublisher eventPublisher;
 
     @Override
     public Response<SpaceReviewStatusVO> getStatus() {
@@ -391,6 +396,7 @@ public class SpaceReviewServiceImpl implements SpaceReviewService {
         int itemCount = insertItems(items, submissionId);
         submissionMapper.touch(submissionId, spaceId, reviewType, revisionOf(space),
                 "申请公开空间及 " + itemCount + " 项内容", now);
+        publishSubmitted(spaceId, submissionId);
     }
 
     @Override
@@ -487,8 +493,9 @@ public class SpaceReviewServiceImpl implements SpaceReviewService {
         }
         String action = currentlyPublished
                 ? SpaceReviewConstants.ACTION_UPDATE : SpaceReviewConstants.ACTION_CREATE;
-        upsertPendingItem(spaceId, userId, itemType, itemId, action, baseRevision, snapshotJson,
-                "content:" + itemType + ":" + itemId);
+        Long submissionId = upsertPendingItem(spaceId, userId, itemType, itemId, action,
+                baseRevision, snapshotJson, "content:" + itemType + ":" + itemId);
+        publishSubmitted(spaceId, submissionId);
         String message = currentlyPublished
                 ? "修改已保存，当前广场仍展示旧版本"
                 : "已保存，等待审核后公开";
@@ -575,13 +582,14 @@ public class SpaceReviewServiceImpl implements SpaceReviewService {
                 SpaceReviewConstants.SINGLE_ITEM_ID, homeConfigSnapshot);
 
         // 空间信息与主页配置分别比较：只撤回已经恢复为公开版本的那一项，其他待审核项继续保留。
+        Long submissionId = null;
         if (spaceRestored) {
             removePendingItem(spaceId, SpaceReviewConstants.ITEM_TYPE_SPACE,
                     SpaceReviewConstants.SINGLE_ITEM_ID, RESTORED_PENDING_REASON);
         } else {
             String action = publishedSpace == null
                     ? SpaceReviewConstants.ACTION_CREATE : SpaceReviewConstants.ACTION_UPDATE;
-            upsertPendingItem(spaceId, userId, SpaceReviewConstants.ITEM_TYPE_SPACE,
+            submissionId = upsertPendingItem(spaceId, userId, SpaceReviewConstants.ITEM_TYPE_SPACE,
                     SpaceReviewConstants.SINGLE_ITEM_ID, action, revisionOf(space),
                     spaceSnapshot, changeSummary);
         }
@@ -591,12 +599,19 @@ public class SpaceReviewServiceImpl implements SpaceReviewService {
         } else {
             String action = publishedSpace == null
                     ? SpaceReviewConstants.ACTION_CREATE : SpaceReviewConstants.ACTION_UPDATE;
-            upsertPendingItem(spaceId, userId, SpaceReviewConstants.ITEM_TYPE_HOME_CONFIG,
+            Long homeConfigSubmissionId = upsertPendingItem(spaceId, userId,
+                    SpaceReviewConstants.ITEM_TYPE_HOME_CONFIG,
                     SpaceReviewConstants.SINGLE_ITEM_ID, action, revisionOf(space),
                     homeConfigSnapshot, changeSummary);
+            if (submissionId == null) {
+                submissionId = homeConfigSubmissionId;
+            }
         }
 
         boolean restored = spaceRestored && homeConfigRestored;
+        if (!restored) {
+            publishSubmitted(spaceId, submissionId);
+        }
         return SpaceContentSaveResultVO.builder()
                 .id(spaceId)
                 .published(publishedSpace != null
@@ -914,7 +929,7 @@ public class SpaceReviewServiceImpl implements SpaceReviewService {
 
     /* -------------------- 待审核项维护 -------------------- */
 
-    private void upsertPendingItem(Long spaceId, Long userId, String itemType, Long itemId,
+    private Long upsertPendingItem(Long spaceId, Long userId, String itemType, Long itemId,
                                    String action, int baseRevision, String snapshotJson,
                                    String changeSummary) {
         LocalDateTime now = LocalDateTime.now();
@@ -975,6 +990,7 @@ public class SpaceReviewServiceImpl implements SpaceReviewService {
                 itemMapper.updateSnapshot(existing.getId(), action, baseRevision, snapshotJson, now);
             }
         }
+        return submissionId;
     }
 
     private void removePendingItem(Long spaceId, String itemType, Long itemId) {
@@ -1004,6 +1020,16 @@ public class SpaceReviewServiceImpl implements SpaceReviewService {
         submissionMapper.resolve(pending.getId(), spaceId,
                 SpaceReviewConstants.STATUS_PENDING, counts.resolveSubmissionStatus(),
                 null, now, reason, now);
+    }
+
+    /**
+     * 审核提交落库后发布事件，由监听器在事务提交后异步发送邮件提醒。
+     */
+    private void publishSubmitted(Long spaceId, Long submissionId) {
+        if (spaceId == null || submissionId == null) {
+            return;
+        }
+        eventPublisher.publishEvent(new SpaceReviewSubmittedEvent(spaceId, submissionId));
     }
 
     private long zero(Long value) {

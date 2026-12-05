@@ -8,8 +8,30 @@ spring:
     multipart:
       max-file-size: 10MB # 限制单个上传文件的最大大小为 10MB。如果上传的文件大小超过这个值，将会被拒绝上传。
       max-request-size: 10MB # 限制整个上传请求的最大大小为 10MB。这包括所有上传文件的大小之和。如果请求总大小超过这个值，将会被拒绝。
+  mail:
+    # 发件邮箱使用 163 邮箱，密码处必须填写「客户端授权码」而不是登录密码。
+    host: ${MAIL_HOST:smtp.163.com}
+    port: ${MAIL_PORT:465}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    default-encoding: UTF-8
+    properties:
+      mail:
+        smtp:
+          auth: true
+          ssl:
+            enable: true
+          connectiontimeout: 10000
+          timeout: 10000
+          writetimeout: 10000
 
 amour:
+  admin-review-notify:
+    # 用户提交空间审核后立即发送邮件提醒
+    enabled: ${ADMIN_REVIEW_NOTIFY_ENABLED:true}
+    from-name: ${ADMIN_REVIEW_NOTIFY_FROM_NAME:恋语间管理后台}
+    # 邮件里「进入空间审核」按钮指向的前台地址
+    console-url: ${ADMIN_CONSOLE_URL:}
   wechat:
     # 微信小程序 AppID 和 AppSecret 仅从环境变量注入，禁止提交真实密钥。
     app-id: ${WECHAT_APP_ID:}

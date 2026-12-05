@@ -61,6 +61,15 @@
           />
         </div>
         <div class="admin-filter-actions">
+          <button
+            v-if="canConfigNotify"
+            type="button"
+            class="admin-filter-button admin-filter-button--secondary"
+            @click="openNotifyConfig"
+          >
+            <Bell class="h-3.5 w-3.5" aria-hidden="true" />
+            提醒邮箱
+          </button>
           <button type="button" class="admin-filter-button admin-filter-button--primary" @click="applyFilters">
             查询
           </button>
@@ -470,6 +479,39 @@
       </div>
     </el-drawer>
 
+    <el-dialog
+      v-model="notifyConfig.visible"
+      title="审核待办提醒邮箱"
+      width="min(520px, calc(100vw - 32px))"
+      class="admin-dialog admin-dialog-surface"
+      modal-class="admin-modal-overlay"
+      append-to-body
+    >
+      <div class="space-y-3">
+        <p class="text-sm leading-6 text-slate-600">
+          出现新的空间公开申请时，系统会向以下邮箱发送提醒。发件邮箱由服务器配置，这里只需填写收件人。
+        </p>
+        <el-input
+          v-model="notifyConfig.value"
+          type="textarea"
+          :rows="3"
+          maxlength="200"
+          show-word-limit
+          :disabled="notifyConfig.loading"
+          placeholder="例如：you@163.com，多个邮箱用英文逗号分隔"
+        />
+        <p class="text-xs leading-5 text-slate-400">
+          留空表示不发送提醒。用户提交空间审核后会立即发送邮件。
+        </p>
+      </div>
+      <template #footer>
+        <div class="flex justify-end gap-3">
+          <el-button @click="notifyConfig.visible = false">取消</el-button>
+          <el-button type="primary" :loading="notifyConfig.saving" @click="saveNotifyConfig">保存</el-button>
+        </div>
+      </template>
+    </el-dialog>
+
     <SpaceImagePreview
       :open="previewOpen"
       :images="previewImages"
@@ -482,8 +524,9 @@
 
 <script setup>
 import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { CircleCheck, CircleClose, Document, Hide, Loading, Refresh, Remove, Search, View } from '@element-plus/icons-vue'
+import { Bell, CircleCheck, CircleClose, Document, Hide, Loading, Refresh, Remove, Search, View } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import api from '@/axios'
 import {
   approveAdminSpaceReview,
   approveAdminSpaceReviewItem,
@@ -522,6 +565,78 @@ const reviewTypeOptions = [
 ]
 
 const canProcess = computed(() => hasAdminPermission(ADMIN_PERMISSIONS.SPACE_REVIEW_PROCESS))
+const canConfigNotify = computed(() => hasAdminPermission(ADMIN_PERMISSIONS.DICT_QUERY)
+  && hasAdminPermission(ADMIN_PERMISSIONS.DICT_UPDATE))
+
+// 审核提醒邮箱保存在平台配置中，键名与后端 SpaceReviewNotifyTask 保持一致。
+const NOTIFY_CONFIG_KEY = 'admin_review_notify_email'
+const notifyConfig = reactive({
+  visible: false,
+  loading: false,
+  saving: false,
+  id: null,
+  value: '',
+})
+
+function parseRecipientEmails(value) {
+  return String(value || '')
+    .split(/[,;，；\s]+/)
+    .map(item => item.trim())
+    .filter(Boolean)
+}
+
+async function openNotifyConfig() {
+  notifyConfig.visible = true
+  notifyConfig.loading = true
+  notifyConfig.id = null
+  notifyConfig.value = ''
+  try {
+    const { data } = await api.post('/admin/dict/config/list', {
+      current: 1,
+      size: 20,
+      keyword: NOTIFY_CONFIG_KEY,
+    })
+    if (!data?.success) throw new Error(data?.message || '提醒邮箱加载失败')
+    const row = (data.data?.records || []).find(item => item.configKey === NOTIFY_CONFIG_KEY)
+    if (row) {
+      notifyConfig.id = row.id
+      notifyConfig.value = row.configValue || ''
+    }
+  } catch (e) {
+    ElMessage.error(e.response?.data?.message || e.message || '提醒邮箱加载失败')
+  } finally {
+    notifyConfig.loading = false
+  }
+}
+
+async function saveNotifyConfig() {
+  const emails = parseRecipientEmails(notifyConfig.value)
+  const invalid = emails.find(email => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
+  if (invalid) {
+    ElMessage.warning(`邮箱格式不正确：${invalid}`)
+    return
+  }
+
+  notifyConfig.saving = true
+  try {
+    const { data } = await api.post('/admin/dict/config/save', {
+      id: notifyConfig.id,
+      configKey: NOTIFY_CONFIG_KEY,
+      configName: '审核待办提醒邮箱',
+      configValue: emails.join(','),
+      valueType: 'text',
+      sortOrder: 200,
+      remark: '接收空间审核待办提醒的邮箱；多个邮箱用英文逗号分隔，留空则不发送。',
+    })
+    if (!data?.success) throw new Error(data?.message || '提醒邮箱保存失败')
+    ElMessage.success(emails.length ? '提醒邮箱已保存' : '已关闭审核提醒邮件')
+    notifyConfig.visible = false
+  } catch (e) {
+    ElMessage.error(e.response?.data?.message || e.message || '提醒邮箱保存失败')
+  } finally {
+    notifyConfig.saving = false
+  }
+}
 
 const filters = reactive({
   status: null,
