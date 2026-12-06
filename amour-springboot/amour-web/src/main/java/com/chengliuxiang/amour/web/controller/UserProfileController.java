@@ -2,7 +2,10 @@ package com.chengliuxiang.amour.web.controller;
 
 import com.chengliuxiang.amour.common.aspect.ApiOperationLog;
 import com.chengliuxiang.amour.common.utils.Response;
+import com.chengliuxiang.amour.web.model.vo.user.BindEmailReqVO;
 import com.chengliuxiang.amour.web.model.vo.user.ChangePasswordReqVO;
+import com.chengliuxiang.amour.web.model.vo.user.ClearEmailReqVO;
+import com.chengliuxiang.amour.web.model.vo.user.SendEmailCodeReqVO;
 import com.chengliuxiang.amour.web.model.vo.user.UpdateUserProfileReqVO;
 import com.chengliuxiang.amour.web.model.vo.user.UserProfileVO;
 import com.chengliuxiang.amour.web.service.UserProfileService;
@@ -46,5 +49,23 @@ public class UserProfileController {
     @ApiOperationLog(description = "修改密码")
     public Response<Void> changePassword(@RequestBody @Validated ChangePasswordReqVO reqVO) {
         return userProfileService.changePassword(reqVO);
+    }
+
+    @PostMapping("/email/code/send")
+    @ApiOperationLog(description = "发送邮箱验证码")
+    public Response<Void> sendEmailCode(@RequestBody @Validated SendEmailCodeReqVO reqVO) {
+        return userProfileService.sendEmailCode(reqVO);
+    }
+
+    @PostMapping("/email/bind")
+    @ApiOperationLog(description = "绑定或更换邮箱")
+    public Response<UserProfileVO> bindEmail(@RequestBody @Validated BindEmailReqVO reqVO) {
+        return userProfileService.bindEmail(reqVO);
+    }
+
+    @PostMapping("/email/clear")
+    @ApiOperationLog(description = "清除已绑定邮箱")
+    public Response<UserProfileVO> clearEmail(@RequestBody @Validated ClearEmailReqVO reqVO) {
+        return userProfileService.clearEmail(reqVO);
     }
 }

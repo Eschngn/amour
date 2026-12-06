@@ -4,6 +4,7 @@ const TOKEN_KEY = 'amour_token'
 const USERNAME_KEY = 'amour_username'
 const DISPLAY_NAME_KEY = 'amour_display_name'
 const AVATAR_KEY = 'amour_avatar'
+const EMAIL_KEY = 'amour_email'
 const PASSWORD_SET_KEY = 'amour_password_set'
 const PERMISSIONS_KEY = 'amour_permissions'
 const VALIDATION_CACHE_MS = 30000
@@ -35,6 +36,7 @@ function getStoredAuth() {
     username: readString(USERNAME_KEY),
     displayName: readString(DISPLAY_NAME_KEY),
     avatar: readString(AVATAR_KEY),
+    email: readString(EMAIL_KEY),
     passwordSet: wx.getStorageSync(PASSWORD_SET_KEY) === true,
     permissions: Array.isArray(permissions) ? permissions.filter(item => typeof item === 'string') : [],
   }
@@ -45,6 +47,8 @@ function saveAuth(auth) {
   wx.setStorageSync(USERNAME_KEY, auth.username || '')
   wx.setStorageSync(DISPLAY_NAME_KEY, auth.displayName || '')
   wx.setStorageSync(AVATAR_KEY, auth.avatar || '')
+  // 只保存资料里的邮箱，不保存任何验证码。
+  wx.setStorageSync(EMAIL_KEY, auth.email || '')
   wx.setStorageSync(PASSWORD_SET_KEY, Boolean(auth.passwordSet))
   wx.setStorageSync(PERMISSIONS_KEY, Array.isArray(auth.permissions) ? auth.permissions : [])
   return getStoredAuth()
@@ -57,6 +61,9 @@ function updateStoredProfile(profile = {}) {
     username: typeof profile.username === 'string' ? profile.username : current.username,
     displayName: typeof profile.displayName === 'string' ? profile.displayName : current.displayName,
     avatar: typeof profile.avatar === 'string' ? profile.avatar : current.avatar,
+    email: Object.prototype.hasOwnProperty.call(profile, 'email')
+      ? (typeof profile.email === 'string' ? profile.email : '')
+      : current.email,
     passwordSet: typeof profile.passwordSet === 'boolean' ? profile.passwordSet : current.passwordSet,
     permissions: Array.isArray(profile.permissions) ? profile.permissions : current.permissions,
   })
@@ -67,6 +74,7 @@ function clearAuth() {
   wx.removeStorageSync(USERNAME_KEY)
   wx.removeStorageSync(DISPLAY_NAME_KEY)
   wx.removeStorageSync(AVATAR_KEY)
+  wx.removeStorageSync(EMAIL_KEY)
   wx.removeStorageSync(PASSWORD_SET_KEY)
   wx.removeStorageSync(PERMISSIONS_KEY)
   lastValidatedAt = 0
@@ -123,6 +131,7 @@ async function exchangeWechatCode() {
     username: typeof result.username === 'string' ? result.username.trim() : '',
     displayName: typeof result.displayName === 'string' ? result.displayName.trim() : '',
     avatar: typeof result.avatar === 'string' ? result.avatar.trim() : '',
+    email: typeof result.email === 'string' ? result.email.trim() : '',
     passwordSet: result.passwordSet === true,
     permissions: Array.isArray(result.permissions) ? result.permissions : [],
   })
@@ -138,6 +147,7 @@ async function validateStoredAuth(storedAuth) {
       username: profile && typeof profile.username === 'string' ? profile.username.trim() : '',
       displayName: profile && typeof profile.displayName === 'string' ? profile.displayName.trim() : '',
       avatar: profile && typeof profile.avatar === 'string' ? profile.avatar.trim() : '',
+      email: profile && typeof profile.email === 'string' ? profile.email.trim() : '',
       passwordSet: Boolean(profile && profile.passwordSet),
       permissions: Array.isArray(profile && profile.permissions) ? profile.permissions : storedAuth.permissions,
     })

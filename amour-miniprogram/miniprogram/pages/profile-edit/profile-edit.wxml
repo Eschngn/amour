@@ -51,6 +51,65 @@
 
       <button class="save-button" form-type="submit" loading="{{saving}}" disabled="{{saving || avatarUploading}}">保存资料</button>
     </form>
+
+    <!-- 邮箱：独立于资料表单，绑定 / 更换 / 清除都需要邮箱验证码 -->
+    <view class="field-group email-group">
+      <text class="field-label">邮箱</text>
+      <text wx:if="{{boundEmail}}" class="field-note">已绑定 {{boundEmail}}，可用于邮箱登录</text>
+      <text wx:else class="field-note">还没有绑定邮箱，绑定后可用邮箱登录</text>
+
+      <view wx:if="{{!emailEditing}}" class="email-actions">
+        <button class="ghost-button" bindtap="openBindEmail">{{boundEmail ? '更换邮箱' : '添加邮箱'}}</button>
+        <button wx:if="{{boundEmail}}" class="ghost-button danger" bindtap="openClearEmail">清除邮箱</button>
+      </view>
+
+      <view wx:else class="email-editor">
+        <input
+          wx:if="{{emailScene === 'BIND'}}"
+          class="field-input"
+          type="text"
+          value="{{emailForm.email}}"
+          maxlength="128"
+          placeholder="请输入邮箱"
+          data-field="email"
+          bindinput="onEmailInput"
+          disabled="{{emailSaving}}"
+        />
+        <text wx:else class="field-note">验证码将发送到 {{boundEmail}}</text>
+
+        <view class="code-row">
+          <input
+            class="field-input code-input"
+            type="number"
+            value="{{emailForm.code}}"
+            maxlength="6"
+            placeholder="6 位验证码"
+            data-field="code"
+            bindinput="onEmailInput"
+            disabled="{{emailSaving}}"
+          />
+          <button
+            class="code-button"
+            bindtap="onSendEmailCode"
+            disabled="{{emailCodeSending || emailCountdown > 0 || emailSaving}}"
+          >{{emailCodeSending ? '发送中' : (emailCountdown > 0 ? emailCountdown + ' 秒' : '获取验证码')}}</button>
+        </view>
+
+        <text wx:if="{{emailError}}" class="field-error">{{emailError}}</text>
+        <text wx:if="{{emailNotice}}" class="field-note">{{emailNotice}}</text>
+
+        <view class="email-actions">
+          <button
+            class="save-button email-confirm"
+            bindtap="onConfirmEmail"
+            loading="{{emailSaving}}"
+            disabled="{{emailSaving || emailCodeSending}}"
+          >确认</button>
+          <button class="ghost-button" bindtap="closeEmailEditor" disabled="{{emailSaving}}">取消</button>
+        </view>
+      </view>
+    </view>
+
     <view class="safe-bottom"></view>
   </view>
 </scroll-view>

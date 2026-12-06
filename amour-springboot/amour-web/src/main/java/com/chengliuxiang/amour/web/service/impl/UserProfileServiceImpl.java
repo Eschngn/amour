@@ -6,13 +6,20 @@ import com.chengliuxiang.amour.admin.utils.AliyunOSSUtil;
 import com.chengliuxiang.amour.common.constant.FrontendPermissionConstants;
 import com.chengliuxiang.amour.common.domain.dos.UserDO;
 import com.chengliuxiang.amour.common.domain.mapper.UserMapper;
+import com.chengliuxiang.amour.common.enums.EmailVerificationPurpose;
 import com.chengliuxiang.amour.common.enums.ResponseCodeEnum;
 import com.chengliuxiang.amour.common.exception.BizException;
+import com.chengliuxiang.amour.common.service.EmailVerificationCodeService;
 import com.chengliuxiang.amour.common.service.LoginCryptoService;
+import com.chengliuxiang.amour.common.utils.EmailUtil;
 import com.chengliuxiang.amour.common.utils.Response;
+import com.chengliuxiang.amour.web.model.vo.user.BindEmailReqVO;
 import com.chengliuxiang.amour.web.model.vo.user.ChangePasswordReqVO;
+import com.chengliuxiang.amour.web.model.vo.user.ClearEmailReqVO;
+import com.chengliuxiang.amour.web.model.vo.user.SendEmailCodeReqVO;
 import com.chengliuxiang.amour.web.model.vo.user.UpdateUserProfileReqVO;
 import com.chengliuxiang.amour.web.model.vo.user.UserProfileVO;
+import com.chengliuxiang.amour.common.notify.EmailVerificationMailer;
 import com.chengliuxiang.amour.web.service.UserProfileService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -47,6 +54,10 @@ public class UserProfileServiceImpl implements UserProfileService {
     private LoginCryptoService loginCryptoService;
     @Resource
     private AliyunOSSUtil aliyunOSSUtil;
+    @Resource
+    private EmailVerificationCodeService emailVerificationCodeService;
+    @Resource
+    private EmailVerificationMailer emailVerificationMailer;
 
     @Override
     public Response<UserProfileVO> getProfile() {
@@ -134,6 +145,99 @@ public class UserProfileServiceImpl implements UserProfileService {
         return Response.success();
     }
 
+    @Override
+    public Response<Void> sendEmailCode(SendEmailCodeReqVO reqVO) {
+        UserDO user = getCurrentUser();
+        EmailVerificationPurpose purpose = EmailVerificationPurpose.parse(reqVO.getScene());
+        if (purpose != EmailVerificationPurpose.BIND && purpose != EmailVerificationPurpose.CLEAR) {
+            throw new BizException(ResponseCodeEnum.EMAIL_VERIFY_SCENE_INVALID);
+        }
+        String subject = String.valueOf(user.getId());
+        String targetEmail;
+        if (purpose == EmailVerificationPurpose.CLEAR) {
+            // 清除时验证码发往当前已绑定地址，不接受客户端指定的邮箱。
+            targetEmail = EmailUtil.normalize(user.getEmail());
+            if (targetEmail == null) {
+                throw new BizException(ResponseCodeEnum.EMAIL_NOT_BOUND);
+            }
+        } else {
+            targetEmail = EmailUtil.normalize(reqVO.getEmail());
+            if (!EmailUtil.isValid(targetEmail)) {
+                throw new BizException(ResponseCodeEnum.EMAIL_FORMAT_INVALID);
+            }
+            if (targetEmail.equals(EmailUtil.normalize(user.getEmail()))) {
+                throw new BizException(ResponseCodeEnum.EMAIL_ALREADY_BOUND);
+            }
+            UserDO occupied = userMapper.selectAnyByEmail(targetEmail);
+            if (occupied != null && !occupied.getId().equals(user.getId())) {
+                throw new BizException(ResponseCodeEnum.EMAIL_ALREADY_BOUND);
+            }
+        }
+
+        emailVerificationCodeService.reserveSend(purpose, subject, targetEmail);
+        String code = emailVerificationCodeService.generateCode();
+        try {
+            emailVerificationMailer.sendVerificationCode(targetEmail, code, purpose);
+        } catch (BizException e) {
+            // 发送失败不能留下可被误用的验证码。
+            emailVerificationCodeService.discardCode(purpose, subject, targetEmail);
+            throw e;
+        }
+        // 只有邮件真正发出后才落库验证码摘要。
+        emailVerificationCodeService.storeCode(purpose, subject, targetEmail, code);
+        return Response.success();
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public Response<UserProfileVO> bindEmail(BindEmailReqVO reqVO) {
+        UserDO user = getCurrentUser();
+        String email = EmailUtil.normalize(reqVO.getEmail());
+        if (!EmailUtil.isValid(email)) {
+            throw new BizException(ResponseCodeEnum.EMAIL_FORMAT_INVALID);
+        }
+        if (email.equals(EmailUtil.normalize(user.getEmail()))) {
+            throw new BizException(ResponseCodeEnum.EMAIL_ALREADY_BOUND);
+        }
+        UserDO occupied = userMapper.selectAnyByEmail(email);
+        if (occupied != null && !occupied.getId().equals(user.getId())) {
+            throw new BizException(ResponseCodeEnum.EMAIL_ALREADY_BOUND);
+        }
+        // 先校验并一次性消费验证码，再写库：验证码错误、过期或已使用时不得写入邮箱。
+        emailVerificationCodeService.verifyAndConsume(
+                EmailVerificationPurpose.BIND, String.valueOf(user.getId()), email, reqVO.getCode());
+        try {
+            userMapper.updateEmailById(user.getId(), email);
+        } catch (DataIntegrityViolationException e) {
+            // 并发绑定同一邮箱时由唯一索引兜底。
+            throw new BizException(ResponseCodeEnum.EMAIL_ALREADY_BOUND);
+        }
+        return Response.success(toProfile(reloadCurrentUser(user.getId())));
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public Response<UserProfileVO> clearEmail(ClearEmailReqVO reqVO) {
+        UserDO user = getCurrentUser();
+        String currentEmail = EmailUtil.normalize(user.getEmail());
+        if (currentEmail == null) {
+            throw new BizException(ResponseCodeEnum.EMAIL_NOT_BOUND);
+        }
+        // 清除邮箱同样必须验证，不能静默绕过。
+        emailVerificationCodeService.verifyAndConsume(
+                EmailVerificationPurpose.CLEAR, String.valueOf(user.getId()), currentEmail, reqVO.getCode());
+        userMapper.updateEmailById(user.getId(), null);
+        return Response.success(toProfile(reloadCurrentUser(user.getId())));
+    }
+
+    private UserDO reloadCurrentUser(Long userId) {
+        UserDO user = userMapper.selectActiveById(userId);
+        if (user == null || Boolean.TRUE.equals(user.getIsDeleted())) {
+            throw new BizException(ResponseCodeEnum.USER_NOT_EXIST);
+        }
+        return user;
+    }
+
     private UserDO getCurrentUser() {
         UserDO user = userMapper.selectActiveById(StpUtil.getLoginIdAsLong());
         if (user == null || Boolean.TRUE.equals(user.getIsDeleted())) {
@@ -160,6 +264,7 @@ public class UserProfileServiceImpl implements UserProfileService {
                 .displayName(StrUtil.blankToDefault(user.getDisplayName(), "恋人"))
                 .avatar(StrUtil.blankToDefault(user.getAvatar(), ""))
                 .passwordSet(StrUtil.isNotBlank(user.getPassword()))
+                .email(EmailUtil.normalize(user.getEmail()))
                 .usernameChangeAvailableAt(user.getUsernameUpdateTime() == null
                         ? null : user.getUsernameUpdateTime().plusDays(USERNAME_CHANGE_COOLDOWN_DAYS))
                 .permissions(FrontendPermissionConstants.QUERY_PERMISSIONS)

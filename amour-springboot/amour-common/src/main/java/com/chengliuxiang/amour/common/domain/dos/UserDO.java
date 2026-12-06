@@ -35,6 +35,11 @@ public class UserDO {
 
     private String wechatOpenid;
 
+    /**
+     * 绑定邮箱。应用层统一 trim + 小写后写入；未绑定时为 null。
+     */
+    private String email;
+
     private LocalDateTime usernameUpdateTime;
 
     private LocalDateTime createTime;

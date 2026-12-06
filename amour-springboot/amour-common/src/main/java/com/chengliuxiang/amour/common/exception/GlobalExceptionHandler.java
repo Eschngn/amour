@@ -6,6 +6,7 @@ import cn.dev33.satoken.exception.NotPermissionException;
 import cn.dev33.satoken.exception.NotRoleException;
 import cn.dev33.satoken.exception.SaTokenException;
 import com.chengliuxiang.amour.common.enums.ResponseCodeEnum;
+import com.chengliuxiang.amour.common.utils.LogSensitiveMasker;
 import com.chengliuxiang.amour.common.utils.Response;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -78,7 +79,9 @@ public class GlobalExceptionHandler {
         // 错误信息
         String errorMessage = sb.toString();
 
-        log.warn("{} request error, errorCode: {}, errorMessage: {}", request.getRequestURI(), errorCode, errorMessage);
+        // 被拒绝的入参可能包含邮箱等个人信息，写日志前统一脱敏。
+        log.warn("{} request error, errorCode: {}, errorMessage: {}", request.getRequestURI(), errorCode,
+                LogSensitiveMasker.mask(errorMessage));
 
         return Response.fail(errorCode, errorMessage);
     }

@@ -134,6 +134,17 @@ public enum ResponseCodeEnum implements BaseExceptionInterface {
      */
     SPACE_DESTROY_TARGET_CHANGED("20103", "销毁目标已变化，请刷新空间状态后重试"),
 
+    // ----------- 邮箱绑定与邮箱登录 -----------
+    EMAIL_FORMAT_INVALID("20104", "邮箱格式不正确，请检查后重试"),
+    EMAIL_ALREADY_BOUND("20105", "该邮箱已被其他账号绑定"),
+    EMAIL_NOT_BOUND("20106", "当前账号还没有绑定邮箱"),
+    EMAIL_VERIFY_CODE_INVALID("20107", "验证码不正确或已失效，请重新获取"),
+    EMAIL_VERIFY_CODE_TOO_MANY_ATTEMPTS("20108", "验证码错误次数过多，请重新获取验证码"),
+    EMAIL_VERIFY_CODE_SEND_TOO_FREQUENT("20109", "验证码发送过于频繁，请稍后再试"),
+    EMAIL_SEND_FAILED("20110", "验证码邮件发送失败，请稍后重试"),
+    EMAIL_LOGIN_NOT_ALLOWED("20111", "该账号不支持邮箱登录"),
+    EMAIL_VERIFY_SCENE_INVALID("20112", "不支持的验证码用途"),
+
     ;
 
     // 异常码

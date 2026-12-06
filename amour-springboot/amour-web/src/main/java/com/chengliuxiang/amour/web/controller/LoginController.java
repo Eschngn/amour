@@ -5,8 +5,11 @@ import com.chengliuxiang.amour.common.model.login.LoginChallengeVO;
 import com.chengliuxiang.amour.common.service.LoginCryptoService;
 import com.chengliuxiang.amour.common.utils.Response;
 import cn.dev33.satoken.stp.StpUtil;
+import com.chengliuxiang.amour.web.model.vo.login.EmailCodeLoginReqVO;
+import com.chengliuxiang.amour.web.model.vo.login.EmailPasswordLoginReqVO;
 import com.chengliuxiang.amour.web.model.vo.login.LoginReqVO;
 import com.chengliuxiang.amour.web.model.vo.login.LoginRespVO;
+import com.chengliuxiang.amour.web.model.vo.login.SendLoginEmailCodeReqVO;
 import com.chengliuxiang.amour.web.service.LoginService;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -36,6 +39,25 @@ public class LoginController {
     @ApiOperationLog(description = "用户登录")
     public Response<LoginRespVO> login(@RequestBody @Validated LoginReqVO loginReqVO) {
         return loginService.login(loginReqVO);
+    }
+
+    @PostMapping("/email/code/send")
+    @ApiOperationLog(description = "发送登录邮箱验证码")
+    public Response<Void> sendEmailCode(@RequestBody @Validated SendLoginEmailCodeReqVO reqVO) {
+        return loginService.sendLoginEmailCode(reqVO);
+    }
+
+    @PostMapping("/emailPasswordLogin")
+    @ApiOperationLog(description = "邮箱密码登录")
+    public Response<LoginRespVO> loginByEmailPassword(
+            @RequestBody @Validated EmailPasswordLoginReqVO reqVO) {
+        return loginService.loginByEmailPassword(reqVO);
+    }
+
+    @PostMapping("/emailCodeLogin")
+    @ApiOperationLog(description = "邮箱验证码登录")
+    public Response<LoginRespVO> loginByEmailCode(@RequestBody @Validated EmailCodeLoginReqVO reqVO) {
+        return loginService.loginByEmailCode(reqVO);
     }
 
     @PostMapping("/logout")

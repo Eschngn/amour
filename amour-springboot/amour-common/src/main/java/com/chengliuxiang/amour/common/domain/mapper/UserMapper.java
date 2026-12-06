@@ -1,11 +1,13 @@
 package com.chengliuxiang.amour.common.domain.mapper;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.chengliuxiang.amour.common.domain.dos.UserDO;
+import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 
@@ -57,6 +59,43 @@ public interface UserMapper extends BaseMapper<UserDO> {
     default UserDO selectByWechatOpenid(String openid) {
         return selectOne(new LambdaQueryWrapper<UserDO>()
                 .eq(UserDO::getWechatOpenid, openid));
+    }
+
+    /**
+     * 按邮箱查询未删除用户。
+     *
+     * <p>比较显式声明 COLLATE NOCASE，与 idx_user_email_unique 索引的排序规则一致：
+     * 即使库里存在未规范化的历史数据，也能按忽略大小写命中，并让查询走该唯一索引。</p>
+     *
+     * @param email 已规范化的邮箱（trim + 小写）
+     */
+    default UserDO selectByEmail(String email) {
+        return selectOne(new LambdaQueryWrapper<UserDO>()
+                .apply("email = {0} COLLATE NOCASE", email)
+                .eq(UserDO::getIsDeleted, false));
+    }
+
+    /**
+     * 按邮箱查询任意状态的用户（含逻辑删除），用于绑定前的占用检查。
+     *
+     * <p>唯一索引覆盖全部行，因此这里不能只查未删除用户，否则会漏判已删除用户占用的邮箱。</p>
+     */
+    default UserDO selectAnyByEmail(String email) {
+        return selectOne(new LambdaQueryWrapper<UserDO>()
+                .apply("email = {0} COLLATE NOCASE", email));
+    }
+
+    /**
+     * 只更新邮箱列。
+     *
+     * <p>不整行回写，避免把读到的旧资料覆盖掉并发写入的其它字段；邮箱为空时写 NULL 即清除绑定。</p>
+     */
+    default int updateEmailById(Long id, String email) {
+        return update(null, new LambdaUpdateWrapper<UserDO>()
+                .eq(UserDO::getId, id)
+                .eq(UserDO::getIsDeleted, false)
+                .set(UserDO::getEmail, email)
+                .set(UserDO::getUpdateTime, LocalDateTime.now()));
     }
 
     default UserDO findById(Long id) {

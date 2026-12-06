@@ -87,12 +87,106 @@
           <section class="panel p-5 sm:p-6">
             <div>
               <p class="section-kicker">Security</p>
-              <h2 class="mt-1 section-title">修改密码</h2>
-              <p class="mt-1 text-xs leading-5 text-stone-500">修改密码后需要重新登录。</p>
+              <h2 class="mt-1 section-title">邮箱</h2>
+              <p class="mt-1 text-xs leading-5 text-stone-500">绑定后可用邮箱加密码或验证码登录。</p>
+            </div>
+
+            <p v-if="boundEmail" class="mt-4 break-all text-sm font-medium text-stone-900">{{ boundEmail }}</p>
+            <p v-else class="mt-4 text-sm text-stone-500">还没有绑定邮箱</p>
+
+            <div class="mt-4 space-y-3">
+              <div>
+                <label for="profile-email" class="field-label">{{ boundEmail ? '更换邮箱' : '添加邮箱' }}</label>
+                <input
+                  id="profile-email"
+                  v-model="emailForm.email"
+                  type="email"
+                  inputmode="email"
+                  autocomplete="email"
+                  maxlength="128"
+                  class="field-input"
+                  placeholder="请输入邮箱"
+                  :disabled="emailSaving"
+                >
+              </div>
+              <div class="flex flex-col gap-2 sm:flex-row">
+                <input
+                  id="profile-email-code"
+                  v-model="emailForm.code"
+                  type="text"
+                  inputmode="numeric"
+                  autocomplete="one-time-code"
+                  :maxlength="EMAIL_CODE_LENGTH"
+                  class="field-input sm:flex-1"
+                  placeholder="6 位验证码"
+                  :disabled="emailSaving"
+                >
+                <button
+                  type="button"
+                  class="btn-secondary shrink-0"
+                  :disabled="emailCodeSending || emailCountdown > 0 || emailSaving"
+                  @click="sendEmailCode('BIND')"
+                >
+                  {{ emailCodeSending ? '发送中…' : formatCountdown(emailCountdown) }}
+                </button>
+              </div>
+              <p v-if="emailNotice" class="text-xs leading-5 text-stone-500">{{ emailNotice }}</p>
+              <p v-if="emailError" class="text-sm text-rose-500" role="alert">{{ emailError }}</p>
+              <button
+                type="button"
+                class="btn-primary w-full !py-3 !text-sm"
+                :disabled="emailSaving || emailCodeSending"
+                @click="bindEmail"
+              >
+                {{ emailSaving ? '提交中…' : (boundEmail ? '确认更换邮箱' : '确认添加邮箱') }}
+              </button>
+            </div>
+
+            <div v-if="boundEmail" class="mt-5 border-t border-stone-200/80 pt-4">
+              <p class="text-xs leading-5 text-stone-500">清除邮箱需要先验证当前已绑定的邮箱，验证码会发送到 {{ boundEmail }}。</p>
+              <div class="mt-3 flex flex-col gap-2 sm:flex-row">
+                <input
+                  id="profile-clear-email-code"
+                  v-model="clearEmailCode"
+                  type="text"
+                  inputmode="numeric"
+                  autocomplete="one-time-code"
+                  :maxlength="EMAIL_CODE_LENGTH"
+                  class="field-input sm:flex-1"
+                  placeholder="6 位验证码"
+                  :disabled="emailSaving"
+                >
+                <button
+                  type="button"
+                  class="btn-secondary shrink-0"
+                  :disabled="emailCodeSending || clearEmailCountdown > 0 || emailSaving"
+                  @click="sendEmailCode('CLEAR')"
+                >
+                  {{ emailCodeSending ? '发送中…' : formatCountdown(clearEmailCountdown) }}
+                </button>
+              </div>
+              <button
+                type="button"
+                class="btn-secondary mt-3 w-full !py-3 !text-sm"
+                :disabled="emailSaving || emailCodeSending"
+                @click="clearEmail"
+              >
+                {{ emailSaving ? '提交中…' : '清除邮箱' }}
+              </button>
+            </div>
+          </section>
+
+          <section class="panel p-5 sm:p-6 lg:col-span-2">
+            <div>
+              <p class="section-kicker">Security</p>
+              <h2 class="mt-1 section-title">{{ passwordSet ? '修改密码' : '设置密码' }}</h2>
+              <p class="mt-1 text-xs leading-5 text-stone-500">
+                {{ passwordSet ? '修改密码后需要重新登录。' : '设置密码后可用用户名或邮箱加密码登录，密码长度 6-64 个字符。' }}
+              </p>
             </div>
 
             <form class="mt-5 space-y-4" @submit.prevent="changePassword">
-              <div>
+              <div v-if="passwordSet">
                 <label for="current-password" class="field-label">当前密码</label>
                 <input id="current-password" v-model="passwordForm.current" type="password" autocomplete="current-password" class="field-input" placeholder="请输入当前密码">
               </div>
@@ -105,7 +199,7 @@
                 <input id="confirm-password" v-model="passwordForm.confirm" type="password" minlength="6" maxlength="64" autocomplete="new-password" class="field-input" placeholder="请再次输入新密码">
               </div>
               <button type="submit" class="btn-secondary w-full !py-3 !text-sm" :disabled="passwordSaving">
-                {{ passwordSaving ? '修改中…' : '确认修改密码' }}
+                {{ passwordSaving ? '保存中…' : (passwordSet ? '确认修改密码' : '确认设置密码') }}
               </button>
             </form>
           </section>
@@ -116,7 +210,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import 'element-plus/es/components/message/style/css'
@@ -127,6 +221,13 @@ import { clearFrontendSession, setFrontendAvatar, setFrontendProfile } from '@/u
 import { encryptPassword } from '@/utils/loginCrypto'
 import { useFrontendSpace } from '@/composables/useFrontendSpace'
 import { hasLiveSpace, isDestroyedSpace, isUnboundSpace } from '@/utils/spaceState'
+import {
+  CODE_LENGTH as EMAIL_CODE_LENGTH,
+  RESEND_SECONDS as EMAIL_RESEND_SECONDS,
+  formatCountdown,
+  isValidEmail,
+  normalizeEmail,
+} from '@/utils/emailLoginForm'
 
 const USERNAME_PATTERN = /^[A-Za-z0-9_]{4,20}$/
 const router = useRouter()
@@ -154,6 +255,18 @@ const form = reactive({ username: '', displayName: '', avatar: '' })
 const passwordForm = reactive({ current: '', next: '', confirm: '' })
 const originalUsername = ref('')
 const usernameChangeAvailableAt = ref('')
+const passwordSet = ref(false)
+const boundEmail = ref('')
+const emailForm = reactive({ email: '', code: '' })
+const clearEmailCode = ref('')
+const emailSaving = ref(false)
+const emailCodeSending = ref(false)
+const emailNotice = ref('')
+const emailError = ref('')
+const emailCountdown = ref(0)
+const clearEmailCountdown = ref(0)
+let emailCountdownTimer = null
+let clearEmailCountdownTimer = null
 const usernameChangeLocked = computed(() => {
   const timestamp = Date.parse(String(usernameChangeAvailableAt.value || '').replace(' ', 'T'))
   return Number.isFinite(timestamp) && Date.now() < timestamp
@@ -186,6 +299,8 @@ function applyProfile(profile) {
   form.avatar = profile?.avatar || ''
   originalUsername.value = form.username
   usernameChangeAvailableAt.value = profile?.usernameChangeAvailableAt || ''
+  passwordSet.value = profile?.passwordSet === true
+  boundEmail.value = normalizeEmail(profile?.email)
   setFrontendProfile(profile)
 }
 
@@ -251,28 +366,143 @@ async function onAvatarSelected(event) {
   }
 }
 
+/* ===================== 邮箱 ===================== */
+
+function stopEmailCountdowns() {
+  if (emailCountdownTimer) {
+    clearInterval(emailCountdownTimer)
+    emailCountdownTimer = null
+  }
+  if (clearEmailCountdownTimer) {
+    clearInterval(clearEmailCountdownTimer)
+    clearEmailCountdownTimer = null
+  }
+}
+
+function startEmailCountdown(scene) {
+  const target = scene === 'CLEAR' ? clearEmailCountdown : emailCountdown
+  target.value = EMAIL_RESEND_SECONDS
+  const tick = () => {
+    target.value -= 1
+    if (target.value <= 0) {
+      target.value = 0
+      stopEmailCountdowns()
+    }
+  }
+  if (scene === 'CLEAR') {
+    if (clearEmailCountdownTimer) clearInterval(clearEmailCountdownTimer)
+    clearEmailCountdownTimer = setInterval(tick, 1000)
+  } else {
+    if (emailCountdownTimer) clearInterval(emailCountdownTimer)
+    emailCountdownTimer = setInterval(tick, 1000)
+  }
+}
+
+async function sendEmailCode(scene) {
+  emailError.value = ''
+  emailNotice.value = ''
+  const email = scene === 'CLEAR' ? boundEmail.value : normalizeEmail(emailForm.email)
+  if (scene === 'BIND' && !isValidEmail(email)) {
+    emailError.value = '邮箱格式不正确，请检查后重试。'
+    return
+  }
+  if (emailCodeSending.value) return
+  emailCodeSending.value = true
+  try {
+    const { data } = await api.post('/user/email/code/send', scene === 'CLEAR' ? { scene } : { scene, email })
+    if (!data.success) throw new Error(data.message || '验证码发送失败，请稍后重试')
+    emailNotice.value = scene === 'CLEAR'
+      ? '验证码已发送到当前绑定邮箱，请查收。'
+      : '验证码已发送到新邮箱，请查收。'
+    startEmailCountdown(scene)
+  } catch (error) {
+    emailError.value = error.response?.data?.message || error.message || '验证码发送失败，请稍后重试'
+  } finally {
+    emailCodeSending.value = false
+  }
+}
+
+async function bindEmail() {
+  emailError.value = ''
+  emailNotice.value = ''
+  const email = normalizeEmail(emailForm.email)
+  if (!isValidEmail(email)) {
+    emailError.value = '邮箱格式不正确，请检查后重试。'
+    return
+  }
+  if (!emailForm.code) {
+    emailError.value = '请输入验证码。'
+    return
+  }
+  if (emailSaving.value) return
+  emailSaving.value = true
+  try {
+    const { data } = await api.post('/user/email/bind', { email, code: emailForm.code })
+    if (!data.success || !data.data) throw new Error(data.message || '邮箱绑定失败')
+    applyProfile(data.data)
+    emailForm.email = ''
+    emailForm.code = ''
+    emailCountdown.value = 0
+    stopEmailCountdowns()
+    ElMessage.success('邮箱已更新')
+  } catch (error) {
+    emailError.value = error.response?.data?.message || error.message || '邮箱绑定失败，请稍后重试'
+  } finally {
+    emailSaving.value = false
+  }
+}
+
+async function clearEmail() {
+  emailError.value = ''
+  emailNotice.value = ''
+  if (!clearEmailCode.value) {
+    emailError.value = '请输入验证码。'
+    return
+  }
+  if (emailSaving.value) return
+  emailSaving.value = true
+  try {
+    const { data } = await api.post('/user/email/clear', { code: clearEmailCode.value })
+    if (!data.success || !data.data) throw new Error(data.message || '邮箱清除失败')
+    applyProfile(data.data)
+    clearEmailCode.value = ''
+    clearEmailCountdown.value = 0
+    stopEmailCountdowns()
+    ElMessage.success('邮箱已清除')
+  } catch (error) {
+    emailError.value = error.response?.data?.message || error.message || '邮箱清除失败，请稍后重试'
+  } finally {
+    emailSaving.value = false
+  }
+}
+
+/* ===================== 密码 ===================== */
+
 async function changePassword() {
-  if (!passwordForm.current) return ElMessage.warning('请输入当前密码')
+  if (passwordSet.value && !passwordForm.current) return ElMessage.warning('请输入当前密码')
   if (passwordForm.next.length < 6 || passwordForm.next.length > 64) return ElMessage.warning('新密码长度需为 6-64 个字符')
   if (passwordForm.next !== passwordForm.confirm) return ElMessage.warning('两次输入的新密码不一致')
-  if (passwordForm.current === passwordForm.next) return ElMessage.warning('新密码不能与当前密码相同')
+  if (passwordSet.value && passwordForm.current === passwordForm.next) return ElMessage.warning('新密码不能与当前密码相同')
 
   passwordSaving.value = true
   try {
-    const currentPayload = await encryptPassword('/login/challenge', passwordForm.current)
+    // 未设置过密码的微信用户不需要验证当前密码，后端会按 passwordSet 决定是否校验。
+    const payload = {}
+    if (passwordSet.value) {
+      const currentPayload = await encryptPassword('/login/challenge', passwordForm.current)
+      payload.currentChallengeId = currentPayload.challengeId
+      payload.encryptedCurrentPassword = currentPayload.encryptedPassword
+    }
     const newPayload = await encryptPassword('/login/challenge', passwordForm.next)
-    const { data } = await api.post('/user/password/change', {
-      currentChallengeId: currentPayload.challengeId,
-      encryptedCurrentPassword: currentPayload.encryptedPassword,
-      newChallengeId: newPayload.challengeId,
-      encryptedNewPassword: newPayload.encryptedPassword,
-    })
-    if (!data.success) throw new Error(data.message || '密码修改失败')
+    payload.newChallengeId = newPayload.challengeId
+    payload.encryptedNewPassword = newPayload.encryptedPassword
+    const { data } = await api.post('/user/password/change', payload)
+    if (!data.success) throw new Error(data.message || '密码保存失败')
     clearFrontendSession()
-    ElMessage.success('密码已修改，请重新登录')
+    ElMessage.success(passwordSet.value ? '密码已修改，请重新登录' : '密码已设置，请重新登录')
     router.replace({ path: '/login', query: { redirect: '/profile' } })
   } catch (error) {
-    ElMessage.error(error.response?.data?.message || error.message || '密码修改失败，请稍后重试')
+    ElMessage.error(error.response?.data?.message || error.message || '密码保存失败，请稍后重试')
   } finally {
     passwordForm.current = ''
     passwordForm.next = ''
@@ -281,5 +511,6 @@ async function changePassword() {
   }
 }
 
+onBeforeUnmount(stopEmailCountdowns)
 onMounted(loadProfile)
 </script>

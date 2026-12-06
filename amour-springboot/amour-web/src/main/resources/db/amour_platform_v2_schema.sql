@@ -1,4 +1,6 @@
 -- Amour multi-user platform schema for SQLite 3.
+-- 本文件只用于「新建数据库」的初始化，不适用于已有库升级；
+-- 已有库升级请单独执行对应的增量迁移语句，不要把增量语句混进本脚本。
 -- Fresh-install DDL only. No ALTER, DROP, INSERT, or FOREIGN KEY statements.
 -- SQLite has no column COMMENT syntax; each field description is a SQL line comment.
 -- Application services enforce relationships and update update_time on writes.
@@ -18,6 +20,8 @@ CREATE TABLE `user` (
     `avatar` TEXT NOT NULL DEFAULT '',
     -- 微信小程序用户唯一标识
     `wechat_openid` TEXT DEFAULT NULL,
+    -- 绑定邮箱，应用层统一 trim + 小写后写入；未绑定时为 NULL，不伪造邮箱
+    `email` TEXT DEFAULT NULL,
     -- 用户名最近修改时间
     `username_update_time` TEXT DEFAULT NULL,
     -- 注册时间
@@ -33,6 +37,9 @@ CREATE TABLE `user` (
     UNIQUE (`wechat_openid`)
 );
 CREATE INDEX `idx_user_deleted_admin` ON `user` (`is_deleted`, `is_platform_admin`);
+-- 邮箱唯一索引：COLLATE NOCASE 让数据库层按忽略大小写查重，
+-- 防止并发绑定写入重复邮箱；SQLite 唯一索引允许多个 NULL，未绑定邮箱的用户互不冲突。
+CREATE UNIQUE INDEX `idx_user_email_unique` ON `user` (`email` COLLATE NOCASE);
 
 CREATE TABLE `couple_space` (
     -- 情侣空间主键ID
@@ -665,4 +672,3 @@ CREATE INDEX `idx_page_view_date_client_visitor` ON `page_view_event` (`view_dat
 CREATE INDEX `idx_page_view_date_client_page` ON `page_view_event` (`view_date`, `client_type`, `page_key`);
 
 -- 后台管理员由 user.is_platform_admin 标识，不建角色/权限表；
--- 管理员账号通过 db/amour_platform_v2_seed.sql 初始化。
