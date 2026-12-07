@@ -1,5 +1,6 @@
 page { display: flex; height: 100vh; flex-direction: column; background: #fcf8f5; color: #572c37; }
-.page-scroll { flex: 1; min-height: 0; }
+/* 默认撑满剩余高度；键盘打开时由内联 style 切换为固定像素高度并允许内部滚动。 */
+.page-scroll { flex: 1 1 auto; min-height: 0; width: 100%; }
 .edit-page { min-height: 100%; padding: 28rpx 42rpx 0; background: #fcf8f5; box-sizing: border-box; }
 .edit-form { padding-bottom: 20rpx; }
 .avatar-section { display: flex; justify-content: center; padding: 24rpx 0 34rpx; }

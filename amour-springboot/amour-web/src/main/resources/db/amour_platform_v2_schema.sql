@@ -61,6 +61,8 @@ CREATE TABLE `couple_space` (
     `love_start_time` TEXT DEFAULT NULL,
     -- 首次公开时间
     `public_at` TEXT DEFAULT NULL,
+    -- 恋爱广场排序优先级：数字越大越靠前，0 表示未设置（按 public_at DESC、id DESC 排序）
+    `plaza_sort_priority` INTEGER NOT NULL DEFAULT 0,
     -- 归档时间
     `archived_at` TEXT DEFAULT NULL,
     -- 永久删除等待期结束时间

@@ -4,6 +4,10 @@ import com.chengliuxiang.amour.admin.model.vo.space.AdminSpaceDetailReqVO;
 import com.chengliuxiang.amour.admin.model.vo.space.AdminSpaceDetailRspVO;
 import com.chengliuxiang.amour.admin.model.vo.space.AdminSpacePageReqVO;
 import com.chengliuxiang.amour.admin.model.vo.space.AdminSpacePageRspVO;
+import com.chengliuxiang.amour.admin.model.vo.space.AdminSpacePlazaOrderItemVO;
+import com.chengliuxiang.amour.admin.model.vo.space.AdminSpacePlazaOrderPageReqVO;
+import com.chengliuxiang.amour.admin.model.vo.space.AdminSpacePlazaOrderRspVO;
+import com.chengliuxiang.amour.admin.model.vo.space.AdminSpacePlazaOrderUpdateReqVO;
 import com.chengliuxiang.amour.admin.model.vo.space.AdminSpaceRestoreReqVO;
 import com.chengliuxiang.amour.admin.model.vo.space.AdminSpaceRestoreRspVO;
 import com.chengliuxiang.amour.admin.service.AdminSpaceService;
@@ -47,5 +51,36 @@ public class AdminSpaceController {
     @ApiOperationLog(description = "人工恢复双方已解绑的情侣空间")
     public Response<AdminSpaceRestoreRspVO> restore(@RequestBody @Validated AdminSpaceRestoreReqVO reqVO) {
         return adminSpaceService.restoreSpace(reqVO);
+    }
+
+    /**
+     * 恋爱广场排序：按实际展示顺序分页返回当前公开空间。
+     *
+     * <p>只读管理员使用 admin:space:query 即可查看。</p>
+     */
+    @PostMapping("/plaza-order/list")
+    @ApiOperationLog(description = "查询恋爱广场排序（后台）")
+    public Response<PageResult<AdminSpacePlazaOrderItemVO>> plazaOrderList(
+            @RequestBody AdminSpacePlazaOrderPageReqVO reqVO) {
+        return adminSpaceService.findPlazaOrderPage(reqVO);
+    }
+
+    /**
+     * 批量保存广场排序优先级，需要独立的 admin:space:plaza-order 写权限。
+     */
+    @PostMapping("/plaza-order/update")
+    @ApiOperationLog(description = "调整恋爱广场排序（后台）")
+    public Response<AdminSpacePlazaOrderRspVO> updatePlazaOrder(
+            @RequestBody AdminSpacePlazaOrderUpdateReqVO reqVO) {
+        return adminSpaceService.updatePlazaOrder(reqVO);
+    }
+
+    /**
+     * 恢复默认排序（全部公开空间优先级重置为 0）。
+     */
+    @PostMapping("/plaza-order/reset")
+    @ApiOperationLog(description = "恢复恋爱广场默认排序（后台）")
+    public Response<AdminSpacePlazaOrderRspVO> resetPlazaOrder() {
+        return adminSpaceService.resetPlazaOrder();
     }
 }

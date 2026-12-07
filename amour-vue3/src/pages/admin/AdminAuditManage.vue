@@ -136,6 +136,8 @@ const actionOptions = [
   { value: 'SPACE_REVIEW_WITHDRAW', label: '撤回空间审核' },
   { value: 'SPACE_REVIEW_UNPUBLISH', label: '暂停空间公开' },
   { value: 'SPACE_REVIEW_UNPUBLISH_CONTENT', label: '下架公开内容' },
+  { value: 'SPACE_PLAZA_ORDER_UPDATE', label: '调整广场排序' },
+  { value: 'SPACE_PLAZA_ORDER_RESET', label: '恢复广场默认排序' },
   { value: 'USER_DISABLE', label: '停用用户' },
   { value: 'USER_UPDATE', label: '更新用户' },
 ]

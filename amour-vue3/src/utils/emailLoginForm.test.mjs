@@ -9,8 +9,11 @@ import {
   createLoginPayload,
   describeLoginError,
   formatCountdown,
+  isEmailAccount,
   isValidEmail,
+  isValidUsername,
   normalizeEmail,
+  resolveLoginEndpoint,
   validateLoginForm,
   validateSendCode,
 } from './emailLoginForm.js'
@@ -18,19 +21,44 @@ import {
 /**
  * 运行：npm test
  *
- * 登录表单核心行为：三种登录方式的校验、请求体拼装与验证码倒计时。
+ * 登录表单核心行为：账号密码 / 邮箱验证码两种登录方式、账号路由、用户名规则、
+ * 请求体拼装与验证码倒计时。
  */
 
-test('提供三种登录方式且顺序稳定', () => {
-  assert.deepEqual(LOGIN_MODES.map(item => item.id), ['username', 'emailPassword', 'emailCode'])
-  assert.deepEqual(LOGIN_MODES.map(item => item.label), ['用户名密码', '邮箱密码', '邮箱验证码'])
+test('顶部只保留账号密码登录与邮箱验证码登录', () => {
+  assert.deepEqual(LOGIN_MODES.map(item => item.id), ['password', 'emailCode'])
+  assert.deepEqual(LOGIN_MODES.map(item => item.label), ['账号密码登录', '邮箱验证码登录'])
 })
 
-test('每种登录方式对应各自的接口，不破坏原有用户名登录接口', () => {
+test('账号密码登录复用现有用户名与邮箱密码接口', () => {
   assert.equal(LOGIN_ENDPOINTS.username, '/login/userLogin')
   assert.equal(LOGIN_ENDPOINTS.emailPassword, '/login/emailPasswordLogin')
   assert.equal(LOGIN_ENDPOINTS.emailCode, '/login/emailCodeLogin')
   assert.equal(SEND_LOGIN_CODE_ENDPOINT, '/login/email/code/send')
+})
+
+test('账号含 @ 时路由到邮箱密码登录，否则保留用户名登录', () => {
+  assert.equal(isEmailAccount(' user@example.com '), true)
+  assert.equal(isEmailAccount(' TestUser '), false)
+  assert.equal(resolveLoginEndpoint('password', { account: ' User@Example.com ' }), '/login/emailPasswordLogin')
+  assert.equal(resolveLoginEndpoint('password', { account: ' TestUser ' }), '/login/userLogin')
+  assert.equal(resolveLoginEndpoint('emailCode', { email: 'u@example.com' }), '/login/emailCodeLogin')
+})
+
+test('用户名规则：4-20 位英文字母、数字或下划线，且至少包含一个英文字母', () => {
+  assert.equal(isValidUsername('wx_123'), true)
+  assert.equal(isValidUsername('Test_User01'), true)
+  assert.equal(isValidUsername('abcdefghijklmnopqrst'), true)
+
+  assert.equal(isValidUsername('13800138000'), false, '纯数字应拒绝')
+  assert.equal(isValidUsername('+8613800138000'), false, '手机号应拒绝')
+  assert.equal(isValidUsername('name@example.com'), false, '邮箱应拒绝')
+  assert.equal(isValidUsername('ab-cd'), false, '连字符应拒绝')
+  assert.equal(isValidUsername('ab cd'), false, '空格应拒绝')
+  assert.equal(isValidUsername('用户名abc'), false, '全角字符应拒绝')
+  assert.equal(isValidUsername('____'), false, '缺少英文字母应拒绝')
+  assert.equal(isValidUsername('abc'), false, '长度不足应拒绝')
+  assert.equal(isValidUsername('abcdefghijklmnopqrstu'), false, '长度超限应拒绝')
 })
 
 test('邮箱规范化：trim + 统一小写', () => {
@@ -50,17 +78,16 @@ test('邮箱格式与长度校验', () => {
   assert.equal(isValidEmail(`${'a'.repeat(129)}@example.com`), false)
 })
 
-test('用户名密码登录：必填校验', () => {
-  assert.equal(validateLoginForm('username', { username: '', password: '' }), '请输入用户名。')
-  assert.equal(validateLoginForm('username', { username: 'u', password: '' }), '请输入密码。')
-  assert.equal(validateLoginForm('username', { username: ' u ', password: 'p' }), '')
-})
-
-test('邮箱密码登录：邮箱格式与密码必填', () => {
-  assert.equal(validateLoginForm('emailPassword', { email: '', password: 'p' }), '请输入邮箱。')
-  assert.equal(validateLoginForm('emailPassword', { email: 'bad', password: 'p' }), '邮箱格式不正确，请检查后重试。')
-  assert.equal(validateLoginForm('emailPassword', { email: 'u@example.com', password: '' }), '请输入密码。')
-  assert.equal(validateLoginForm('emailPassword', { email: ' U@Example.com ', password: 'p' }), '')
+test('账号密码登录：账号与密码必填，含 @ 时校验邮箱格式', () => {
+  assert.equal(validateLoginForm('password', { account: '', password: '' }), '请输入账号。')
+  assert.equal(validateLoginForm('password', { account: '   ', password: 'p' }), '请输入账号。')
+  assert.equal(validateLoginForm('password', { account: ' TestUser ', password: '' }), '请输入密码。')
+  assert.equal(validateLoginForm('password', { account: ' TestUser ', password: 'p' }), '')
+  assert.equal(
+    validateLoginForm('password', { account: 'bad@', password: 'p' }),
+    '邮箱格式不正确，请检查后重试。',
+  )
+  assert.equal(validateLoginForm('password', { account: ' U@Example.com ', password: 'p' }), '')
 })
 
 test('邮箱验证码登录：只校验邮箱与验证码，不要求密码', () => {
@@ -74,16 +101,24 @@ test('未知登录方式给出明确错误', () => {
   assert.equal(validateLoginForm('sms', {}), '不支持的登录方式。')
 })
 
-test('密码登录请求体携带 RSA 挑战密文，不传明文密码', () => {
+test('账号密码登录请求体：用户名保留大小写，邮箱规范化，且携带 RSA 挑战密文', () => {
   const encrypted = { challengeId: 'c-1', encryptedPassword: 'cipher' }
 
   assert.deepEqual(
-    createLoginPayload('username', { username: ' user ', password: 'plain' }, encrypted),
-    { username: 'user', challengeId: 'c-1', encryptedPassword: 'cipher' },
+    createLoginPayload('password', { account: ' TestUser ', password: 'plain' }, encrypted),
+    { username: 'TestUser', challengeId: 'c-1', encryptedPassword: 'cipher' },
   )
   assert.deepEqual(
-    createLoginPayload('emailPassword', { email: ' U@Example.com ', password: 'plain' }, encrypted),
+    createLoginPayload('password', { account: ' U@Example.com ', password: 'plain' }, encrypted),
     { email: 'u@example.com', challengeId: 'c-1', encryptedPassword: 'cipher' },
+  )
+  assert.equal(
+    'email' in createLoginPayload('password', { account: 'TestUser', password: 'plain' }, encrypted),
+    false,
+  )
+  assert.equal(
+    'username' in createLoginPayload('password', { account: 'u@example.com', password: 'plain' }, encrypted),
+    false,
   )
 })
 

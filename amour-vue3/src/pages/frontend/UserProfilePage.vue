@@ -1,211 +1,399 @@
 <template>
   <CouplePageScaffold>
     <main class="relative z-10">
-      <div class="mx-auto w-full max-w-5xl px-4 py-8 sm:px-6 sm:py-10 lg:px-8 lg:py-12">
+      <div class="mx-auto w-full max-w-3xl px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
         <FrontendPageHeader
-          eyebrow="个人设置"
           title="个人设置"
-          description="在这里管理你的昵称、用户名和头像，保存后会同步到个人空间。"
+          description="管理头像、昵称、用户名，以及用于登录的邮箱和密码。"
           heading-id="profile-page-heading"
         />
 
-        <!-- 情侣空间设置入口：只对有空间身份的用户展示，没有空间时引导去创建/绑定。 -->
+        <!-- 情侣空间设置：紧凑的独立入口，沿用现有空间状态与跳转逻辑。 -->
         <section
-          class="mt-6 flex flex-col gap-4 rounded-xl border border-stone-200/80 bg-white px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6"
+          class="mt-5 rounded-xl border border-stone-200/80 bg-white px-4 py-3.5 sm:px-5"
           aria-labelledby="profile-space-settings-heading"
         >
-          <div class="min-w-0">
-            <h2 id="profile-space-settings-heading" class="text-sm font-semibold text-stone-900">情侣空间设置</h2>
-            <p class="mt-1 text-xs leading-6 text-stone-500">
-              {{ spaceSettingsHint }}
-            </p>
+          <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+            <div class="min-w-0">
+              <h2 id="profile-space-settings-heading" class="text-sm font-semibold text-stone-900">情侣空间设置</h2>
+              <p class="mt-1 text-xs leading-5 text-stone-500">{{ spaceSettingsHint }}</p>
+            </div>
+            <RouterLink
+              v-if="hasLiveSpace(spaceStatus)"
+              to="/space/setup"
+              class="btn-secondary shrink-0"
+            >
+              打开空间设置
+              <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path d="M5 12h14m-5-5 5 5-5 5" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </RouterLink>
+            <RouterLink v-else to="/space/setup" class="btn-secondary shrink-0">
+              创建或绑定情侣空间
+            </RouterLink>
           </div>
-          <RouterLink
-            v-if="hasLiveSpace(spaceStatus)"
-            to="/space/setup"
-            class="btn-primary shrink-0"
-          >
-            打开空间设置
-            <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-              <path d="M5 12h14m-5-5 5 5-5 5" stroke-linecap="round" stroke-linejoin="round" />
-            </svg>
-          </RouterLink>
-          <RouterLink
-            v-else
-            to="/space/setup"
-            class="btn-secondary shrink-0"
-          >
-            创建或绑定情侣空间
-          </RouterLink>
         </section>
 
-        <div v-if="loading" class="panel mt-6 px-6 py-14 text-center text-sm text-stone-500">
+        <div v-if="loading" class="panel mt-5 px-6 py-14 text-center text-sm text-stone-500">
           正在读取个人资料…
         </div>
 
-        <div v-else class="mt-6 grid items-start gap-6 lg:grid-cols-2">
-          <section class="panel p-5 sm:p-6">
-            <div>
-              <p class="section-kicker">Profile</p>
-              <h2 class="mt-1 section-title">资料与头像</h2>
-            </div>
-
-            <div class="mt-5 flex items-center gap-4 rounded-xl bg-stone-50 p-4">
-              <div class="relative flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-rose-600 text-lg font-bold text-white">
-                {{ initials(form.displayName) }}
-                <img v-if="form.avatar" :src="form.avatar" alt="当前头像" class="absolute inset-0 h-full w-full object-cover" @load="$event.currentTarget.style.display = ''" @error="$event.currentTarget.style.display = 'none'">
-              </div>
+        <template v-else>
+          <!-- 个人资料：只读展示，编辑操作统一收进弹窗。 -->
+          <section class="panel mt-5" aria-labelledby="profile-personal-heading">
+            <header class="flex flex-wrap items-start justify-between gap-3 border-b border-stone-100 px-5 py-4 sm:px-6">
               <div class="min-w-0">
-                <p class="truncate font-semibold text-stone-900">{{ form.displayName || '你的昵称' }}</p>
-                <p class="mt-1 text-xs leading-5 text-stone-500">支持 JPG、PNG、WebP、GIF，最大 5MB</p>
-                <button type="button" class="btn-secondary mt-3" :disabled="avatarUploading" @click="avatarInput?.click()">
-                  {{ avatarUploading ? '上传中…' : '更换头像' }}
-                </button>
-                <input ref="avatarInput" class="hidden" type="file" accept="image/jpeg,image/png,image/webp,image/gif" @change="onAvatarSelected">
-              </div>
-            </div>
-
-            <form class="mt-5 space-y-4" @submit.prevent="saveProfile">
-              <div>
-                <label for="profile-display-name" class="field-label">昵称</label>
-                <input id="profile-display-name" v-model="form.displayName" maxlength="20" class="field-input" placeholder="请输入昵称">
-                <p class="field-hint">昵称会显示在留言和回复中。</p>
-              </div>
-              <div>
-                <label for="profile-username" class="field-label">用户名</label>
-                <p class="field-hint">用户名可用于网页端登录，30 天可修改一次</p>
-                <p v-if="usernameChangeLocked" class="mt-1 text-xs leading-5 text-stone-500">下次可编辑日期：{{ usernameChangeAvailableAtText }}</p>
-                <p v-else class="mt-1 text-xs leading-5 text-stone-500">4-20 位，仅英文大小写、数字和下划线</p>
-                <input id="profile-username" v-model="form.username" minlength="4" maxlength="20" pattern="[A-Za-z0-9_]{4,20}" autocomplete="username" class="field-input" placeholder="请输入 4-20 位用户名" :disabled="profileSaving || usernameChangeLocked">
-              </div>
-              <button type="submit" class="btn-primary w-full !py-3 !text-sm" :disabled="profileSaving">
-                {{ profileSaving ? '保存中…' : '保存资料' }}
-              </button>
-            </form>
-          </section>
-
-          <section class="panel p-5 sm:p-6">
-            <div>
-              <p class="section-kicker">Security</p>
-              <h2 class="mt-1 section-title">邮箱</h2>
-              <p class="mt-1 text-xs leading-5 text-stone-500">绑定后可用邮箱加密码或验证码登录。</p>
-            </div>
-
-            <p v-if="boundEmail" class="mt-4 break-all text-sm font-medium text-stone-900">{{ boundEmail }}</p>
-            <p v-else class="mt-4 text-sm text-stone-500">还没有绑定邮箱</p>
-
-            <div class="mt-4 space-y-3">
-              <div>
-                <label for="profile-email" class="field-label">{{ boundEmail ? '更换邮箱' : '添加邮箱' }}</label>
-                <input
-                  id="profile-email"
-                  v-model="emailForm.email"
-                  type="email"
-                  inputmode="email"
-                  autocomplete="email"
-                  maxlength="128"
-                  class="field-input"
-                  placeholder="请输入邮箱"
-                  :disabled="emailSaving"
-                >
-              </div>
-              <div class="flex flex-col gap-2 sm:flex-row">
-                <input
-                  id="profile-email-code"
-                  v-model="emailForm.code"
-                  type="text"
-                  inputmode="numeric"
-                  autocomplete="one-time-code"
-                  :maxlength="EMAIL_CODE_LENGTH"
-                  class="field-input sm:flex-1"
-                  placeholder="6 位验证码"
-                  :disabled="emailSaving"
-                >
-                <button
-                  type="button"
-                  class="btn-secondary shrink-0"
-                  :disabled="emailCodeSending || emailCountdown > 0 || emailSaving"
-                  @click="sendEmailCode('BIND')"
-                >
-                  {{ emailCodeSending ? '发送中…' : formatCountdown(emailCountdown) }}
-                </button>
-              </div>
-              <p v-if="emailNotice" class="text-xs leading-5 text-stone-500">{{ emailNotice }}</p>
-              <p v-if="emailError" class="text-sm text-rose-500" role="alert">{{ emailError }}</p>
-              <button
-                type="button"
-                class="btn-primary w-full !py-3 !text-sm"
-                :disabled="emailSaving || emailCodeSending"
-                @click="bindEmail"
-              >
-                {{ emailSaving ? '提交中…' : (boundEmail ? '确认更换邮箱' : '确认添加邮箱') }}
-              </button>
-            </div>
-
-            <div v-if="boundEmail" class="mt-5 border-t border-stone-200/80 pt-4">
-              <p class="text-xs leading-5 text-stone-500">清除邮箱需要先验证当前已绑定的邮箱，验证码会发送到 {{ boundEmail }}。</p>
-              <div class="mt-3 flex flex-col gap-2 sm:flex-row">
-                <input
-                  id="profile-clear-email-code"
-                  v-model="clearEmailCode"
-                  type="text"
-                  inputmode="numeric"
-                  autocomplete="one-time-code"
-                  :maxlength="EMAIL_CODE_LENGTH"
-                  class="field-input sm:flex-1"
-                  placeholder="6 位验证码"
-                  :disabled="emailSaving"
-                >
-                <button
-                  type="button"
-                  class="btn-secondary shrink-0"
-                  :disabled="emailCodeSending || clearEmailCountdown > 0 || emailSaving"
-                  @click="sendEmailCode('CLEAR')"
-                >
-                  {{ emailCodeSending ? '发送中…' : formatCountdown(clearEmailCountdown) }}
-                </button>
+                <h2 id="profile-personal-heading" class="text-base font-semibold text-stone-900">个人资料</h2>
+                <p class="mt-1 text-xs leading-5 text-stone-500">头像、昵称与用户名会显示在情侣空间和公开内容中。</p>
               </div>
               <button
                 type="button"
-                class="btn-secondary mt-3 w-full !py-3 !text-sm"
-                :disabled="emailSaving || emailCodeSending"
-                @click="clearEmail"
+                class="btn-secondary shrink-0"
+                @click="openEditDialog"
               >
-                {{ emailSaving ? '提交中…' : '清除邮箱' }}
+                编辑资料
               </button>
+            </header>
+
+            <div class="flex flex-col gap-5 px-5 py-5 sm:flex-row sm:items-start sm:gap-6 sm:px-6">
+              <div class="relative flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-rose-600 text-xl font-bold text-white">
+                {{ initials(saved.displayName) }}
+                <img
+                  v-if="saved.avatar"
+                  :src="saved.avatar"
+                  alt="当前头像"
+                  class="absolute inset-0 h-full w-full object-cover"
+                  @error="$event.currentTarget.style.display = 'none'"
+                >
+              </div>
+
+              <dl class="min-w-0 flex-1 divide-y divide-stone-100">
+                <div class="grid gap-1 py-3 first:pt-0 sm:grid-cols-[6rem_minmax(0,1fr)] sm:gap-5">
+                  <dt class="text-xs font-semibold text-stone-500">昵称</dt>
+                  <dd class="break-words text-sm font-medium text-stone-900">{{ saved.displayName || '未设置' }}</dd>
+                </div>
+                <div class="grid gap-1 py-3 sm:grid-cols-[6rem_minmax(0,1fr)] sm:gap-5">
+                  <dt class="text-xs font-semibold text-stone-500">用户名</dt>
+                  <dd class="min-w-0">
+                    <p class="break-words text-sm font-medium text-stone-900">{{ saved.username || '未设置' }}</p>
+                    <p v-if="usernameChangeLocked" class="mt-1 text-xs leading-5 text-stone-500">
+                      下次可编辑日期：{{ usernameChangeAvailableAtText }}
+                    </p>
+                    <p v-else class="mt-1 text-xs leading-5 text-stone-500">用户名可用于网页登录，30 天可修改一次。</p>
+                  </dd>
+                </div>
+              </dl>
             </div>
           </section>
 
-          <section class="panel p-5 sm:p-6 lg:col-span-2">
-            <div>
-              <p class="section-kicker">Security</p>
-              <h2 class="mt-1 section-title">{{ passwordSet ? '修改密码' : '设置密码' }}</h2>
-              <p class="mt-1 text-xs leading-5 text-stone-500">
-                {{ passwordSet ? '修改密码后需要重新登录。' : '设置密码后可用用户名或邮箱加密码登录，密码长度 6-64 个字符。' }}
-              </p>
-            </div>
+          <!-- 账号安全：只展示状态与操作入口，具体操作在弹窗内完成。 -->
+          <section class="panel mt-5" aria-labelledby="profile-security-heading">
+            <header class="border-b border-stone-100 px-5 py-4 sm:px-6">
+              <h2 id="profile-security-heading" class="text-base font-semibold text-stone-900">账号安全</h2>
+              <p class="mt-1 text-xs leading-5 text-stone-500">邮箱与密码用于登录；修改前需要通过邮箱验证码或当前密码确认。</p>
+            </header>
 
-            <form class="mt-5 space-y-4" @submit.prevent="changePassword">
-              <div v-if="passwordSet">
-                <label for="current-password" class="field-label">当前密码</label>
-                <input id="current-password" v-model="passwordForm.current" type="password" autocomplete="current-password" class="field-input" placeholder="请输入当前密码">
+            <div class="divide-y divide-stone-100 px-5 sm:px-6">
+              <!-- 邮箱 -->
+              <div class="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+                <div class="min-w-0">
+                  <p class="text-sm font-semibold text-stone-900">邮箱</p>
+                  <p class="mt-0.5 break-all text-sm text-stone-700">{{ saved.email || '未绑定' }}</p>
+                  <p class="mt-1 text-xs leading-5 text-stone-500">
+                    {{ saved.email ? '可用于邮箱验证码登录。' : '绑定后可以使用邮箱验证码登录。' }}
+                  </p>
+                </div>
+                <div class="flex flex-wrap gap-2 sm:justify-end">
+                  <button type="button" class="btn-secondary" @click="openEmailDialog('BIND')">
+                    {{ saved.email ? '更换邮箱' : '添加邮箱' }}
+                  </button>
+                  <button v-if="saved.email" type="button" class="btn-danger" @click="openEmailDialog('CLEAR')">
+                    清除邮箱
+                  </button>
+                </div>
               </div>
-              <div>
-                <label for="new-password" class="field-label">新密码</label>
-                <input id="new-password" v-model="passwordForm.next" type="password" minlength="6" maxlength="64" autocomplete="new-password" class="field-input" placeholder="6-64 个字符">
+
+              <!-- 密码 -->
+              <div class="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+                <div class="min-w-0">
+                  <p class="text-sm font-semibold text-stone-900">密码</p>
+                  <p class="mt-0.5 text-sm text-stone-700">{{ saved.passwordSet ? '已设置' : '未设置' }}</p>
+                  <p class="mt-1 text-xs leading-5 text-stone-500">
+                    {{ saved.passwordSet ? '修改密码后需要重新登录。' : '设置后可用用户名或已绑定邮箱加密码登录。' }}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  class="btn-secondary shrink-0 self-start sm:self-auto"
+                  @click="openPasswordDialog"
+                >
+                  {{ saved.passwordSet ? '修改密码' : '设置密码' }}
+                </button>
               </div>
-              <div>
-                <label for="confirm-password" class="field-label">确认新密码</label>
-                <input id="confirm-password" v-model="passwordForm.confirm" type="password" minlength="6" maxlength="64" autocomplete="new-password" class="field-input" placeholder="请再次输入新密码">
-              </div>
-              <button type="submit" class="btn-secondary w-full !py-3 !text-sm" :disabled="passwordSaving">
-                {{ passwordSaving ? '保存中…' : (passwordSet ? '确认修改密码' : '确认设置密码') }}
-              </button>
-            </form>
+            </div>
           </section>
-        </div>
+        </template>
       </div>
     </main>
+
+    <!-- 编辑资料：昵称、用户名与头像；头像上传独立生效。 -->
+    <SpaceStudioDialog
+      :model-value="activeDialog === 'PROFILE'"
+      title="编辑资料"
+      width="min(560px, calc(100vw - 24px))"
+      :before-close="done => handleBeforeClose('PROFILE', done)"
+      @update:model-value="value => handleDialogToggle('PROFILE', value)"
+      @closed="handleDialogClosed('PROFILE')"
+    >
+      <div class="flex flex-col gap-4 rounded-xl bg-stone-50 p-4 sm:flex-row sm:items-center">
+        <div class="relative flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-rose-600 text-lg font-bold text-white">
+          {{ initials(profileDraft.displayName || saved.displayName) }}
+          <img
+            v-if="profileDraft.avatar"
+            :src="profileDraft.avatar"
+            alt="当前头像"
+            class="absolute inset-0 h-full w-full object-cover"
+            @error="$event.currentTarget.style.display = 'none'"
+          >
+        </div>
+        <div class="min-w-0 flex-1">
+          <p class="text-sm font-semibold text-stone-900">头像</p>
+          <p class="mt-1 text-xs leading-5 text-stone-500">支持 JPG、PNG、WebP、GIF，最大 5MB；上传后立即生效。</p>
+          <p v-if="avatarError" class="mt-1 text-xs font-medium text-rose-600" role="alert">{{ avatarError }}</p>
+          <p v-else-if="avatarNotice" class="mt-1 text-xs font-medium text-emerald-600" role="status">{{ avatarNotice }}</p>
+          <button
+            type="button"
+            class="btn-secondary mt-2"
+            :disabled="avatarUploading || profileSaving"
+            @click="avatarInput?.click()"
+          >
+            {{ avatarUploading ? '上传中…' : '更换头像' }}
+          </button>
+          <input
+            ref="avatarInput"
+            class="hidden"
+            type="file"
+            accept="image/jpeg,image/png,image/webp,image/gif"
+            @change="onAvatarSelected"
+          >
+        </div>
+      </div>
+
+      <form id="profile-edit-form" class="mt-4 space-y-4" novalidate @submit.prevent="saveProfile">
+        <div>
+          <label for="profile-display-name" class="field-label">昵称</label>
+          <input
+            id="profile-display-name"
+            v-model="profileDraft.displayName"
+            maxlength="20"
+            autocomplete="nickname"
+            class="field-input"
+            placeholder="请输入昵称"
+            :disabled="profileSaving"
+          >
+          <p class="field-hint">昵称会显示在留言和回复中。</p>
+        </div>
+        <div>
+          <label for="profile-username" class="field-label">用户名</label>
+          <input
+            id="profile-username"
+            v-model="profileDraft.username"
+            maxlength="20"
+            autocomplete="username"
+            autocapitalize="off"
+            spellcheck="false"
+            class="field-input"
+            placeholder="请输入用户名"
+            :disabled="profileSaving || usernameChangeLocked"
+          >
+          <p v-if="usernameChangeLocked" class="field-hint">
+            下次可编辑日期：{{ usernameChangeAvailableAtText }}
+          </p>
+          <p v-else class="field-hint">4-20 位英文字母、数字或下划线，且至少包含一个英文字母；30 天可修改一次。</p>
+        </div>
+        <p v-if="profileError" class="text-xs font-medium text-rose-600" role="alert">{{ profileError }}</p>
+      </form>
+
+      <template #footer>
+        <div class="flex w-full flex-wrap justify-end gap-2">
+          <button type="button" class="btn-secondary" :disabled="profileSaving || avatarUploading" @click="closeDialog('PROFILE')">
+            取消
+          </button>
+          <button type="submit" form="profile-edit-form" class="btn-primary" :disabled="profileSaving || avatarUploading">
+            {{ profileSaving ? '保存中…' : '保存资料' }}
+          </button>
+        </div>
+      </template>
+    </SpaceStudioDialog>
+
+    <!-- 邮箱：添加 / 更换与清除共用同一弹窗，按场景切换内容。 -->
+    <SpaceStudioDialog
+      :model-value="activeDialog === 'EMAIL'"
+      :title="emailMode === 'CLEAR' ? '清除邮箱' : (saved.email ? '更换邮箱' : '添加邮箱')"
+      width="min(520px, calc(100vw - 24px))"
+      :before-close="done => handleBeforeClose('EMAIL', done)"
+      @update:model-value="value => handleDialogToggle('EMAIL', value)"
+      @closed="handleDialogClosed('EMAIL')"
+    >
+      <form v-if="emailMode === 'CLEAR'" id="profile-email-form" novalidate @submit.prevent="clearEmail">
+        <p class="break-all text-xs leading-5 text-stone-600">
+          验证码会发送到当前绑定的 {{ saved.email }}，验证通过后才会清除邮箱。
+        </p>
+        <div class="mt-3">
+          <label for="profile-clear-email-code" class="field-label">验证码</label>
+          <div class="mt-2 flex gap-2">
+            <input
+              id="profile-clear-email-code"
+              v-model="clearEmailCode"
+              type="text"
+              inputmode="numeric"
+              autocomplete="one-time-code"
+              :maxlength="EMAIL_CODE_LENGTH"
+              class="field-input !mt-0 min-w-0 flex-1"
+              placeholder="6 位验证码"
+              :disabled="emailSaving"
+            >
+            <button
+              type="button"
+              class="btn-secondary shrink-0"
+              :disabled="emailCodeSending || clearEmailCountdown > 0 || emailSaving"
+              @click="sendEmailCode('CLEAR')"
+            >
+              {{ emailCodeSending ? '发送中…' : formatCountdown(clearEmailCountdown) }}
+            </button>
+          </div>
+        </div>
+        <p v-if="emailNotice" class="mt-2 text-xs leading-5 text-stone-500" role="status">{{ emailNotice }}</p>
+        <p v-if="emailError" class="mt-2 text-xs font-medium text-rose-600" role="alert">{{ emailError }}</p>
+      </form>
+
+      <form v-else id="profile-email-form" novalidate @submit.prevent="bindEmail">
+        <div>
+          <label for="profile-email" class="field-label">新邮箱</label>
+          <input
+            id="profile-email"
+            v-model="emailForm.email"
+            type="email"
+            inputmode="email"
+            autocomplete="email"
+            maxlength="128"
+            class="field-input"
+            placeholder="请输入邮箱"
+            :disabled="emailSaving"
+          >
+        </div>
+        <div class="mt-3">
+          <label for="profile-email-code" class="field-label">验证码</label>
+          <div class="mt-2 flex gap-2">
+            <input
+              id="profile-email-code"
+              v-model="emailForm.code"
+              type="text"
+              inputmode="numeric"
+              autocomplete="one-time-code"
+              :maxlength="EMAIL_CODE_LENGTH"
+              class="field-input !mt-0 min-w-0 flex-1"
+              placeholder="6 位验证码"
+              :disabled="emailSaving"
+            >
+            <button
+              type="button"
+              class="btn-secondary shrink-0"
+              :disabled="emailCodeSending || emailCountdown > 0 || emailSaving"
+              @click="sendEmailCode('BIND')"
+            >
+              {{ emailCodeSending ? '发送中…' : formatCountdown(emailCountdown) }}
+            </button>
+          </div>
+        </div>
+        <p v-if="emailNotice" class="mt-2 text-xs leading-5 text-stone-500" role="status">{{ emailNotice }}</p>
+        <p v-if="emailError" class="mt-2 text-xs font-medium text-rose-600" role="alert">{{ emailError }}</p>
+      </form>
+
+      <template #footer>
+        <div class="flex w-full flex-wrap justify-end gap-2">
+          <button type="button" class="btn-secondary" :disabled="emailSaving" @click="closeDialog('EMAIL')">
+            取消
+          </button>
+          <button
+            type="submit"
+            form="profile-email-form"
+            :class="emailMode === 'CLEAR' ? 'btn-danger' : 'btn-primary'"
+            :disabled="emailSaving || emailCodeSending"
+          >
+            {{ emailSaving ? '提交中…' : (emailMode === 'CLEAR' ? '确认清除邮箱' : (saved.email ? '确认更换邮箱' : '确认添加邮箱')) }}
+          </button>
+        </div>
+      </template>
+    </SpaceStudioDialog>
+
+    <!-- 密码：首次设置无需当前密码，已设置时验证当前密码。 -->
+    <SpaceStudioDialog
+      :model-value="activeDialog === 'PASSWORD'"
+      :title="saved.passwordSet ? '修改密码' : '设置密码'"
+      width="min(520px, calc(100vw - 24px))"
+      :before-close="done => handleBeforeClose('PASSWORD', done)"
+      @update:model-value="value => handleDialogToggle('PASSWORD', value)"
+      @closed="handleDialogClosed('PASSWORD')"
+    >
+      <form id="profile-password-form" novalidate @submit.prevent="changePassword">
+        <div v-if="saved.passwordSet">
+          <label for="current-password" class="field-label">当前密码</label>
+          <input
+            id="current-password"
+            v-model="passwordForm.current"
+            type="password"
+            autocomplete="current-password"
+            class="field-input"
+            placeholder="请输入当前密码"
+            :disabled="passwordSaving"
+          >
+        </div>
+        <div :class="saved.passwordSet ? 'mt-3' : ''">
+          <label for="new-password" class="field-label">新密码</label>
+          <input
+            id="new-password"
+            v-model="passwordForm.next"
+            type="password"
+            minlength="6"
+            maxlength="64"
+            autocomplete="new-password"
+            class="field-input"
+            placeholder="6-64 个字符"
+            :disabled="passwordSaving"
+          >
+        </div>
+        <div class="mt-3">
+          <label for="confirm-password" class="field-label">确认新密码</label>
+          <input
+            id="confirm-password"
+            v-model="passwordForm.confirm"
+            type="password"
+            minlength="6"
+            maxlength="64"
+            autocomplete="new-password"
+            class="field-input"
+            placeholder="请再次输入新密码"
+            :disabled="passwordSaving"
+          >
+        </div>
+        <p v-if="passwordError" class="mt-2 text-xs font-medium text-rose-600" role="alert">{{ passwordError }}</p>
+        <p v-else class="mt-2 text-xs leading-5 text-stone-500">
+          {{ saved.passwordSet ? '修改密码后需要重新登录。' : '设置后可用用户名或已绑定邮箱加密码登录。' }}
+        </p>
+      </form>
+
+      <template #footer>
+        <div class="flex w-full flex-wrap justify-end gap-2">
+          <button type="button" class="btn-secondary" :disabled="passwordSaving" @click="closeDialog('PASSWORD')">
+            取消
+          </button>
+          <button type="submit" form="profile-password-form" class="btn-primary" :disabled="passwordSaving">
+            {{ passwordSaving ? '保存中…' : (saved.passwordSet ? '确认修改密码' : '确认设置密码') }}
+          </button>
+        </div>
+      </template>
+    </SpaceStudioDialog>
   </CouplePageScaffold>
 </template>
 
@@ -217,6 +405,7 @@ import 'element-plus/es/components/message/style/css'
 import api from '@/axios'
 import CouplePageScaffold from '@/components/frontend/CouplePageScaffold.vue'
 import FrontendPageHeader from '@/components/frontend/FrontendPageHeader.vue'
+import SpaceStudioDialog from '@/components/frontend/space-studio/SpaceStudioDialog.vue'
 import { clearFrontendSession, setFrontendAvatar, setFrontendProfile } from '@/utils/auth'
 import { encryptPassword } from '@/utils/loginCrypto'
 import { useFrontendSpace } from '@/composables/useFrontendSpace'
@@ -226,10 +415,10 @@ import {
   RESEND_SECONDS as EMAIL_RESEND_SECONDS,
   formatCountdown,
   isValidEmail,
+  isValidUsername,
   normalizeEmail,
 } from '@/utils/emailLoginForm'
 
-const USERNAME_PATTERN = /^[A-Za-z0-9_]{4,20}$/
 const router = useRouter()
 const { spaceStatus, hasCoupleSpace } = useFrontendSpace()
 const spaceSettingsHint = computed(() => {
@@ -246,17 +435,28 @@ const spaceSettingsHint = computed(() => {
     ? '空间状态正在读取中，稍后即可进入空间设置。'
     : '创建或绑定情侣空间后，可以在这里进入空间设置。'
 })
+
 const loading = ref(true)
-const profileSaving = ref(false)
+
+/** 已保存的服务端资料：页面展示与会话同步都以此为准。 */
+const saved = reactive({
+  username: '',
+  displayName: '',
+  avatar: '',
+  usernameChangeAvailableAt: '',
+  passwordSet: false,
+  email: '',
+})
+
+/** 编辑资料弹窗中的草稿：只允许通过保存或取消结束，头像独立上传。 */
+const profileDraft = reactive({ username: '', displayName: '', avatar: '' })
 const avatarUploading = ref(false)
-const passwordSaving = ref(false)
 const avatarInput = ref(null)
-const form = reactive({ username: '', displayName: '', avatar: '' })
-const passwordForm = reactive({ current: '', next: '', confirm: '' })
-const originalUsername = ref('')
-const usernameChangeAvailableAt = ref('')
-const passwordSet = ref(false)
-const boundEmail = ref('')
+const profileSaving = ref(false)
+const profileError = ref('')
+const avatarError = ref('')
+const avatarNotice = ref('')
+
 const emailForm = reactive({ email: '', code: '' })
 const clearEmailCode = ref('')
 const emailSaving = ref(false)
@@ -265,13 +465,24 @@ const emailNotice = ref('')
 const emailError = ref('')
 const emailCountdown = ref(0)
 const clearEmailCountdown = ref(0)
-let emailCountdownTimer = null
-let clearEmailCountdownTimer = null
+const emailTimers = { BIND: null, CLEAR: null }
+
+const passwordForm = reactive({ current: '', next: '', confirm: '' })
+const passwordSaving = ref(false)
+const passwordError = ref('')
+
+/** 同一时刻只允许一个弹窗：'' | 'PROFILE' | 'EMAIL' | 'PASSWORD'。 */
+const activeDialog = ref('')
+/** 邮箱弹窗场景：BIND-添加/更换；CLEAR-清除。 */
+const emailMode = ref('BIND')
+/** 关闭后把焦点交还给触发按钮（Element Plus 默认也会尝试恢复，这里兜底）。 */
+let lastTrigger = null
+
 const usernameChangeLocked = computed(() => {
-  const timestamp = Date.parse(String(usernameChangeAvailableAt.value || '').replace(' ', 'T'))
+  const timestamp = Date.parse(String(saved.usernameChangeAvailableAt || '').replace(' ', 'T'))
   return Number.isFinite(timestamp) && Date.now() < timestamp
 })
-const usernameChangeAvailableAtText = computed(() => formatUsernameChangeAvailableAt(usernameChangeAvailableAt.value))
+const usernameChangeAvailableAtText = computed(() => formatUsernameChangeAvailableAt(saved.usernameChangeAvailableAt))
 
 function initials(name) {
   return String(name || '恋人').trim().slice(0, 2).toUpperCase()
@@ -293,15 +504,30 @@ function formatUsernameChangeAvailableAt(value) {
   return `${displayDate.getFullYear()}年${displayMonth}月${displayDay}日`
 }
 
-function applyProfile(profile) {
-  form.username = profile?.username || ''
-  form.displayName = profile?.displayName || ''
-  form.avatar = profile?.avatar || ''
-  originalUsername.value = form.username
-  usernameChangeAvailableAt.value = profile?.usernameChangeAvailableAt || ''
-  passwordSet.value = profile?.passwordSet === true
-  boundEmail.value = normalizeEmail(profile?.email)
+/**
+ * 应用服务端资料到只读展示区，并同步会话中的昵称 / 头像。
+ *
+ * 草稿独立存放，服务端响应永远不会覆盖弹窗里正在编辑的值。
+ */
+function applySavedProfile(profile) {
+  saved.username = profile?.username || ''
+  saved.displayName = profile?.displayName || ''
+  saved.avatar = profile?.avatar || ''
+  saved.usernameChangeAvailableAt = profile?.usernameChangeAvailableAt || ''
+  saved.passwordSet = profile?.passwordSet === true
+  saved.email = normalizeEmail(profile?.email)
   setFrontendProfile(profile)
+}
+
+function rememberTrigger() {
+  if (typeof document === 'undefined') return
+  lastTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : null
+}
+
+function restoreTriggerFocus() {
+  if (!lastTrigger || !lastTrigger.isConnected) return
+  lastTrigger.focus()
+  lastTrigger = null
 }
 
 async function loadProfile() {
@@ -309,7 +535,7 @@ async function loadProfile() {
   try {
     const { data } = await api.post('/user/profile')
     if (!data.success || !data.data) throw new Error(data.message || '个人资料加载失败')
-    applyProfile(data.data)
+    applySavedProfile(data.data)
   } catch (error) {
     ElMessage.error(error.response?.data?.message || error.message || '个人资料加载失败')
   } finally {
@@ -317,22 +543,88 @@ async function loadProfile() {
   }
 }
 
-async function saveProfile() {
-  const username = form.username
-  const displayName = form.displayName.trim()
-  if (!USERNAME_PATTERN.test(username)) return ElMessage.warning('用户名需为 4-20 位英文、数字或下划线')
-  if (username !== originalUsername.value && usernameChangeLocked.value) {
-    return ElMessage.warning('用户名修改后 30 天内不能再次修改')
+/* ===================== 弹窗通用控制 ===================== */
+
+function isDialogBusy(kind) {
+  if (kind === 'PROFILE') return profileSaving.value || avatarUploading.value
+  if (kind === 'EMAIL') return emailSaving.value
+  if (kind === 'PASSWORD') return passwordSaving.value
+  return false
+}
+
+/** 保存中不允许 Esc、遮罩或关闭按钮关闭弹窗。 */
+function handleBeforeClose(kind, done) {
+  if (isDialogBusy(kind)) return
+  done()
+}
+
+/** 点击取消：与关闭按钮一致，保存中不生效。 */
+function closeDialog(kind) {
+  if (isDialogBusy(kind)) return
+  activeDialog.value = ''
+}
+
+/** SpaceStudioDialog 的 el-dialog 自身关闭（Esc / 关闭按钮）时同步单一弹窗状态。 */
+function handleDialogToggle(kind, visible) {
+  if (visible) {
+    activeDialog.value = kind
+    return
   }
-  if (!displayName) return ElMessage.warning('请输入昵称')
+  if (activeDialog.value === kind) activeDialog.value = ''
+}
+
+function handleDialogClosed(kind) {
+  if (kind === 'PROFILE') resetProfileDraft()
+  if (kind === 'EMAIL') clearEmailDrafts()
+  if (kind === 'PASSWORD') clearPasswordDraft()
+  if (activeDialog.value === '') restoreTriggerFocus()
+}
+
+/* ===================== 编辑资料 ===================== */
+
+function resetProfileDraft() {
+  profileDraft.username = saved.username
+  profileDraft.displayName = saved.displayName
+  profileDraft.avatar = saved.avatar
+  profileError.value = ''
+  avatarError.value = ''
+  avatarNotice.value = ''
+}
+
+function openEditDialog() {
+  rememberTrigger()
+  resetProfileDraft()
+  activeDialog.value = 'PROFILE'
+}
+
+async function saveProfile() {
+  profileError.value = ''
+  const username = profileDraft.username
+  const displayName = profileDraft.displayName.trim()
+  const usernameChanged = username !== saved.username
+  // 只有实际修改用户名时才套用新规则；保留旧用户名的账号仍可修改昵称。
+  if (usernameChanged && !isValidUsername(username)) {
+    profileError.value = '用户名需为 4-20 位英文字母、数字或下划线，且至少包含一个英文字母。'
+    return
+  }
+  if (usernameChanged && usernameChangeLocked.value) {
+    profileError.value = '用户名修改后 30 天内不能再次修改。'
+    return
+  }
+  if (!displayName) {
+    profileError.value = '请输入昵称。'
+    return
+  }
+  if (profileSaving.value) return
   profileSaving.value = true
   try {
     const { data } = await api.post('/user/profile/update', { username, displayName })
     if (!data.success || !data.data) throw new Error(data.message || '保存失败')
-    applyProfile(data.data)
+    applySavedProfile(data.data)
+    activeDialog.value = ''
     ElMessage.success('资料已保存')
   } catch (error) {
-    ElMessage.error(error.response?.data?.message || error.message || '保存失败，请稍后重试')
+    profileError.value = error.response?.data?.message || error.message || '保存失败，请稍后重试。'
   } finally {
     profileSaving.value = false
   }
@@ -342,9 +634,11 @@ async function onAvatarSelected(event) {
   const input = event.target
   const file = input.files?.[0]
   input.value = ''
+  avatarError.value = ''
+  avatarNotice.value = ''
   if (!file) return
   if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(file.type) || file.size > 5 * 1024 * 1024) {
-    ElMessage.warning('请选择 5MB 以内的 JPG、PNG、WebP 或 GIF 图片')
+    avatarError.value = '请选择 5MB 以内的 JPG、PNG、WebP 或 GIF 图片。'
     return
   }
   const body = new FormData()
@@ -355,12 +649,13 @@ async function onAvatarSelected(event) {
       headers: { 'Content-Type': 'multipart/form-data' },
     })
     if (!data.success || !data.data) throw new Error(data.message || '头像上传失败')
-    // 头像接口只负责头像，不能用它的整份响应覆盖正在编辑或刚保存的用户名资料。
-    form.avatar = data.data.avatar || ''
-    setFrontendAvatar(form.avatar)
-    ElMessage.success('头像已更新')
+    // 头像接口只负责头像：直接刷新展示和会话，不触碰昵称 / 用户名草稿。
+    saved.avatar = data.data.avatar || ''
+    profileDraft.avatar = saved.avatar
+    setFrontendAvatar(saved.avatar)
+    avatarNotice.value = '头像已更新'
   } catch (error) {
-    ElMessage.error(error.response?.data?.message || error.message || '头像上传失败，请稍后重试')
+    avatarError.value = error.response?.data?.message || error.message || '头像上传失败，请稍后重试。'
   } finally {
     avatarUploading.value = false
   }
@@ -368,40 +663,52 @@ async function onAvatarSelected(event) {
 
 /* ===================== 邮箱 ===================== */
 
-function stopEmailCountdowns() {
-  if (emailCountdownTimer) {
-    clearInterval(emailCountdownTimer)
-    emailCountdownTimer = null
+/** 关闭 / 切换场景时清理验证码与错误，但保留尚未结束的发送冷却。 */
+function clearEmailDrafts() {
+  emailForm.email = ''
+  emailForm.code = ''
+  clearEmailCode.value = ''
+  emailError.value = ''
+  emailNotice.value = ''
+}
+
+function openEmailDialog(mode) {
+  rememberTrigger()
+  clearEmailDrafts()
+  emailMode.value = mode
+  activeDialog.value = 'EMAIL'
+}
+
+function stopEmailCountdown(scene) {
+  if (emailTimers[scene]) {
+    clearInterval(emailTimers[scene])
+    emailTimers[scene] = null
   }
-  if (clearEmailCountdownTimer) {
-    clearInterval(clearEmailCountdownTimer)
-    clearEmailCountdownTimer = null
-  }
+}
+
+function stopAllEmailCountdowns() {
+  stopEmailCountdown('BIND')
+  stopEmailCountdown('CLEAR')
 }
 
 function startEmailCountdown(scene) {
   const target = scene === 'CLEAR' ? clearEmailCountdown : emailCountdown
   target.value = EMAIL_RESEND_SECONDS
-  const tick = () => {
+  // 只重置当前场景的计时器：另一场景的冷却继续有效。
+  stopEmailCountdown(scene)
+  emailTimers[scene] = setInterval(() => {
     target.value -= 1
     if (target.value <= 0) {
       target.value = 0
-      stopEmailCountdowns()
+      stopEmailCountdown(scene)
     }
-  }
-  if (scene === 'CLEAR') {
-    if (clearEmailCountdownTimer) clearInterval(clearEmailCountdownTimer)
-    clearEmailCountdownTimer = setInterval(tick, 1000)
-  } else {
-    if (emailCountdownTimer) clearInterval(emailCountdownTimer)
-    emailCountdownTimer = setInterval(tick, 1000)
-  }
+  }, 1000)
 }
 
 async function sendEmailCode(scene) {
   emailError.value = ''
   emailNotice.value = ''
-  const email = scene === 'CLEAR' ? boundEmail.value : normalizeEmail(emailForm.email)
+  const email = scene === 'CLEAR' ? saved.email : normalizeEmail(emailForm.email)
   if (scene === 'BIND' && !isValidEmail(email)) {
     emailError.value = '邮箱格式不正确，请检查后重试。'
     return
@@ -410,13 +717,17 @@ async function sendEmailCode(scene) {
   emailCodeSending.value = true
   try {
     const { data } = await api.post('/user/email/code/send', scene === 'CLEAR' ? { scene } : { scene, email })
-    if (!data.success) throw new Error(data.message || '验证码发送失败，请稍后重试')
-    emailNotice.value = scene === 'CLEAR'
-      ? '验证码已发送到当前绑定邮箱，请查收。'
-      : '验证码已发送到新邮箱，请查收。'
+    if (!data.success) throw new Error(data.message || '验证码发送失败，请稍后重试。')
+    if (activeDialog.value === 'EMAIL' && emailMode.value === scene) {
+      emailNotice.value = scene === 'CLEAR'
+        ? '验证码已发送到当前绑定邮箱，请查收。'
+        : '验证码已发送到新邮箱，请查收。'
+    }
     startEmailCountdown(scene)
   } catch (error) {
-    emailError.value = error.response?.data?.message || error.message || '验证码发送失败，请稍后重试'
+    if (activeDialog.value === 'EMAIL' && emailMode.value === scene) {
+      emailError.value = error.response?.data?.message || error.message || '验证码发送失败，请稍后重试。'
+    }
   } finally {
     emailCodeSending.value = false
   }
@@ -439,14 +750,15 @@ async function bindEmail() {
   try {
     const { data } = await api.post('/user/email/bind', { email, code: emailForm.code })
     if (!data.success || !data.data) throw new Error(data.message || '邮箱绑定失败')
-    applyProfile(data.data)
-    emailForm.email = ''
-    emailForm.code = ''
+    applySavedProfile(data.data)
     emailCountdown.value = 0
-    stopEmailCountdowns()
+    stopEmailCountdown('BIND')
+    activeDialog.value = ''
     ElMessage.success('邮箱已更新')
   } catch (error) {
-    emailError.value = error.response?.data?.message || error.message || '邮箱绑定失败，请稍后重试'
+    if (activeDialog.value === 'EMAIL' && emailMode.value === 'BIND') {
+      emailError.value = error.response?.data?.message || error.message || '邮箱绑定失败，请稍后重试。'
+    }
   } finally {
     emailSaving.value = false
   }
@@ -464,13 +776,15 @@ async function clearEmail() {
   try {
     const { data } = await api.post('/user/email/clear', { code: clearEmailCode.value })
     if (!data.success || !data.data) throw new Error(data.message || '邮箱清除失败')
-    applyProfile(data.data)
-    clearEmailCode.value = ''
+    applySavedProfile(data.data)
     clearEmailCountdown.value = 0
-    stopEmailCountdowns()
+    stopEmailCountdown('CLEAR')
+    activeDialog.value = ''
     ElMessage.success('邮箱已清除')
   } catch (error) {
-    emailError.value = error.response?.data?.message || error.message || '邮箱清除失败，请稍后重试'
+    if (activeDialog.value === 'EMAIL' && emailMode.value === 'CLEAR') {
+      emailError.value = error.response?.data?.message || error.message || '邮箱清除失败，请稍后重试。'
+    }
   } finally {
     emailSaving.value = false
   }
@@ -478,17 +792,44 @@ async function clearEmail() {
 
 /* ===================== 密码 ===================== */
 
+function clearPasswordDraft() {
+  passwordForm.current = ''
+  passwordForm.next = ''
+  passwordForm.confirm = ''
+  passwordError.value = ''
+}
+
+function openPasswordDialog() {
+  rememberTrigger()
+  clearPasswordDraft()
+  activeDialog.value = 'PASSWORD'
+}
+
 async function changePassword() {
-  if (passwordSet.value && !passwordForm.current) return ElMessage.warning('请输入当前密码')
-  if (passwordForm.next.length < 6 || passwordForm.next.length > 64) return ElMessage.warning('新密码长度需为 6-64 个字符')
-  if (passwordForm.next !== passwordForm.confirm) return ElMessage.warning('两次输入的新密码不一致')
-  if (passwordSet.value && passwordForm.current === passwordForm.next) return ElMessage.warning('新密码不能与当前密码相同')
+  passwordError.value = ''
+  if (saved.passwordSet && !passwordForm.current) {
+    passwordError.value = '请输入当前密码。'
+    return
+  }
+  if (passwordForm.next.length < 6 || passwordForm.next.length > 64) {
+    passwordError.value = '新密码长度需为 6-64 个字符。'
+    return
+  }
+  if (passwordForm.next !== passwordForm.confirm) {
+    passwordError.value = '两次输入的新密码不一致。'
+    return
+  }
+  if (saved.passwordSet && passwordForm.current === passwordForm.next) {
+    passwordError.value = '新密码不能与当前密码相同。'
+    return
+  }
+  if (passwordSaving.value) return
 
   passwordSaving.value = true
   try {
     // 未设置过密码的微信用户不需要验证当前密码，后端会按 passwordSet 决定是否校验。
     const payload = {}
-    if (passwordSet.value) {
+    if (saved.passwordSet) {
       const currentPayload = await encryptPassword('/login/challenge', passwordForm.current)
       payload.currentChallengeId = currentPayload.challengeId
       payload.encryptedCurrentPassword = currentPayload.encryptedPassword
@@ -499,10 +840,11 @@ async function changePassword() {
     const { data } = await api.post('/user/password/change', payload)
     if (!data.success) throw new Error(data.message || '密码保存失败')
     clearFrontendSession()
-    ElMessage.success(passwordSet.value ? '密码已修改，请重新登录' : '密码已设置，请重新登录')
+    ElMessage.success(saved.passwordSet ? '密码已修改，请重新登录' : '密码已设置，请重新登录')
     router.replace({ path: '/login', query: { redirect: '/profile' } })
   } catch (error) {
-    ElMessage.error(error.response?.data?.message || error.message || '密码保存失败，请稍后重试')
+    // 失败时保留当前弹窗和错误提示，只清空密码明文。
+    passwordError.value = error.response?.data?.message || error.message || '密码保存失败，请稍后重试。'
   } finally {
     passwordForm.current = ''
     passwordForm.next = ''
@@ -511,6 +853,6 @@ async function changePassword() {
   }
 }
 
-onBeforeUnmount(stopEmailCountdowns)
+onBeforeUnmount(stopAllEmailCountdowns)
 onMounted(loadProfile)
 </script>

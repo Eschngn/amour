@@ -14,6 +14,15 @@
       <button
         type="button"
         class="rounded-lg px-3.5 py-2 text-xs font-semibold transition"
+        :class="view === 'plaza' ? 'bg-rose-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'"
+        :aria-pressed="view === 'plaza' ? 'true' : 'false'"
+        @click="switchView('plaza')"
+      >
+        广场排序
+      </button>
+      <button
+        type="button"
+        class="rounded-lg px-3.5 py-2 text-xs font-semibold transition"
         :class="view === 'archives' ? 'bg-rose-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'"
         :aria-pressed="view === 'archives' ? 'true' : 'false'"
         @click="switchView('archives')"
@@ -184,6 +193,117 @@
       </div>
       <AdminPagination v-model:current="current" v-model:page-size="pageSize" :total="total" :disabled="loading" />
     </section>
+    </template>
+
+    <!-- ==================== 广场排序 ==================== -->
+    <template v-else-if="view === 'plaza'">
+      <section class="admin-filter-panel">
+        <div class="admin-filter-bar">
+          <div class="admin-filter-fields">
+            <div class="min-w-0">
+              <p class="text-xs font-semibold text-slate-700">恋爱广场当前顺序</p>
+              <p class="mt-1 text-[11px] leading-5 text-slate-500">
+                数字越大越靠前，0 表示按首次公开时间排序。保存或恢复默认值后，Web 与小程序刷新恋爱广场即可看到新顺序。
+              </p>
+            </div>
+          </div>
+          <div class="admin-filter-actions">
+            <button
+              type="button"
+              class="admin-filter-button admin-filter-button--secondary admin-filter-button--icon"
+              aria-label="刷新广场排序"
+              title="刷新广场排序"
+              @click="loadPlazaOrder"
+            >
+              <Refresh class="h-3.5 w-3.5" :class="{ 'animate-spin': plazaLoading }" aria-hidden="true" />
+            </button>
+            <button
+              v-if="canWritePlazaOrder"
+              type="button"
+              class="admin-filter-button admin-filter-button--secondary"
+              :disabled="resettingPlaza || savingPlazaId !== null"
+              @click="resetPlazaOrder"
+            >
+              {{ resettingPlaza ? '恢复中…' : '恢复默认值' }}
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <p
+        v-if="!canWritePlazaOrder"
+        class="rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-xs leading-5 text-amber-700"
+        role="status"
+      >
+        当前账号只有查看权限，不能调整广场排序。如需修改，请使用具备「广场排序」写权限的管理员账号。
+      </p>
+
+      <section class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div v-if="plazaLoading" class="flex items-center justify-center py-24 text-sm text-slate-400">加载中…</div>
+        <div v-else-if="plazaError" class="px-6 py-16 text-center text-sm text-rose-600">
+          {{ plazaError }}
+          <button type="button" class="ml-2 font-semibold underline" @click="loadPlazaOrder">重试</button>
+        </div>
+        <div v-else-if="!plazaRows.length" class="px-6 py-20 text-center">
+          <Connection class="mx-auto h-9 w-9 text-slate-200" />
+          <p class="mt-3 text-sm font-medium text-slate-600">恋爱广场暂时没有公开空间</p>
+          <p class="mt-1 text-xs text-slate-400">只有正常且已公开的情侣空间会出现在这里。</p>
+        </div>
+        <div v-else class="overflow-x-auto">
+          <table class="w-full min-w-[640px] divide-y divide-slate-200 text-left text-sm">
+            <thead class="bg-slate-50 text-xs font-medium tracking-wide text-slate-500">
+              <tr>
+                <th class="px-6 py-3">空间名</th>
+                <th class="px-4 py-3">空间 ID</th>
+                <th class="px-4 py-3">当前优先级</th>
+                <th class="px-6 py-3 admin-table-actions">编辑</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100">
+              <tr v-for="row in plazaRows" :key="row.spaceId" class="hover:bg-slate-50/70">
+                <td class="max-w-[18rem] px-6 py-4">
+                  <p class="truncate font-medium text-slate-800" :title="row.spaceName || '未命名空间'">{{ row.spaceName || '未命名空间' }}</p>
+                  <p class="mt-1 truncate font-mono text-[11px] text-slate-400">{{ row.spaceCode || '-' }}</p>
+                </td>
+                <td class="whitespace-nowrap px-4 py-4 font-mono text-xs text-slate-500">{{ row.spaceId }}</td>
+                <td class="whitespace-nowrap px-4 py-4">
+                  <span class="inline-flex rounded-full bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-600">
+                    {{ row.priority ?? 0 }}
+                  </span>
+                  <p class="mt-1 text-[10px] text-slate-400">公开于 {{ row.publicAt || '-' }}</p>
+                </td>
+                <td class="whitespace-nowrap px-6 py-4 admin-table-actions">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <label class="sr-only" :for="`plaza-priority-${row.spaceId}`">空间 {{ row.spaceId }} 的优先级</label>
+                    <input
+                      :id="`plaza-priority-${row.spaceId}`"
+                      type="number"
+                      min="0"
+                      max="999999"
+                      step="1"
+                      inputmode="numeric"
+                      class="w-28 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-700 outline-none transition focus:border-rose-400 focus:ring-2 focus:ring-rose-100 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400"
+                      :value="plazaDraft[row.spaceId] ?? row.priority ?? 0"
+                      :disabled="!canWritePlazaOrder || savingPlazaId !== null || resettingPlaza"
+                      @input="onPlazaPriorityInput(row.spaceId, $event)"
+                    >
+                    <button
+                      v-if="canWritePlazaOrder"
+                      type="button"
+                      class="admin-table-action text-rose-600 hover:bg-rose-50"
+                      :disabled="savingPlazaId !== null || resettingPlaza"
+                      @click="savePlazaPriority(row)"
+                    >
+                      {{ savingPlazaId === row.spaceId ? '保存中…' : '保存' }}
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <AdminPagination v-model:current="plazaCurrent" v-model:page-size="plazaPageSize" :total="plazaTotal" :disabled="plazaLoading" />
+      </section>
     </template>
 
     <!-- ==================== 已销毁空间留档 ==================== -->
@@ -616,12 +736,15 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { CircleCheck, Connection, Refresh, Search, View } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
+  fetchAdminPlazaOrderPage,
   fetchAdminSpaceArchiveDetail,
   fetchAdminSpaceArchivePage,
   fetchAdminSpaceDetail,
   fetchAdminSpacePage,
+  resetAdminPlazaOrder,
   restoreAdminSpace,
   restoreAdminSpaceFromArchive,
+  updateAdminPlazaOrder,
 } from '@/api/admin/space'
 import AdminPagination from '@/components/admin/AdminPagination.vue'
 import {
@@ -650,6 +773,20 @@ const detail = ref(null)
 const activeTab = ref('overview')
 
 const canRestoreSpace = computed(() => hasAdminPermission(ADMIN_PERMISSIONS.SPACE_RESTORE))
+
+/* -------------------- 广场排序 -------------------- */
+
+const plazaCurrent = ref(1)
+const plazaPageSize = ref(10)
+const plazaTotal = ref(0)
+const plazaRows = ref([])
+const plazaLoading = ref(false)
+const plazaError = ref('')
+/** 行内编辑中的优先级；保存失败时保留，保存成功并刷新后丢弃。 */
+const plazaDraft = reactive({})
+const savingPlazaId = ref(null)
+const resettingPlaza = ref(false)
+const canWritePlazaOrder = computed(() => hasAdminPermission(ADMIN_PERMISSIONS.SPACE_PLAZA_ORDER))
 
 /* -------------------- 已销毁空间留档 -------------------- */
 
@@ -700,6 +837,7 @@ function archiveContentBreakdown(row) {
 function switchView(next) {
   if (view.value === next) return
   view.value = next
+  if (next === 'plaza') loadPlazaOrder()
   if (next === 'archives') loadArchives()
 }
 const hasContentPermission = computed(() => hasAdminPermission(ADMIN_PERMISSIONS.CONTENT_QUERY))
@@ -778,6 +916,111 @@ async function load() {
 function applyFilters() {
   if (current.value === 1) load()
   else current.value = 1
+}
+
+/* -------------------- 广场排序：加载 / 保存 / 恢复默认 -------------------- */
+
+let plazaLoadSequence = 0
+
+async function loadPlazaOrder() {
+  const requestId = ++plazaLoadSequence
+  plazaLoading.value = true
+  plazaError.value = ''
+  try {
+    const { data } = await fetchAdminPlazaOrderPage({
+      current: plazaCurrent.value,
+      size: plazaPageSize.value,
+    })
+    if (requestId !== plazaLoadSequence) return
+    if (!data?.success) throw new Error(data?.message || '广场排序加载失败')
+    plazaRows.value = Array.isArray(data.data?.records) ? data.data.records : []
+    plazaTotal.value = Number(data.data?.total) || 0
+    // 刷新后以服务端顺序和优先级为准，清掉旧的未保存输入。
+    Object.keys(plazaDraft).forEach((key) => { delete plazaDraft[key] })
+    plazaRows.value.forEach((row) => {
+      plazaDraft[row.spaceId] = row.priority ?? 0
+    })
+  } catch (e) {
+    if (requestId !== plazaLoadSequence) return
+    plazaRows.value = []
+    plazaTotal.value = 0
+    plazaError.value = e.response?.data?.message || e.message || '广场排序加载失败'
+  } finally {
+    if (requestId === plazaLoadSequence) plazaLoading.value = false
+  }
+}
+
+function onPlazaPriorityInput(spaceId, event) {
+  plazaDraft[spaceId] = event.target.value
+}
+
+/** 校验 0-999999 的整数，与服务端范围保持一致；空输入不按 0 处理。 */
+function normalizePlazaPriority(value) {
+  if (String(value ?? '').trim() === '') return null
+  const priority = Number(value)
+  if (!Number.isInteger(priority) || priority < 0 || priority > 999999) return null
+  return priority
+}
+
+async function savePlazaPriority(row) {
+  if (!canWritePlazaOrder.value) {
+    ElMessage.warning('当前账号没有调整广场排序的权限')
+    return
+  }
+  if (savingPlazaId.value !== null || resettingPlaza.value) return
+  const priority = normalizePlazaPriority(plazaDraft[row.spaceId] ?? row.priority ?? 0)
+  if (priority === null) {
+    ElMessage.warning('优先级必须是 0-999999 的整数')
+    return
+  }
+  savingPlazaId.value = row.spaceId
+  try {
+    const { data } = await updateAdminPlazaOrder([{ spaceId: row.spaceId, priority }])
+    if (!data?.success) throw new Error(data?.message || '广场排序保存失败')
+    ElMessage.success('广场排序已保存')
+    // 保存成功后丢弃该行草稿，再用服务端顺序刷新列表。
+    delete plazaDraft[row.spaceId]
+    await loadPlazaOrder()
+  } catch (e) {
+    // 失败时保留输入，方便管理员确认目标后重试；不自动刷新，避免冲掉未保存的值。
+    ElMessage.error(e.response?.data?.message || e.message || '广场排序保存失败')
+  } finally {
+    savingPlazaId.value = null
+  }
+}
+
+async function resetPlazaOrder() {
+  if (!canWritePlazaOrder.value) {
+    ElMessage.warning('当前账号没有调整广场排序的权限')
+    return
+  }
+  if (resettingPlaza.value || savingPlazaId.value !== null) return
+  try {
+    await ElMessageBox.confirm(
+      '恢复默认后，所有公开空间的优先级都会变为 0，恋爱广场按首次公开时间排序。确定继续吗？',
+      '恢复默认排序',
+      {
+        confirmButtonText: '恢复默认值',
+        cancelButtonText: '取消',
+        type: 'warning',
+        modalClass: 'admin-modal-overlay',
+      },
+    )
+  } catch {
+    return
+  }
+  resettingPlaza.value = true
+  try {
+    const { data } = await resetAdminPlazaOrder()
+    if (!data?.success) throw new Error(data?.message || '恢复默认排序失败')
+    ElMessage.success('已恢复默认排序')
+    Object.keys(plazaDraft).forEach((key) => { delete plazaDraft[key] })
+    await loadPlazaOrder()
+  } catch (e) {
+    ElMessage.error(e.response?.data?.message || e.message || '恢复默认排序失败')
+  } finally {
+    resettingPlaza.value = false
+  }
 }
 
 async function openDetail(row) {
@@ -1030,6 +1273,7 @@ async function restoreArchiveDetail() {
 
 watch([current, pageSize], load)
 watch([archiveCurrent, archivePageSize], loadArchives)
+watch([plazaCurrent, plazaPageSize], loadPlazaOrder)
 onMounted(load)
 </script>
 

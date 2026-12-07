@@ -220,13 +220,54 @@ public interface CoupleSpaceMapper extends BaseMapper<CoupleSpaceDO> {
 
     /**
      * 查询恋爱广场中公开且状态正常的空间。
+     *
+     * <p>排序必须先于分页完成：人工优先级（越大越靠前）优先，其余沿用首次公开时间倒序、
+     * 空间 ID 倒序，保证同优先级与未设置优先级的数据顺序稳定。</p>
      */
     default IPage<CoupleSpaceDO> selectPublicPage(long current, long size) {
         return selectPage(new Page<>(current, size), new LambdaQueryWrapper<CoupleSpaceDO>()
                 .eq(CoupleSpaceDO::getStatus, 1)
                 .eq(CoupleSpaceDO::getVisibility, 1)
+                .orderByDesc(CoupleSpaceDO::getPlazaSortPriority)
                 .orderByDesc(CoupleSpaceDO::getPublicAt)
                 .orderByDesc(CoupleSpaceDO::getId));
+    }
+
+    /**
+     * 后台「广场排序」列表：与恋爱广场使用同一套筛选与排序规则。
+     */
+    default IPage<CoupleSpaceDO> selectPlazaOrderPage(long current, long size) {
+        return selectPublicPage(current, size);
+    }
+
+    /**
+     * 设置公开空间在恋爱广场的排序优先级。
+     *
+     * <p>写入条件同时校验 status=1 且 visibility=1：空间在编辑期间转为私密、冻结或解绑时
+     * 更新返回 0，调用方必须提示刷新，不能把优先级写到已不再公开的数据上。</p>
+     */
+    default int updatePlazaSortPriority(Long spaceId, int priority, LocalDateTime now) {
+        return update(null, new LambdaUpdateWrapper<CoupleSpaceDO>()
+                .eq(CoupleSpaceDO::getId, spaceId)
+                .eq(CoupleSpaceDO::getStatus, 1)
+                .eq(CoupleSpaceDO::getVisibility, 1)
+                .set(CoupleSpaceDO::getPlazaSortPriority, priority)
+                .set(CoupleSpaceDO::getUpdateTime, now));
+    }
+
+    /**
+     * 将所有公开空间的排序优先级恢复为默认值 0。
+     *
+     * <p>只更新仍为 status=1 且 visibility=1 的空间；私密 / 非正常空间保留原值，
+     * 避免管理员重置时改写不可见数据。</p>
+     */
+    default int resetPlazaSortPriority(LocalDateTime now) {
+        return update(null, new LambdaUpdateWrapper<CoupleSpaceDO>()
+                .eq(CoupleSpaceDO::getStatus, 1)
+                .eq(CoupleSpaceDO::getVisibility, 1)
+                .ne(CoupleSpaceDO::getPlazaSortPriority, 0)
+                .set(CoupleSpaceDO::getPlazaSortPriority, 0)
+                .set(CoupleSpaceDO::getUpdateTime, now));
     }
 
     default CoupleSpaceDO selectPublicById(Long id) {

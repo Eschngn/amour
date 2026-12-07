@@ -11,9 +11,9 @@
           <p class="mt-1 text-sm text-rose-700/60">登录以继续使用</p>
         </div>
 
-        <!-- 三种登录方式：紧凑标签页，窄屏下等分不溢出 -->
+        <!-- 两种登录方式：账号密码登录（含用户名 / 已绑定邮箱）与邮箱验证码登录 -->
         <div
-          class="mt-6 grid grid-cols-3 gap-1 rounded-xl bg-rose-50 p-1"
+          class="mt-6 grid grid-cols-2 gap-1 rounded-xl bg-rose-50 p-1"
           role="tablist"
           aria-label="登录方式"
         >
@@ -27,6 +27,7 @@
               ? 'bg-white text-rose-600 shadow-sm'
               : 'text-rose-700/70 hover:text-rose-600'"
             :aria-selected="mode === item.id"
+            :disabled="loading"
             @click="switchMode(item.id)"
           >
             {{ item.label }}
@@ -37,88 +38,94 @@
           class="mt-6 space-y-4"
           @submit.prevent="onSubmit"
         >
-          <div v-if="mode === 'username'">
-            <label
-              class="block text-sm font-medium text-rose-800"
-              for="login-username"
-            >用户名</label>
-            <input
-              id="login-username"
-              v-model="form.username"
-              type="text"
-              name="username"
-              autocomplete="username"
-              class="mt-1.5 w-full rounded-lg border border-rose-200 bg-white px-3 py-2.5 text-rose-900 placeholder:text-rose-300 focus:border-rose-400 focus:outline-none focus:ring-2 focus:ring-rose-300/50"
-              placeholder="请输入用户名"
-            >
-          </div>
-
-          <div v-else>
-            <label
-              class="block text-sm font-medium text-rose-800"
-              for="login-email"
-            >邮箱</label>
-            <input
-              id="login-email"
-              v-model="form.email"
-              type="email"
-              name="email"
-              autocomplete="email"
-              inputmode="email"
-              class="mt-1.5 w-full rounded-lg border border-rose-200 bg-white px-3 py-2.5 text-rose-900 placeholder:text-rose-300 focus:border-rose-400 focus:outline-none focus:ring-2 focus:ring-rose-300/50"
-              placeholder="请输入绑定的邮箱"
-            >
-          </div>
-
-          <div v-if="mode !== 'emailCode'">
-            <label
-              class="block text-sm font-medium text-rose-800"
-              for="login-password"
-            >密码</label>
-            <input
-              id="login-password"
-              v-model="form.password"
-              type="password"
-              name="password"
-              autocomplete="current-password"
-              class="mt-1.5 w-full rounded-lg border border-rose-200 bg-white px-3 py-2.5 text-rose-900 placeholder:text-rose-300 focus:border-rose-400 focus:outline-none focus:ring-2 focus:ring-rose-300/50"
-              placeholder="请输入密码"
-            >
-          </div>
-
-          <div v-else>
-            <label
-              class="block text-sm font-medium text-rose-800"
-              for="login-code"
-            >验证码</label>
-            <div class="mt-1.5 flex gap-2">
+          <template v-if="mode === 'password'">
+            <div>
+              <label
+                class="block text-sm font-medium text-rose-800"
+                for="login-account"
+              >账号</label>
               <input
-                id="login-code"
-                v-model="form.code"
+                id="login-account"
+                v-model="form.account"
                 type="text"
-                name="code"
-                inputmode="numeric"
-                autocomplete="one-time-code"
-                :maxlength="CODE_LENGTH"
-                class="min-w-0 flex-1 rounded-lg border border-rose-200 bg-white px-3 py-2.5 text-rose-900 placeholder:text-rose-300 focus:border-rose-400 focus:outline-none focus:ring-2 focus:ring-rose-300/50"
-                placeholder="6 位数字"
+                name="username"
+                autocomplete="username"
+                autocapitalize="off"
+                spellcheck="false"
+                class="mt-1.5 w-full rounded-lg border border-rose-200 bg-white px-3 py-2.5 text-rose-900 placeholder:text-rose-300 focus:border-rose-400 focus:outline-none focus:ring-2 focus:ring-rose-300/50"
+                placeholder="请输入用户名或已绑定邮箱"
               >
-              <button
-                type="button"
-                class="shrink-0 rounded-lg border border-rose-200 bg-white px-3 py-2.5 text-sm font-medium text-rose-600 transition hover:border-rose-300 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-60"
-                :disabled="codeSending || countdown > 0"
-                @click="onSendCode"
-              >
-                {{ codeSending ? '发送中…' : formatCountdown(countdown) }}
-              </button>
             </div>
-            <p
-              v-if="codeNotice"
-              class="mt-1.5 text-xs text-rose-600"
-            >
-              {{ codeNotice }}
-            </p>
-          </div>
+
+            <div>
+              <label
+                class="block text-sm font-medium text-rose-800"
+                for="login-password"
+              >密码</label>
+              <input
+                id="login-password"
+                v-model="form.password"
+                type="password"
+                name="password"
+                autocomplete="current-password"
+                class="mt-1.5 w-full rounded-lg border border-rose-200 bg-white px-3 py-2.5 text-rose-900 placeholder:text-rose-300 focus:border-rose-400 focus:outline-none focus:ring-2 focus:ring-rose-300/50"
+                placeholder="请输入密码"
+              >
+            </div>
+          </template>
+
+          <template v-else>
+            <div>
+              <label
+                class="block text-sm font-medium text-rose-800"
+                for="login-email"
+              >邮箱</label>
+              <input
+                id="login-email"
+                v-model="form.email"
+                type="email"
+                name="email"
+                autocomplete="email"
+                inputmode="email"
+                class="mt-1.5 w-full rounded-lg border border-rose-200 bg-white px-3 py-2.5 text-rose-900 placeholder:text-rose-300 focus:border-rose-400 focus:outline-none focus:ring-2 focus:ring-rose-300/50"
+                placeholder="请输入绑定的邮箱"
+              >
+            </div>
+
+            <div>
+              <label
+                class="block text-sm font-medium text-rose-800"
+                for="login-code"
+              >验证码</label>
+              <div class="mt-1.5 flex gap-2">
+                <input
+                  id="login-code"
+                  v-model="form.code"
+                  type="text"
+                  name="code"
+                  inputmode="numeric"
+                  autocomplete="one-time-code"
+                  :maxlength="CODE_LENGTH"
+                  class="min-w-0 flex-1 rounded-lg border border-rose-200 bg-white px-3 py-2.5 text-rose-900 placeholder:text-rose-300 focus:border-rose-400 focus:outline-none focus:ring-2 focus:ring-rose-300/50"
+                  placeholder="6 位数字"
+                >
+                <button
+                  type="button"
+                  class="shrink-0 rounded-lg border border-rose-200 bg-white px-3 py-2.5 text-sm font-medium text-rose-600 transition hover:border-rose-300 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-60"
+                  :disabled="codeSending || countdown > 0"
+                  @click="onSendCode"
+                >
+                  {{ codeSending ? '发送中…' : formatCountdown(countdown) }}
+                </button>
+              </div>
+              <p
+                v-if="codeNotice"
+                class="mt-1.5 text-xs text-rose-600"
+              >
+                {{ codeNotice }}
+              </p>
+            </div>
+          </template>
 
           <p
             v-if="error"
@@ -163,7 +170,6 @@ import { encryptPassword } from '@/utils/loginCrypto'
 import { resolveSafeRedirect } from '@/utils/safeRedirect'
 import {
   CODE_LENGTH,
-  LOGIN_ENDPOINTS,
   LOGIN_MODES,
   RESEND_SECONDS,
   SEND_LOGIN_CODE_ENDPOINT,
@@ -171,14 +177,15 @@ import {
   describeLoginError,
   formatCountdown,
   normalizeEmail,
+  resolveLoginEndpoint,
   validateLoginForm,
   validateSendCode,
 } from '@/utils/emailLoginForm'
 
 const route = useRoute()
 const router = useRouter()
-const mode = ref('username')
-const form = reactive({ username: '', email: '', password: '', code: '' })
+const mode = ref('password')
+const form = reactive({ account: '', email: '', password: '', code: '' })
 const error = ref('')
 const loading = ref(false)
 const codeSending = ref(false)
@@ -208,9 +215,12 @@ function getSafeRedirect() {
   return resolveSafeRedirect(route.query.redirect)
 }
 
-/** 切换登录方式时清空错误与验证码提示，避免上一方式的提示误导用户。 */
+/**
+ * 切换登录方式时清空错误与验证码提示，避免上一方式的提示误导用户。
+ * 登录请求进行中禁止切换，避免异步响应串到另一个模式。
+ */
 function switchMode(nextMode) {
-  if (mode.value === nextMode) return
+  if (loading.value || mode.value === nextMode) return
   mode.value = nextMode
   error.value = ''
   codeNotice.value = ''
@@ -252,10 +262,14 @@ async function onSendCode() {
   try {
     const { data } = await api.post(SEND_LOGIN_CODE_ENDPOINT, { email: normalizeEmail(form.email) })
     if (!data.success) throw new Error(data.message || '验证码发送失败，请稍后重试。')
+    // 发送期间切回账号密码时，不再展示验证码提示。
+    if (mode.value !== 'emailCode') return
     codeNotice.value = '如果该邮箱已绑定账号，验证码已发送，请查收邮件。'
     startCountdown()
   } catch (err) {
-    error.value = describeLoginError(err, '验证码发送失败，请稍后重试。')
+    if (mode.value === 'emailCode') {
+      error.value = describeLoginError(err, '验证码发送失败，请稍后重试。')
+    }
   } finally {
     codeSending.value = false
   }
@@ -263,7 +277,10 @@ async function onSendCode() {
 
 async function onSubmit() {
   error.value = ''
-  const message = validateLoginForm(mode.value, form)
+  // 请求期间表单可能被继续输入或切换模式，提交时固定本次模式与表单快照。
+  const submitMode = mode.value
+  const submitted = { ...form }
+  const message = validateLoginForm(submitMode, submitted)
   if (message) {
     error.value = message
     return
@@ -271,11 +288,13 @@ async function onSubmit() {
 
   loading.value = true
   try {
-    const encrypted = mode.value === 'emailCode'
+    const endpoint = resolveLoginEndpoint(submitMode, submitted)
+    // 密码登录每次提交只获取一次 RSA 挑战并调用一次对应登录接口。
+    const encrypted = submitMode === 'emailCode'
       ? null
-      : await encryptPassword('/login/challenge', form.password)
-    const payload = createLoginPayload(mode.value, form, encrypted)
-    const { data } = await api.post(LOGIN_ENDPOINTS[mode.value], payload)
+      : await encryptPassword('/login/challenge', submitted.password)
+    const payload = createLoginPayload(submitMode, submitted, encrypted)
+    const { data } = await api.post(endpoint, payload)
     if (data.success && data.data?.token) {
       setFrontendToken(data.data.token)
       setFrontendProfile(data.data)

@@ -12,6 +12,10 @@ import com.chengliuxiang.amour.admin.model.vo.space.AdminSpaceLifecycleEventVO;
 import com.chengliuxiang.amour.admin.model.vo.space.AdminSpaceMemberVO;
 import com.chengliuxiang.amour.admin.model.vo.space.AdminSpacePageReqVO;
 import com.chengliuxiang.amour.admin.model.vo.space.AdminSpacePageRspVO;
+import com.chengliuxiang.amour.admin.model.vo.space.AdminSpacePlazaOrderItemVO;
+import com.chengliuxiang.amour.admin.model.vo.space.AdminSpacePlazaOrderPageReqVO;
+import com.chengliuxiang.amour.admin.model.vo.space.AdminSpacePlazaOrderRspVO;
+import com.chengliuxiang.amour.admin.model.vo.space.AdminSpacePlazaOrderUpdateReqVO;
 import com.chengliuxiang.amour.admin.model.vo.space.AdminSpaceRestoreConflictVO;
 import com.chengliuxiang.amour.admin.model.vo.space.AdminSpaceRestoreReqVO;
 import com.chengliuxiang.amour.admin.model.vo.space.AdminSpaceRestoreRspVO;
@@ -121,6 +125,11 @@ public class AdminSpaceServiceImpl implements AdminSpaceService {
     private static final int DEFAULT_PAGE_SIZE = 10;
     private static final int MAX_PAGE_SIZE = 100;
     private static final int CONTENT_INDEX_LIMIT = 50;
+
+    /** 广场排序优先级的允许范围：0 表示默认顺序，数字越大越靠前。 */
+    private static final int MIN_PLAZA_SORT_PRIORITY = 0;
+    private static final int MAX_PLAZA_SORT_PRIORITY = 999999;
+    private static final int MAX_PLAZA_ORDER_BATCH = 200;
 
     private static final DateTimeFormatter DATE_FORMATTER =
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
@@ -355,6 +364,109 @@ public class AdminSpaceServiceImpl implements AdminSpaceService {
         } finally {
             lock.unlock();
         }
+    }
+
+    @Override
+    public Response<PageResult<AdminSpacePlazaOrderItemVO>> findPlazaOrderPage(AdminSpacePlazaOrderPageReqVO reqVO) {
+        // 只读管理员也能查看：列表沿用空间查询权限，写入才需要独立排序权限。
+        adminAuthorizationService.requirePermission(AdminPermissionConstants.SPACE_QUERY);
+        long current = reqVO == null || reqVO.getCurrent() == null || reqVO.getCurrent() < 1
+                ? 1 : reqVO.getCurrent();
+        long size = reqVO == null || reqVO.getSize() == null || reqVO.getSize() < 1
+                ? DEFAULT_PAGE_SIZE : Math.min(reqVO.getSize(), MAX_PAGE_SIZE);
+
+        IPage<CoupleSpaceDO> page = coupleSpaceMapper.selectPlazaOrderPage(current, size);
+        List<AdminSpacePlazaOrderItemVO> records = page.getRecords().stream()
+                .map(space -> AdminSpacePlazaOrderItemVO.builder()
+                        .spaceId(space.getId())
+                        .spaceCode(space.getSpaceCode())
+                        .spaceName(space.getSpaceName())
+                        .priority(space.getPlazaSortPriority() == null ? 0 : space.getPlazaSortPriority())
+                        .publicAt(format(space.getPublicAt()))
+                        .build())
+                .collect(Collectors.toList());
+        return Response.success(PageResult.<AdminSpacePlazaOrderItemVO>builder()
+                .current(page.getCurrent())
+                .size(page.getSize())
+                .total(page.getTotal())
+                .records(records)
+                .build());
+    }
+
+    @Override
+    public Response<AdminSpacePlazaOrderRspVO> updatePlazaOrder(AdminSpacePlazaOrderUpdateReqVO reqVO) {
+        adminAuthorizationService.requirePermission(AdminPermissionConstants.SPACE_PLAZA_ORDER);
+        List<AdminSpacePlazaOrderUpdateReqVO.Item> items = reqVO == null ? null : reqVO.getItems();
+        if (CollUtil.isEmpty(items) || items.size() > MAX_PLAZA_ORDER_BATCH) {
+            throw new BizException(ResponseCodeEnum.PARAM_NOT_VALID);
+        }
+        Set<Long> seenSpaceIds = new HashSet<>();
+        for (AdminSpacePlazaOrderUpdateReqVO.Item item : items) {
+            if (item == null || item.getSpaceId() == null || !seenSpaceIds.add(item.getSpaceId())) {
+                throw new BizException(ResponseCodeEnum.PARAM_NOT_VALID);
+            }
+            if (item.getPriority() == null
+                    || item.getPriority() < MIN_PLAZA_SORT_PRIORITY
+                    || item.getPriority() > MAX_PLAZA_SORT_PRIORITY) {
+                throw new BizException(ResponseCodeEnum.SPACE_PLAZA_ORDER_INVALID);
+            }
+        }
+        // 批量写入必须整笔成功：任一空间已转为私密 / 非正常状态时全部回滚。
+        return transactionTemplate.execute(status -> doUpdatePlazaOrder(items));
+    }
+
+    private Response<AdminSpacePlazaOrderRspVO> doUpdatePlazaOrder(
+            List<AdminSpacePlazaOrderUpdateReqVO.Item> items) {
+        LocalDateTime now = LocalDateTime.now();
+        List<String> changes = new ArrayList<>();
+        for (AdminSpacePlazaOrderUpdateReqVO.Item item : items) {
+            // 数据库条件同时校验 status=1 且 visibility=1，避免把排序写到已不公开的空间。
+            int updated = coupleSpaceMapper.updatePlazaSortPriority(item.getSpaceId(), item.getPriority(), now);
+            if (updated != 1) {
+                throw new BizException(ResponseCodeEnum.SPACE_PLAZA_ORDER_TARGET_CHANGED);
+            }
+            changes.add(item.getSpaceId() + "=" + item.getPriority());
+        }
+        Long adminUserId = StpUtil.getLoginIdAsLong();
+        adminAuditService.record(AdminAuditLogDO.builder()
+                .adminUserId(adminUserId)
+                .action(AdminAuditConstants.ACTION_SPACE_PLAZA_ORDER_UPDATE)
+                .targetType(AdminAuditConstants.TARGET_SPACE)
+                .reason("调整恋爱广场排序")
+                .result(AdminAuditConstants.RESULT_SUCCESS)
+                .detail(StrUtil.maxLength("priorities=" + String.join(",", changes), 900))
+                .createTime(now)
+                .build());
+        log.info("管理员 {} 调整恋爱广场排序，更新 {} 条", adminUserId, items.size());
+        return Response.success(AdminSpacePlazaOrderRspVO.builder()
+                .updatedCount(items.size())
+                .build());
+    }
+
+    @Override
+    public Response<AdminSpacePlazaOrderRspVO> resetPlazaOrder() {
+        adminAuthorizationService.requirePermission(AdminPermissionConstants.SPACE_PLAZA_ORDER);
+        // 重置与审计同事务：审计失败时回滚重置，避免出现无审计的批量变更。
+        return transactionTemplate.execute(status -> doResetPlazaOrder());
+    }
+
+    private Response<AdminSpacePlazaOrderRspVO> doResetPlazaOrder() {
+        LocalDateTime now = LocalDateTime.now();
+        int updated = coupleSpaceMapper.resetPlazaSortPriority(now);
+        Long adminUserId = StpUtil.getLoginIdAsLong();
+        adminAuditService.record(AdminAuditLogDO.builder()
+                .adminUserId(adminUserId)
+                .action(AdminAuditConstants.ACTION_SPACE_PLAZA_ORDER_RESET)
+                .targetType(AdminAuditConstants.TARGET_SPACE)
+                .reason("恢复恋爱广场默认排序")
+                .result(AdminAuditConstants.RESULT_SUCCESS)
+                .detail("resetPublicSpaces=" + updated)
+                .createTime(now)
+                .build());
+        log.info("管理员 {} 恢复恋爱广场默认排序，重置 {} 条", adminUserId, updated);
+        return Response.success(AdminSpacePlazaOrderRspVO.builder()
+                .updatedCount(updated)
+                .build());
     }
 
     /**

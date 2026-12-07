@@ -535,3 +535,145 @@ test('「我的」页面：未登录点创建入口会先被引导到登录页',
   const last = navigations[navigations.length - 1]
   assert.ok(last.url.indexOf('/pages/login/login') !== -1, `实际跳转：${last.url}`)
 })
+
+// ============================ 「我的」：密码面板下滑退出 ============================
+
+function passwordPage() {
+  const page = createProfile()
+  page.applySession(sessionOf(SESSION_STATUS.AUTHENTICATED_WITH_SPACE))
+  page.openPasswordModal()
+  return page
+}
+
+function touchAt(clientY) {
+  return { touches: [{ clientY }] }
+}
+
+function wait(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms))
+}
+
+test('密码面板：顶部横条与标题合并为手势热区，并支持 touchcancel', () => {
+  assert.match(profileWxml, /class="sheet-drag-zone"/)
+  assert.match(profileWxml, /catchtouchcancel="onSheetTouchCancel"/)
+  // 表单输入区不能挂手势，避免点击输入框或键盘弹出时误触退出。
+  const formStart = profileWxml.indexOf('<form bindsubmit="onPasswordSubmit">')
+  assert.ok(formStart > -1)
+  const dragZoneIndex = profileWxml.indexOf('class="sheet-drag-zone"')
+  assert.ok(dragZoneIndex > -1 && dragZoneIndex < formStart)
+  assert.match(profileLess, /\.sheet-drag-zone\s*\{[^}]*padding:/s)
+  assert.match(profileLess, /\.sheet-handle\s*\{[^}]*height:\s*8rpx/s)
+})
+
+test('密码面板：向下拖动跟手，位移统一为 rpx，遮罩同步淡出', () => {
+  const page = passwordPage()
+  assert.equal(page.data.passwordModalOpen, true)
+
+  page.onSheetTouchStart(touchAt(100))
+  // 测试环境拿不到窗口宽度，getPasswordSheetRpxRatio 回退为 2。
+  page.onSheetTouchMove(touchAt(300))
+  assert.equal(page.data.passwordSheetOffset, 400)
+  assert.ok(page.data.passwordSheetMaskOpacity < 1, '遮罩应随下滑淡出')
+
+  page.onSheetTouchEnd()
+  assert.equal(page.data.passwordSheetClosing, true)
+  assert.equal(page.data.passwordSheetOffset, 1000, '达到阈值后应滑出屏幕')
+  assert.equal(page.data.passwordSheetMaskOpacity, 0)
+})
+
+test('密码面板：长距离下滑后等动画结束再卸载面板', async () => {
+  const page = passwordPage()
+  page.onSheetTouchStart(touchAt(100))
+  page.onSheetTouchMove(touchAt(300))
+  page.onSheetTouchEnd()
+  assert.equal(page.data.passwordModalOpen, true, '动画结束前不能立即卸载')
+
+  await wait(300)
+  assert.equal(page.data.passwordModalOpen, false)
+  assert.equal(page.data.passwordSheetClosing, false)
+  assert.deepEqual(page.data.passwordForm, { current: '', next: '', confirm: '' })
+})
+
+test('密码面板：短距离与上滑回弹，不退出面板', () => {
+  const page = passwordPage()
+
+  page.onSheetTouchStart(touchAt(100))
+  page.onSheetTouchMove(touchAt(120))
+  assert.equal(page.data.passwordSheetOffset, 40)
+  page.onSheetTouchEnd()
+  assert.equal(page.data.passwordSheetClosing, false)
+  assert.equal(page.data.passwordSheetOffset, 0)
+  assert.equal(page.data.passwordSheetMaskOpacity, 1)
+
+  // 上滑时保持 0，松手同样回弹。
+  page.onSheetTouchStart(touchAt(300))
+  page.onSheetTouchMove(touchAt(120))
+  assert.equal(page.data.passwordSheetOffset, 0)
+  page.onSheetTouchEnd()
+  assert.equal(page.data.passwordSheetClosing, false)
+  assert.equal(page.data.passwordModalOpen, true)
+})
+
+test('密码面板：touchcancel 回弹且不退出', () => {
+  const page = passwordPage()
+  page.onSheetTouchStart(touchAt(100))
+  page.onSheetTouchMove(touchAt(500))
+  assert.ok(page.data.passwordSheetOffset > 140)
+
+  page.onSheetTouchCancel()
+  assert.equal(page.data.passwordSheetOffset, 0)
+  assert.equal(page.data.passwordSheetMaskOpacity, 1)
+  assert.equal(page.data.passwordSheetClosing, false)
+  assert.equal(page.data.passwordModalOpen, true)
+})
+
+test('密码面板：保存中禁用手势与取消', () => {
+  const page = passwordPage()
+  page.setData({ passwordSaving: true })
+
+  page.onSheetTouchStart(touchAt(100))
+  assert.equal(page.passwordSheetTouchStartY, undefined, '保存中不应开始手势')
+
+  page.closePasswordModal()
+  assert.equal(page.data.passwordSheetClosing, false)
+  assert.equal(page.data.passwordModalOpen, true)
+})
+
+test('密码面板：快速重开时旧关闭定时器不会关闭新面板', async () => {
+  const page = passwordPage()
+
+  page.closePasswordModal()
+  assert.equal(page.data.passwordSheetClosing, true)
+  page.openPasswordModal()
+
+  await wait(300)
+  assert.equal(page.data.passwordModalOpen, true, '旧定时器不能关闭重新打开的面板')
+  assert.equal(page.data.passwordSheetClosing, false)
+  assert.equal(page.data.passwordSheetOffset, 0)
+})
+
+test('密码面板：掉线时关闭并清理手势、表单与定时器', () => {
+  const page = passwordPage()
+  page.setData({ 'passwordForm.current': 'old-password' })
+  page.onSheetTouchStart(touchAt(100))
+  page.onSheetTouchMove(touchAt(300))
+
+  page.applySession(sessionOf(SESSION_STATUS.UNAUTHENTICATED))
+
+  assert.equal(page.data.passwordModalOpen, false)
+  assert.equal(page.data.passwordSheetOffset, 0)
+  assert.equal(page.data.passwordSheetMaskOpacity, 1)
+  assert.equal(page.passwordSheetTouchStartY, undefined)
+  assert.deepEqual(page.data.passwordForm, { current: '', next: '', confirm: '' })
+})
+
+test('密码面板：detached 清理手势与关闭定时器', () => {
+  const page = passwordPage()
+  page.closePasswordModal()
+  assert.ok(page.passwordSheetCloseTimer)
+
+  page.lifetimes.detached.call(page)
+
+  assert.equal(page.passwordSheetCloseTimer, null)
+  assert.equal(page.passwordSheetTouchStartY, undefined)
+})

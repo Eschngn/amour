@@ -23,6 +23,10 @@ public final class AdminAuditConstants {
     public static final String ACTION_SPACE_ARCHIVE_VIEW = "SPACE_ARCHIVE_VIEW";
     /** 后台从销毁留档恢复空间。 */
     public static final String ACTION_SPACE_ARCHIVE_RESTORE = "SPACE_ARCHIVE_RESTORE";
+    /** 后台调整恋爱广场排序优先级。 */
+    public static final String ACTION_SPACE_PLAZA_ORDER_UPDATE = "SPACE_PLAZA_ORDER_UPDATE";
+    /** 后台恢复恋爱广场默认排序。 */
+    public static final String ACTION_SPACE_PLAZA_ORDER_RESET = "SPACE_PLAZA_ORDER_RESET";
 
     public static final String ACTION_CONTENT_VIEW = "CONTENT_VIEW";
     public static final String ACTION_CONTENT_VISIBILITY = "CONTENT_VISIBILITY";

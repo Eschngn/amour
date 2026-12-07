@@ -97,8 +97,12 @@ Component(withComponentPageViewTracking({
     /* —— 密码面板 —— */
     passwordModalOpen: false,
     passwordSheetClosing: false,
+    /** 面板位移，单位统一为 rpx；跟手时由 clientY 的 px 差值换算得到。 */
     passwordSheetOffset: 0,
     passwordSheetTransition: '',
+    /** 遮罩透明度：拖动与退出时同步淡出。 */
+    passwordSheetMaskOpacity: 1,
+    passwordSheetMaskTransition: '',
     passwordSaving: false,
     passwordForm: { current: '', next: '', confirm: '' },
   },
@@ -117,10 +121,10 @@ Component(withComponentPageViewTracking({
       this.pageDisposed = true
       if (typeof this.unsubscribe === 'function') this.unsubscribe()
       this.unsubscribe = undefined
-      if (this.passwordSheetCloseTimer) {
-        clearTimeout(this.passwordSheetCloseTimer)
-        this.passwordSheetCloseTimer = null
-      }
+      // 组件卸载时作废关闭定时器，避免旧动画在页面重建后关闭新面板。
+      this.passwordSheetToken = (this.passwordSheetToken || 0) + 1
+      this.clearPasswordSheetTimer()
+      this.passwordSheetTouchStartY = undefined
     },
   },
 
@@ -183,10 +187,15 @@ Component(withComponentPageViewTracking({
       }
       if (!loggedIn) {
         // 掉线后关闭未完成的密码面板，避免重新登录时带着旧状态重新弹出。
+        this.passwordSheetToken = (this.passwordSheetToken || 0) + 1
+        this.clearPasswordSheetTimer()
+        this.passwordSheetTouchStartY = undefined
         patch.passwordModalOpen = false
         patch.passwordSheetClosing = false
         patch.passwordSheetOffset = 0
         patch.passwordSheetTransition = ''
+        patch.passwordSheetMaskOpacity = 1
+        patch.passwordSheetMaskTransition = ''
         patch.passwordForm = { current: '', next: '', confirm: '' }
       }
       if (showSpaceGuide) {
@@ -396,34 +405,64 @@ Component(withComponentPageViewTracking({
 
     /* ===================== 密码相关（保持原有行为） ===================== */
 
-    openPasswordModal() {
-      if (this.data.authenticating || !this.data.loggedIn) return
+    clearPasswordSheetTimer() {
       if (this.passwordSheetCloseTimer) {
         clearTimeout(this.passwordSheetCloseTimer)
         this.passwordSheetCloseTimer = null
       }
+    },
+
+    /** 窗口宽度用于把 touch 的 px 位移换算成 rpx，保证位移与阈值单位一致。 */
+    getPasswordSheetRpxRatio() {
+      try {
+        const info = typeof wx.getWindowInfo === 'function' ? wx.getWindowInfo() : wx.getSystemInfoSync()
+        const width = Number(info && info.windowWidth)
+        return width > 0 ? 750 / width : 2
+      } catch (error) {
+        return 2
+      }
+    },
+
+    openPasswordModal() {
+      if (this.data.authenticating || !this.data.loggedIn) return
+      // 作废旧关闭定时器：旧面板的退场动画不能关闭刚打开的新面板。
+      this.passwordSheetToken = (this.passwordSheetToken || 0) + 1
+      this.clearPasswordSheetTimer()
+      this.passwordSheetTouchStartY = undefined
       this.setData({
         passwordModalOpen: true,
+        passwordSheetClosing: false,
         passwordSheetOffset: 0,
         passwordSheetTransition: '',
+        passwordSheetMaskOpacity: 1,
+        passwordSheetMaskTransition: '',
         passwordForm: { current: '', next: '', confirm: '' },
       })
     },
 
     closePasswordModal() {
       if (this.data.passwordSaving || this.data.passwordSheetClosing) return
+      const token = (this.passwordSheetToken || 0) + 1
+      this.passwordSheetToken = token
+      this.passwordSheetTouchStartY = undefined
       this.setData({
         passwordSheetClosing: true,
         passwordSheetOffset: 1000,
         passwordSheetTransition: 'transform 220ms ease-in',
+        passwordSheetMaskOpacity: 0,
+        passwordSheetMaskTransition: 'opacity 220ms ease-in',
       })
+      // 等滑出动画结束后再卸载面板，避免直接消失。
       this.passwordSheetCloseTimer = setTimeout(() => {
         this.passwordSheetCloseTimer = null
+        if (this.passwordSheetToken !== token || this.pageDisposed) return
         this.setData({
           passwordModalOpen: false,
           passwordSheetClosing: false,
           passwordSheetOffset: 0,
           passwordSheetTransition: '',
+          passwordSheetMaskOpacity: 1,
+          passwordSheetMaskTransition: '',
           passwordForm: { current: '', next: '', confirm: '' },
         })
       }, 230)
@@ -436,15 +475,37 @@ Component(withComponentPageViewTracking({
       const touch = event && event.touches && event.touches[0]
       if (!touch) return
       this.passwordSheetTouchStartY = touch.clientY
-      this.setData({ passwordSheetTransition: '' })
+      this.passwordSheetRpxRatio = this.getPasswordSheetRpxRatio()
+      this.setData({
+        passwordSheetTransition: '',
+        passwordSheetMaskTransition: '',
+      })
     },
 
     onSheetTouchMove(event) {
       if (this.data.passwordSaving || this.data.passwordSheetClosing || this.passwordSheetTouchStartY === undefined) return
       const touch = event && event.touches && event.touches[0]
       if (!touch) return
-      const offset = Math.max(0, Math.min(1000, touch.clientY - this.passwordSheetTouchStartY))
-      this.setData({ passwordSheetOffset: offset })
+      const ratio = this.passwordSheetRpxRatio || this.getPasswordSheetRpxRatio()
+      // 只允许向下拖动；向上拖动保持 0，避免面板被拉出顶部。
+      const offset = Math.max(0, Math.min(1000, Math.round((touch.clientY - this.passwordSheetTouchStartY) * ratio)))
+      // 遮罩跟随面板位移淡出，拖到 420rpx 时完全透明。
+      const maskOpacity = Math.max(0, Math.min(1, 1 - offset / 420))
+      this.setData({
+        passwordSheetOffset: offset,
+        passwordSheetMaskOpacity: maskOpacity,
+      })
+    },
+
+    /** 短距离、上滑与 touchcancel 统一回弹到关闭位置。 */
+    reboundPasswordSheet() {
+      this.passwordSheetTouchStartY = undefined
+      this.setData({
+        passwordSheetOffset: 0,
+        passwordSheetTransition: 'transform 180ms ease-out',
+        passwordSheetMaskOpacity: 1,
+        passwordSheetMaskTransition: 'opacity 180ms ease-out',
+      })
     },
 
     onSheetTouchEnd() {
@@ -452,14 +513,17 @@ Component(withComponentPageViewTracking({
       const startY = this.passwordSheetTouchStartY
       this.passwordSheetTouchStartY = undefined
       if (startY === undefined) return
-      if (this.data.passwordSheetOffset >= 120) {
+      if (this.data.passwordSheetOffset >= 140) {
         this.closePasswordModal()
         return
       }
-      this.setData({
-        passwordSheetOffset: 0,
-        passwordSheetTransition: 'transform 180ms ease-out',
-      })
+      this.reboundPasswordSheet()
+    },
+
+    onSheetTouchCancel() {
+      if (this.data.passwordSaving || this.data.passwordSheetClosing) return
+      if (this.passwordSheetTouchStartY === undefined) return
+      this.reboundPasswordSheet()
     },
 
     onPasswordInput(event) {
@@ -495,7 +559,19 @@ Component(withComponentPageViewTracking({
         }
         await post('/user/password/change', payload)
         updateStoredProfile({ passwordSet: true })
-        this.setData({ passwordSet: true, passwordModalOpen: false, passwordForm: { current: '', next: '', confirm: '' } })
+        this.passwordSheetToken = (this.passwordSheetToken || 0) + 1
+        this.clearPasswordSheetTimer()
+        this.passwordSheetTouchStartY = undefined
+        this.setData({
+          passwordSet: true,
+          passwordModalOpen: false,
+          passwordSheetClosing: false,
+          passwordSheetOffset: 0,
+          passwordSheetTransition: '',
+          passwordSheetMaskOpacity: 1,
+          passwordSheetMaskTransition: '',
+          passwordForm: { current: '', next: '', confirm: '' },
+        })
         wx.showToast({ title: wasPasswordSet ? '密码已更新' : '密码已设置', icon: 'success' })
         await sessionState.refreshSession({ force: true, forceValidation: true, reason: 'profile:password-changed' })
       } catch (error) {

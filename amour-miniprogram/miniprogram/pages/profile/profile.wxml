@@ -203,19 +203,23 @@
 </scroll-view>
 <bottom-nav current="profile"></bottom-nav>
 
-<view wx:if="{{loggedIn && passwordModalOpen}}" class="modal-mask" bindtap="closePasswordModal">
+<view wx:if="{{loggedIn && passwordModalOpen}}" class="modal-mask" style="opacity: {{passwordSheetMaskOpacity}}; transition: {{passwordSheetMaskTransition}};" bindtap="closePasswordModal">
   <view
     class="password-sheet"
     style="transform: translateY({{passwordSheetOffset}}rpx); transition: {{passwordSheetTransition}};"
     catchtap="stopPropagation"
   >
+    <!-- 顶部整块（横条 + 标题）都是下滑关闭手势区，表单输入区域不参与手势。 -->
     <view
-      class="sheet-handle"
+      class="sheet-drag-zone"
       catchtouchstart="onSheetTouchStart"
       catchtouchmove="onSheetTouchMove"
       catchtouchend="onSheetTouchEnd"
-    ></view>
-    <view class="sheet-header"><view class="sheet-copy"><text class="sheet-title">{{passwordSet ? '修改密码' : '设置密码'}}</text><text class="sheet-note">{{passwordSet ? '验证当前密码后进行更新' : '密码长度需为 6-64 个字符'}}</text></view></view>
+      catchtouchcancel="onSheetTouchCancel"
+    >
+      <view class="sheet-handle"></view>
+      <view class="sheet-header"><view class="sheet-copy"><text class="sheet-title">{{passwordSet ? '修改密码' : '设置密码'}}</text><text class="sheet-note">{{passwordSet ? '验证当前密码后进行更新' : '密码长度需为 6-64 个字符'}}</text></view></view>
+    </view>
     <form bindsubmit="onPasswordSubmit">
       <view wx:if="{{passwordSet}}" class="password-field"><text class="field-label">当前密码</text><input class="password-input" password maxlength="64" confirm-type="next" adjust-position value="{{passwordForm.current}}" placeholder="请输入当前密码" data-field="current" bindinput="onPasswordInput" /></view>
       <view class="password-field"><text class="field-label">新密码</text><input class="password-input" password maxlength="64" confirm-type="next" adjust-position value="{{passwordForm.next}}" placeholder="6-64 个字符" data-field="next" bindinput="onPasswordInput" /></view>

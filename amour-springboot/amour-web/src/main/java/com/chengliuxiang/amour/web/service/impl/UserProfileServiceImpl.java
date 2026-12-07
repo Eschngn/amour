@@ -34,12 +34,20 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 @Service
 @Slf4j
 public class UserProfileServiceImpl implements UserProfileService {
 
     private static final long USERNAME_CHANGE_COOLDOWN_DAYS = 30L;
+    /**
+     * 用户名规则：4-20 位 ASCII 英文字母、数字或下划线，且至少包含一个英文字母。
+     *
+     * <p>只在实际修改用户名时校验，避免历史用户名导致仅修改昵称也被拒绝。</p>
+     */
+    private static final Pattern USERNAME_PATTERN =
+            Pattern.compile("^(?=.*[A-Za-z])[A-Za-z0-9_]{4,20}$");
     private static final long MAX_AVATAR_SIZE = 5L * 1024 * 1024;
     private static final Set<String> ALLOWED_IMAGE_TYPES = new HashSet<>(Arrays.asList(
             "image/jpeg", "image/png", "image/webp", "image/gif"));
@@ -68,10 +76,14 @@ public class UserProfileServiceImpl implements UserProfileService {
     @Transactional(rollbackFor = Exception.class)
     public Response<UserProfileVO> updateProfile(UpdateUserProfileReqVO reqVO) {
         UserDO user = getCurrentUser();
-        String username = reqVO.getUsername().trim();
+        // 不做 trim 或字符过滤：带空格的用户名应被拒绝，而不是被静默改写。
+        String username = reqVO.getUsername();
         String displayName = reqVO.getDisplayName().trim();
         boolean usernameChanged = !username.equals(user.getUsername());
         if (usernameChanged) {
+            if (!USERNAME_PATTERN.matcher(username).matches()) {
+                throw new BizException(ResponseCodeEnum.USERNAME_FORMAT_INVALID);
+            }
             LocalDateTime now = LocalDateTime.now();
             LocalDateTime availableAt = user.getUsernameUpdateTime() == null
                     ? null : user.getUsernameUpdateTime().plusDays(USERNAME_CHANGE_COOLDOWN_DAYS);

@@ -1,7 +1,7 @@
 package com.chengliuxiang.amour.common.aspect;
 
-import com.chengliuxiang.amour.common.utils.JsonUtil;
-import com.chengliuxiang.amour.common.utils.LogSensitiveMasker;
+import com.chengliuxiang.amour.common.utils.ApiLogSupport;
+import com.chengliuxiang.amour.common.utils.TraceContext;
 import lombok.extern.slf4j.Slf4j;
 import org.aspectj.lang.ProceedingJoinPoint;
 import org.aspectj.lang.annotation.Around;
@@ -12,10 +12,6 @@ import org.slf4j.MDC;
 import org.springframework.stereotype.Component;
 
 import java.lang.reflect.Method;
-import java.util.Arrays;
-import java.util.UUID;
-import java.util.function.Function;
-import java.util.stream.Collectors;
 
 @Aspect
 @Component
@@ -30,17 +26,17 @@ public class ApiOperationLogAspect {
     }
 
     /**
-     * 环绕
+     * 环绕。
      *
-     * @param joinPoint
-     * @return
-     * @throws Throwable
+     * <p>traceId 优先复用 TraceIdFilter 写入的值，保证 API、异常与 SQL 日志使用同一个 ID；
+     * 只有非 Web 线程调用时才生成临时 traceId 并在结束时清理。</p>
      */
     @Around("apiOperationLog()")
     public Object doAround(ProceedingJoinPoint joinPoint) throws Throwable {
+        String existingTraceId = TraceContext.currentTraceId();
+        boolean createdTraceId = existingTraceId == null || existingTraceId.trim().isEmpty();
         try {
-            // traceId 表示跟踪 ID， 值这里直接用的 UUID
-            MDC.put("traceId", UUID.randomUUID().toString());
+            String traceId = TraceContext.ensureTraceId();
             // 请求开始时间
             long startTime = System.currentTimeMillis();
 
@@ -48,34 +44,36 @@ public class ApiOperationLogAspect {
             String className = joinPoint.getTarget().getClass().getSimpleName();
             String methodName = joinPoint.getSignature().getName();
 
-            // 请求入参
-            Object[] args = joinPoint.getArgs();
-            // 入参转 JSON 字符串，邀请令牌等凭证在写日志前统一脱敏
-            String argsJsonStr = Arrays.stream(args)
-                    .map(toJsonStr())
-                    .map(LogSensitiveMasker::mask)
-                    .collect(Collectors.joining(", "));
+            // 请求入参：上传文件只保留元数据，敏感字段统一脱敏。
+            String argsJsonStr = ApiLogSupport.formatArguments(joinPoint.getArgs());
 
             // 功能描述信息
             String description = getApiOperationLogDescription(joinPoint);
 
-            // 打印请求相关参数
-            log.info("====== 请求开始: [{}], 入参: {}, 请求类: {}, 请求方法: {} =================================== ",
-                    description, argsJsonStr, className, methodName);
+            log.info("API 请求开始 | traceId={} | [{}] | 参数={} | 类={} | 方法={}",
+                    traceId, description, argsJsonStr, className, methodName);
 
             // 执行切点方法
             Object result = joinPoint.proceed();
 
             // 执行耗时
             long executionTime = System.currentTimeMillis() - startTime;
+            String responseSummary = ApiLogSupport.formatResponse(result);
 
-            // 打印出参等相关信息
-            log.info("====== 请求结束: [{}], 耗时: {}ms, 出参: {} =================================== ",
-                    description, executionTime, LogSensitiveMasker.mask(JsonUtil.toJsonString(result)));
+            if (ApiLogSupport.isBusinessFailure(result)) {
+                log.warn("API 请求结束 | traceId={} | [{}] | 耗时={}ms | errorCode={} | 响应={}",
+                        traceId, description, executionTime,
+                        ApiLogSupport.businessErrorCode(result), responseSummary);
+            } else {
+                log.info("API 请求结束 | traceId={} | [{}] | 耗时={}ms | 响应={}",
+                        traceId, description, executionTime, responseSummary);
+            }
 
             return result;
         } finally {
-            MDC.clear();
+            if (createdTraceId) {
+                MDC.remove(TraceContext.MDC_KEY);
+            }
         }
     }
 
@@ -92,20 +90,11 @@ public class ApiOperationLogAspect {
         // 2. 使用 MethodSignature 获取当前被注解的 Method
         Method method = signature.getMethod();
 
-        // 3. 从 Method 中提取 LogExecution 注解
+        // 3. 从 Method 中提取 ApiOperationLog 注解
         ApiOperationLog apiOperationLog = method.getAnnotation(ApiOperationLog.class);
 
-        // 4. 从 LogExecution 注解中获取 description 属性
+        // 4. 从 ApiOperationLog 注解中获取 description 属性
         return apiOperationLog.description();
-    }
-
-    /**
-     * 转 JSON 字符串
-     *
-     * @return
-     */
-    private Function<Object, String> toJsonStr() {
-        return JsonUtil::toJsonString;
     }
 
 }

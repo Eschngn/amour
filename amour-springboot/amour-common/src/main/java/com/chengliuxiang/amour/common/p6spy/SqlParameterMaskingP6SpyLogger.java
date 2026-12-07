@@ -1,25 +1,33 @@
 package com.chengliuxiang.amour.common.p6spy;
 
-import com.baomidou.mybatisplus.extension.p6spy.P6SpyLogger;
+import com.chengliuxiang.amour.common.utils.SqlLogSupport;
 import com.p6spy.engine.spy.appender.MessageFormattingStrategy;
 
 /**
- * 只输出 SQL 模板、不输出参数取值的 P6Spy 日志格式化器。
+ * P6Spy 慢 SQL 格式化器：只输出 SQL 模板，不输出参数取值。
  *
- * <p>MyBatis-Plus 自带的 {@link P6SpyLogger} 打印的是「已回填参数」的语句，
- * 密码摘要、绑定邮箱等字段会原样进入控制台。这里改用占位符语句（{@code ?}），
- * 保留语句结构与耗时，方便排查慢 SQL，同时保证任何参数值都不会被打印。</p>
- *
- * <p>通过 spy.properties 的 {@code logMessageFormat} 启用。</p>
+ * <p>普通 SQL 的绑定值与结果摘要由 {@code SqlLogInterceptor} 基于 MyBatis 的
+ * ParameterMapping 结构化输出。P6Spy 位于 JDBC 驱动层，无法可靠判断每个参数的
+ * 业务字段名，因此这里始终使用 {@code prepared}（{@code ?} 占位符模板），
+ * 并明确提示绑定值已隐藏，避免密码摘要、邮箱等字段进入日志。</p>
  */
 public class SqlParameterMaskingP6SpyLogger implements MessageFormattingStrategy {
-
-    private final MessageFormattingStrategy delegate = new P6SpyLogger();
 
     @Override
     public String formatMessage(int connectionId, String now, long elapsed, String category,
                                 String prepared, String sql, String url) {
-        // 第二个参数传 prepared：让委托方打印占位符语句，丢弃已回填参数的 sql。
-        return delegate.formatMessage(connectionId, now, elapsed, category, prepared, prepared, url);
+        StringBuilder message = new StringBuilder();
+        message.append("[P6Spy][").append(category == null ? "UNKNOWN" : category).append(']');
+        if ("outage".equalsIgnoreCase(category)) {
+            message.append("[慢 SQL]");
+        }
+        message.append(" 耗时=").append(elapsed).append("ms");
+        if (prepared == null || prepared.trim().isEmpty()) {
+            message.append(" | SQL: <模板不可用，语句内容已隐藏>");
+        } else {
+            message.append(" | SQL: ").append(SqlLogSupport.summarizeSql(prepared));
+        }
+        message.append(" | ").append(SqlLogSupport.HIDDEN_PARAMS_NOTE);
+        return message.toString();
     }
 }

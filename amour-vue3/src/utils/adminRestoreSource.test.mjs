@@ -141,7 +141,7 @@ test('留档列表筛选、分页与详情入口齐备', () => {
   assert.match(spacePage, /<el-option :value="false" label="未恢复" \/>/)
   assert.match(spacePage, /<el-option :value="true" label="已恢复" \/>/)
   assert.match(spacePage, /archiveCurrent/)
-  assert.match(spacePage, /archiveTotalPages/)
+  assert.match(spacePage, /archiveTotal/)
   assert.match(spacePage, /@click="openArchiveDetail\(row\)"/)
   // 请求序号保护：旧响应不能覆盖新筛选结果。
   assert.match(spacePage, /archiveLoadSequence/)

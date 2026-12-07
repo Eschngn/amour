@@ -784,17 +784,24 @@ button::after {
   box-sizing: border-box;
 }
 
+/* 手势热区：向上覆盖面板圆角，向下包含标题区，避免只能拖到 6rpx 横条。 */
+.sheet-drag-zone {
+  margin-top: -16rpx;
+  padding: 14rpx 0 24rpx;
+}
+
 .sheet-handle {
-  width: 64rpx;
-  height: 6rpx;
-  margin: 0 auto 24rpx;
-  border-radius: 3rpx;
+  width: 72rpx;
+  height: 8rpx;
+  margin: 0 auto;
+  border-radius: 4rpx;
   background: #d8d2cf;
 }
 
 .sheet-header {
   display: flex;
   align-items: flex-start;
+  margin-top: 18rpx;
 }
 
 .sheet-copy {

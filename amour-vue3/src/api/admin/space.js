@@ -81,3 +81,40 @@ export function restoreAdminSpaceFromArchive(archiveId, reason) {
     reason: String(reason || '').trim(),
   })
 }
+
+/**
+ * 分页查询恋爱广场当前实际顺序（status=1 且 visibility=1）。
+ *
+ * 后端与 POST /gallery/spaces 使用同一套优先级、publicAt、id 排序，
+ * 因此后台看到的就是用户端刷新后的顺序。查询使用 admin:space:query 权限。
+ *
+ * @param {{ current: number, size: number }} payload
+ * @returns {Promise<import('axios').AxiosResponse>}
+ */
+export function fetchAdminPlazaOrderPage(payload) {
+  return api.post('/admin/space/plaza-order/list', payload)
+}
+
+/**
+ * 批量保存广场排序优先级。
+ *
+ * 需要 admin:space:plaza-order 权限；任一空间已不再公开时整笔回滚并返回 20115。
+ * priority 取值 0-999999，数字越大越靠前，0 表示恢复默认顺序。
+ *
+ * @param {Array<{ spaceId: number, priority: number }>} items
+ * @returns {Promise<import('axios').AxiosResponse>}
+ */
+export function updateAdminPlazaOrder(items) {
+  return api.post('/admin/space/plaza-order/update', {
+    items: Array.isArray(items) ? items : [],
+  })
+}
+
+/**
+ * 把所有公开空间的排序优先级恢复为默认值 0。
+ *
+ * @returns {Promise<import('axios').AxiosResponse>}
+ */
+export function resetAdminPlazaOrder() {
+  return api.post('/admin/space/plaza-order/reset', {})
+}

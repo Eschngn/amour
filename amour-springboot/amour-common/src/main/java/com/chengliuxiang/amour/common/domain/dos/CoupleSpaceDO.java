@@ -43,6 +43,12 @@ public class CoupleSpaceDO {
 
     private LocalDateTime publicAt;
 
+    /**
+     * 恋爱广场排序优先级：数字越大越靠前，0 表示未设置（按 publicAt DESC、id DESC 排序）。
+     * 该值在空间转为私密或非正常状态时保留，重新公开后继续生效。
+     */
+    private Integer plazaSortPriority;
+
     private LocalDateTime archivedAt;
 
     private LocalDateTime deleteAfter;

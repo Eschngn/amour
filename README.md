@@ -119,28 +119,71 @@ npm run build
 
 ### 数据库迁移（部署必做）
 
-应用启动**不会**自动执行增量迁移，生产库需要手工执行对应脚本：
+应用启动**不会**自动执行增量迁移。全新数据库直接使用
+`amour-springboot/amour-web/src/main/resources/db/amour_platform_v2_schema.sql`；
+已上线的库按 `amour-springboot/amour-web/src/main/resources/db/migrations/` 下的
+文件名顺序手工执行增量脚本：
 
 ```bash
-# MySQL 生产库
 cd amour-springboot/amour-web/src/main/resources/db/migrations
+
+# MySQL 生产库：按文件名顺序执行
+mysql -h <host> -u <user> -p amour < 20261114_space_review_item_decision_mysql.sql
+mysql -h <host> -u <user> -p amour < 20261114_story_photo_global_sort_mysql.sql
+mysql -h <host> -u <user> -p amour < 20261117_page_view_client_type_mysql.sql
 mysql -h <host> -u <user> -p amour < 20261118_space_destroy_archive_mysql.sql
 mysql -h <host> -u <user> -p amour < 20261119_space_destroy_governance_mysql.sql
+mysql -h <host> -u <user> -p amour < 20261206_space_plaza_sort_priority_mysql.sql
 
-# SQLite（本地 / 单机部署）
+# SQLite（本地 / 单机部署）：按文件名顺序执行
+sqlite3 /path/to/amour.db < 20261114_space_review_item_decision_sqlite.sql
+sqlite3 /path/to/amour.db < 20261114_story_photo_global_sort_sqlite.sql
+sqlite3 /path/to/amour.db < 20261117_page_view_client_type_sqlite.sql
 sqlite3 /path/to/amour.db < 20261118_space_destroy_archive_sqlite.sql
 sqlite3 /path/to/amour.db < 20261119_space_destroy_governance_sqlite.sql
+sqlite3 /path/to/amour.db < 20261206_space_plaza_sort_priority_sqlite.sql
 ```
 
-- `20261118_space_destroy_archive_*`：`couple_space` 增加 `destroyed_at` 列，
-  新增 `couple_space_archive` 留档表。SQLite 重复执行 `ALTER` 会报 duplicate column，
-  属预期且发生在任何写操作之前，建议先备份。
-- `20261119_space_destroy_governance_*`：**不新增任何表或字段**，只做必要的数据治理
-  （孤儿成员行标记为已退出、半完成解绑空间收敛为 `status=5`、失效邀请撤销）。
-  两个治理 UPDATE 都带「仍满足异常条件」的 `WHERE`，可重复执行；脚本自带执行前诊断与
-  执行后校验，重复执行第 2 次起命中 0 行。
-  执行前务必用 SQLite Backup API 备份（能正确处理 WAL）：
-  `sqlite3 amour.db ".backup 'amour-before-space-destroy-governance.db'"`。
+- `20261114_space_review_item_decision_*`：审核项增加 `reject_reason`、`handled_by`、`handled_at`。
+- `20261114_story_photo_global_sort_*`：故事与照片增加 `global_sort_order`，按原列表顺序回填。
+- `20261117_page_view_client_type_*`：页面浏览事件增加 `client_type`（默认 `web`）与渠道聚合索引。
+- `20261118_space_destroy_archive_*`：`couple_space` 增加 `destroyed_at`，新增 `couple_space_archive` 留档表。
+- `20261119_space_destroy_governance_*`：不新增表或字段，只治理孤儿成员、半完成解绑空间与失效邀请。
+- `20261206_space_plaza_sort_priority_*`：`couple_space` 增加
+  `plaza_sort_priority INT NOT NULL DEFAULT 0`，用于恋爱广场人工排序；
+  数字越大越靠前，0 表示按原有的 `public_at DESC、id DESC` 排序。
+  历史数据全部回填为 0，不改变原相对顺序。
+- SQLite 不支持 `ADD COLUMN IF NOT EXISTS`，重复执行会报 duplicate column，属预期且发生在
+  任何写操作之前；执行前建议用 SQLite Backup API 备份（能正确处理 WAL）：
+  `sqlite3 amour.db ".backup 'amour-before-migrations.db'"`。
+- MySQL 脚本中的加列 / 建索引语句通过 `information_schema` 做存在性检查，可安全重跑；
+  执行前仍建议备份 `couple_space` 等目标表。
+
+## 恋爱广场排序
+
+管理控制台「情侣空间管理 → 广场排序」用于调整已公开空间在恋爱广场中的展示顺序。
+
+- 列表和写入统一以 `couple_space.status = 1 AND visibility = 1` 为准，按
+  `plaza_sort_priority DESC、public_at DESC、id DESC` 排序，排序在数据库分页前完成；
+- 读取使用 `admin:space:query`，写接口必须使用独立的 `admin:space:plaza-order`，
+  查询权限不能用于写入；只读管理员只能查看，不能保存或恢复默认值；
+- 优先级范围 `0-999999`，数字越大越靠前；恢复默认值会把当前所有公开空间的优先级重置为 0；
+- 更新时在 SQL 条件中再次校验空间仍公开且状态正常，任何一条不满足会整笔回滚并返回
+  `20115`；成功后写入 `SPACE_PLAZA_ORDER_UPDATE` / `SPACE_PLAZA_ORDER_RESET` 审计；
+- 空间转私密、冻结或解绑后从广场消失，但其 `plaza_sort_priority` 保留；同一条空间
+  重新公开后会恢复原优先级；
+- Web 恋爱广场与小程序均直接消费 `POST /gallery/spaces` 的返回顺序，无需前端二次排序。
+
+| 接口 | 说明 |
+| --- | --- |
+| `POST /admin/space/plaza-order/list` | 按广场实际顺序分页（`admin:space:query`） |
+| `POST /admin/space/plaza-order/update` | 批量保存优先级（`admin:space:plaza-order`） |
+| `POST /admin/space/plaza-order/reset` | 全部恢复默认值 0（`admin:space:plaza-order`） |
+
+| 错误码 | 含义 |
+| --- | --- |
+| `20114` | 排序值不是 0-999999 的整数 |
+| `20115` | 部分空间已不再公开或状态已变化，请刷新后重试 |
 
 
 ## 访问渠道统计

@@ -17,6 +17,9 @@ const storage = new Map()
 const requests = []
 const handlers = new Map()
 const toasts = []
+const keyboardHandlers = []
+const windowResizeHandlers = []
+let selectorRect = { height: 700 }
 let pageOptions = null
 
 const profileEditWxml = readFileSync(
@@ -53,6 +56,31 @@ globalThis.wx = {
   showLoading() {},
   hideLoading() {},
   navigateBack() {},
+  getWindowInfo: () => ({ windowHeight: 800, windowWidth: 375 }),
+  createSelectorQuery() {
+    return {
+      select() { return this },
+      boundingClientRect(callback) {
+        callback(selectorRect)
+        return this
+      },
+      exec() {},
+    }
+  },
+  onKeyboardHeightChange(handler) {
+    keyboardHandlers.push(handler)
+  },
+  offKeyboardHeightChange(handler) {
+    const index = keyboardHandlers.indexOf(handler)
+    if (index !== -1) keyboardHandlers.splice(index, 1)
+  },
+  onWindowResize(handler) {
+    windowResizeHandlers.push(handler)
+  },
+  offWindowResize(handler) {
+    const index = windowResizeHandlers.indexOf(handler)
+    if (index !== -1) windowResizeHandlers.splice(index, 1)
+  },
 }
 
 globalThis.getApp = () => ({ globalData: {} })
@@ -78,7 +106,7 @@ function createPage() {
     instance[key] = pageOptions[key]
   })
   instance.data = JSON.parse(JSON.stringify(pageOptions.data))
-  instance.setData = (patch) => {
+  instance.setData = (patch, callback) => {
     Object.keys(patch).forEach((key) => {
       if (key.indexOf('.') === -1) {
         instance.data[key] = patch[key]
@@ -92,6 +120,7 @@ function createPage() {
       })
       target[parts[parts.length - 1]] = patch[key]
     })
+    if (typeof callback === 'function') callback()
   }
   return instance
 }
@@ -101,6 +130,9 @@ test.beforeEach(() => {
   requests.length = 0
   toasts.length = 0
   handlers.clear()
+  keyboardHandlers.length = 0
+  windowResizeHandlers.length = 0
+  selectorRect = { height: 700 }
   storage.set('amour_token', 'token-a')
 })
 
@@ -253,14 +285,119 @@ test('服务端业务错误展示在页面且不误报成功', async () => {
   assert.equal(toasts.includes('邮箱已更新'), false)
 })
 
-test('页面卸载时清空验证码并停止倒计时', () => {
+test('页面卸载时清空验证码、停止倒计时并移除键盘监听', () => {
   const page = createPage()
+  page.initKeyboardSupport()
   page.openBindEmail()
   page.onEmailInput({ currentTarget: { dataset: { field: 'code' } }, detail: { value: '123456' } })
+  assert.equal(keyboardHandlers.length, 1, '页面加载后应注册键盘监听')
 
   page.onUnload()
 
   assert.equal(page.data.emailForm.code, '')
+  assert.equal(keyboardHandlers.length, 0, '离开页面必须移除键盘监听')
+  assert.equal(windowResizeHandlers.length, 0, '离开页面必须移除窗口尺寸监听')
+})
+
+// ============================ 用户名规则 ============================
+
+test('修改用户名时拒绝纯数字、手机号、邮箱和连字符', async () => {
+  const page = createPage()
+  page.applyProfile({ username: 'old_name', displayName: '旧昵称', avatar: '', email: null })
+
+  for (const invalid of ['13800138000', '+8613800138000', 'name@example.com', 'ab-cd']) {
+    await page.onSave({ detail: { value: { username: invalid, displayName: '新昵称' } } })
+    assert.equal(requests.length, 0, `非法用户名不应发请求: ${invalid}`)
+  }
+  assert.match(toasts.join(' '), /至少包含一个英文字母/)
+})
+
+test('修改为 wx_123 可通过并在提交前保留原大小写', async () => {
+  handlers.set('/user/profile/update', options => options.success(ok({
+    username: 'Wx_123', displayName: '新昵称', avatar: '', email: null, passwordSet: false,
+  })))
+  const page = createPage()
+  page.applyProfile({ username: 'old_name', displayName: '旧昵称', avatar: '', email: null })
+
+  await page.onSave({ detail: { value: { username: 'Wx_123', displayName: '新昵称' } } })
+
+  assert.equal(requests.length, 1)
+  assert.equal(requests[0].path, '/user/profile/update')
+  assert.deepEqual(requests[0].data, { username: 'Wx_123', displayName: '新昵称' })
+})
+
+test('保留旧用户名仅修改昵称时不再套用新用户名规则', async () => {
+  handlers.set('/user/profile/update', options => options.success(ok({
+    username: 'ab-cd', displayName: '旧名字新昵称', avatar: '', email: null, passwordSet: false,
+  })))
+  const page = createPage()
+  page.applyProfile({ username: 'ab-cd', displayName: '旧昵称', avatar: '', email: null })
+
+  await page.onSave({ detail: { value: { username: 'ab-cd', displayName: '旧名字新昵称' } } })
+
+  assert.equal(requests.length, 1)
+  assert.deepEqual(requests[0].data, { username: 'ab-cd', displayName: '旧名字新昵称' })
+  assert.equal(toasts.includes('用户名需为 4-20 位英文字母、数字或下划线，且至少包含一个英文字母'), false)
+})
+
+// ============================ 键盘遮挡 ============================
+
+test('键盘弹出时按实际高度收缩内部滚动区域，关闭后恢复原高度', () => {
+  const page = createPage()
+  page.initKeyboardSupport()
+  page.measureScrollViewport()
+  page.openBindEmail()
+
+  keyboardHandlers.forEach(handler => handler({ height: 300 }))
+  assert.equal(page.data.keyboardHeight, 300)
+  assert.equal(page.data.scrollHeight, 400, '700px 可视高度减去 300px 键盘高度')
+  assert.equal(page.data.scrollIntoView, 'email-editor')
+
+  keyboardHandlers.forEach(handler => handler({ height: 0 }))
+  assert.equal(page.data.keyboardHeight, 0)
+  assert.equal(page.data.scrollHeight, 0, '键盘关闭后应恢复 flex 高度')
+  assert.equal(page.data.scrollIntoView, '')
+})
+
+test('验证码框聚焦时滚动到验证码与获取验证码按钮所在行', () => {
+  const page = createPage()
+  page.initKeyboardSupport()
+  page.measureScrollViewport()
+  page.openBindEmail()
+  page.onEmailFieldFocus({ currentTarget: { dataset: { field: 'code' } } })
+
+  keyboardHandlers.forEach(handler => handler({ height: 320 }))
+
+  assert.equal(page.data.scrollIntoView, 'email-code-row')
+  assert.match(profileEditWxml, /id="email-code-row"/)
+  assert.match(profileEditWxml, /id="email-confirm-actions"/)
+  assert.match(profileEditWxml, /scroll-into-view="\{\{scrollIntoView\}\}"/)
+  assert.match(profileEditWxml, /style="\{\{scrollHeight > 0 \? 'height:' \+ scrollHeight \+ 'px;flex:0 0 auto;' : ''\}\}"/)
+})
+
+test('邮箱输入框与验证码框关闭原生 adjust-position，避免与手动补偿叠加', () => {
+  assert.match(profileEditWxml, /data-field="email"[\s\S]*?adjust-position="\{\{false\}\}"/)
+  assert.match(profileEditWxml, /data-field="code"[\s\S]*?adjust-position="\{\{false\}\}"/)
+  assert.match(profileEditWxml, /type="number"[\s\S]*?maxlength="6"/)
+})
+
+test('键盘打开时仍能发送验证码并开始冷却', async () => {
+  handlers.set('/user/email/code/send', options => options.success(ok(null)))
+  const page = createPage()
+  page.initKeyboardSupport()
+  page.measureScrollViewport()
+  page.openBindEmail()
+  page.onEmailInput({ currentTarget: { dataset: { field: 'email' } }, detail: { value: 'a@example.com' } })
+  page.onEmailFieldFocus({ currentTarget: { dataset: { field: 'code' } } })
+  keyboardHandlers.forEach(handler => handler({ height: 300 }))
+
+  await page.onSendEmailCode()
+
+  assert.equal(requests.length, 1)
+  assert.deepEqual(requests[0].data, { scene: 'BIND', email: 'a@example.com' })
+  assert.equal(page.data.emailCountdown, 60)
+  assert.equal(page.data.scrollHeight, 400)
+  page.stopEmailCountdown()
 })
 
 // ============================ 窄屏与样式 ============================

@@ -144,6 +144,9 @@ public enum ResponseCodeEnum implements BaseExceptionInterface {
     EMAIL_SEND_FAILED("20110", "验证码邮件发送失败，请稍后重试"),
     EMAIL_LOGIN_NOT_ALLOWED("20111", "该账号不支持邮箱登录"),
     EMAIL_VERIFY_SCENE_INVALID("20112", "不支持的验证码用途"),
+    USERNAME_FORMAT_INVALID("20113", "用户名需为 4-20 位英文字母、数字或下划线，且至少包含一个英文字母"),
+    SPACE_PLAZA_ORDER_INVALID("20114", "广场排序值必须是 0-999999 的整数"),
+    SPACE_PLAZA_ORDER_TARGET_CHANGED("20115", "部分空间已不再公开或状态已变化，请刷新后重试"),
 
     ;
 

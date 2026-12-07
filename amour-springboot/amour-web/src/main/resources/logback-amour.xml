@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<configuration >
+<configuration>
     <jmxConfigurator/>
     <include resource="org/springframework/boot/logging/logback/defaults.xml" />
 
@@ -7,10 +7,18 @@
     <property scope="context" name="appName" value="amour" />
     <!-- 自定义日志输出路径，以及日志名称前缀 -->
     <property name="LOG_FILE" value="./logs/${appName}.%d{yyyy-MM-dd}"/>
-    <property name="FILE_LOG_PATTERN" value="[TraceId: %X{traceId}] %d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level %logger{50} - %msg%n"/>
-    <!--<property name="CONSOLE_LOG_PATTERN" value="${FILE_LOG_PATTERN}"/>-->
+    <!-- API、异常、SQL 与 P6Spy 共用同一个 traceId，便于串起一次请求的全部日志。 -->
+    <property name="FILE_LOG_PATTERN" value="[TraceId: %X{traceId:-}] %d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level %logger{50} - %msg%n"/>
+    <property name="AMOUR_CONSOLE_LOG_PATTERN" value="[TraceId: %X{traceId:-}] %d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level %logger{50} - %msg%n"/>
 
-    <!-- 按照每天生成日志文件 -->
+    <!-- 控制台：dev 与 prod 都保留，便于容器/终端直接查看。 -->
+    <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder class="ch.qos.logback.classic.encoder.PatternLayoutEncoder">
+            <pattern>${AMOUR_CONSOLE_LOG_PATTERN}</pattern>
+        </encoder>
+    </appender>
+
+    <!-- 按照每天生成日志文件，生产环境继续保留滚动文件。 -->
     <appender name="FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
         <rollingPolicy class="ch.qos.logback.core.rolling.TimeBasedRollingPolicy">
             <!-- 日志文件输出的文件名 -->
@@ -23,24 +31,26 @@
             </TimeBasedFileNamingAndTriggeringPolicy>
         </rollingPolicy>
         <encoder class="ch.qos.logback.classic.encoder.PatternLayoutEncoder">
-            <!-- 格式化输出：%d 表示日期，%thread 表示线程名，%-5level：级别从左显示 5 个字符宽度 %errorMessage：日志消息，%n 是换行符-->
             <pattern>${FILE_LOG_PATTERN}</pattern>
         </encoder>
     </appender>
 
-    <!-- dev 环境（仅输出到控制台） -->
+    <!-- 业务 SQL 结构化日志与 P6Spy 慢 SQL 走同一日志体系。 -->
+    <logger name="amour.sql" level="INFO" />
+    <logger name="p6spy" level="INFO" />
+
+    <!-- dev 环境：控制台输出 -->
     <springProfile name="dev">
-        <include resource="org/springframework/boot/logging/logback/console-appender.xml" />
-        <root level="info">
+        <root level="INFO">
             <appender-ref ref="CONSOLE" />
         </root>
     </springProfile>
 
-    <!-- prod 环境（仅输出到文件中） -->
+    <!-- prod 环境：滚动文件 + 控制台 -->
     <springProfile name="prod">
-        <include resource="org/springframework/boot/logging/logback/console-appender.xml" />
         <root level="INFO">
             <appender-ref ref="FILE" />
+            <appender-ref ref="CONSOLE" />
         </root>
     </springProfile>
 </configuration>

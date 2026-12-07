@@ -20,7 +20,7 @@ npm run preview      # 可选：把广场样式渲染成 HTML/PNG（输出 /tmp/
 
 ```js
 const DEV_API_BASE_URLS = [
-  'http://192.168.7.93:8080',  // 局域网 IP，优先
+  'http://192.168.7.96:8080',  // 局域网 IP，优先
   'http://127.0.0.1:8080',     // 回环地址，兜底
 ]
 ```
@@ -30,14 +30,26 @@ const DEV_API_BASE_URLS = [
 表现为请求挂 10 秒后 `request:fail timeout` —— 但命令行 `curl 127.0.0.1:8080`
 是秒回的，很容易误判成后端没起来。
 
-换网络后跑 `npm run dev:host` 会自动探测并写回当前局域网 IP。临时改地址也可以在小程序里执行：
+**真机调试出现 503 时先看这里**：开发版写死的局域网 IP 会随 Wi-Fi / 电脑变化而失效。
+手机真机调试打到已失效的旧 IP 上时，如果电脑开着代理（Clash / Surge 等），代理会返回
+**502 / 503** 而不是连接失败；请求层会把它识别为「该地址不可达」并自动切到下一个候选
+（`127.0.0.1` 此时通常也不通，因为那是手机自己的回环地址），最终按网络失败提示重试。
+换网络后跑 `npm run dev:host` 即可修正：
+
+```bash
+npm run dev:host -- --dry-run   # 先确认探测到的 IP 是否正确
+npm run dev:host                # 写入 miniprogram/utils/api-config.js
+```
+
+临时改地址也可以在小程序里执行：
 
 ```js
 wx.setStorageSync('apiBaseUrl', 'http://10.0.0.9:8080')  // 清空用 wx.removeStorageSync('apiBaseUrl')
 ```
 
-请求层会自动按候选地址顺序重试：只有**连接失败**才切换地址，拿到 HTTP 响应（含 4xx/5xx）
-就交给业务处理，不会把一次业务错误重试成三次。开发版超时 5s、正式版 10s。
+请求层会自动按候选地址顺序重试：连接失败**或网关层 5xx（502/503/504，且响应体不是后端
+`{success:false}` 结构）**都会切换地址；拿到真实业务响应（含 4xx 与后端返回的 5xx）就交给
+业务处理，不会把一次业务错误重试成三次。开发版超时 5s、正式版 10s。
 
 测试直接导入 `miniprogram/**/*.ts` 源码，依赖 Node 的类型剥离能力，
 需要 **Node ≥ 22.15**（推荐 22.18+ LTS）。`tests/support/resolve-hooks.mjs`

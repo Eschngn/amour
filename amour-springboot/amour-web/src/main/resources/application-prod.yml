@@ -3,6 +3,10 @@
 #=================================================================
 logging:
   config: classpath:logback-amour.xml
+  level:
+    com.chengliuxiang.amour: info
+    amour.sql: info
+    p6spy: info
 
 spring:
   datasource:

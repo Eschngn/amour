@@ -15,6 +15,7 @@ export const ADMIN_PERMISSIONS = Object.freeze({
   DASHBOARD_QUERY: 'admin:dashboard:query',
   SPACE_QUERY: 'admin:space:query',
   SPACE_RESTORE: 'admin:space:restore',
+  SPACE_PLAZA_ORDER: 'admin:space:plaza-order',
   SPACE_REVIEW_QUERY: 'admin:space-review:query',
   SPACE_REVIEW_PROCESS: 'admin:space-review:process',
   CONTENT_QUERY: 'admin:content:query',

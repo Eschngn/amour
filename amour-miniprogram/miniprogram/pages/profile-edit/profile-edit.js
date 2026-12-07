@@ -1,7 +1,10 @@
 const { getStoredAuth, updateStoredProfile } = require('../../utils/auth')
 const { post, uploadFile } = require('../../utils/request')
 
-const USERNAME_PATTERN = /^[A-Za-z0-9_]{4,20}$/
+// 与 Web / 后端一致：4-20 位 ASCII 字母、数字或下划线，且至少包含一个英文字母。
+const USERNAME_PATTERN = /^(?=.*[A-Za-z])[A-Za-z0-9_]{4,20}$/
+const USERNAME_RULE_MESSAGE = '用户名需为 4-20 位英文字母、数字或下划线，且至少包含一个英文字母'
+const KEYBOARD_MIN_SCROLL_HEIGHT = 160
 const MAX_EMAIL_LENGTH = 128
 const EMAIL_PATTERN = /^[A-Za-z0-9!#$%&'*+/=?^_`{|}~.-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/
 const CODE_LENGTH = 6
@@ -75,16 +78,152 @@ Page({
     emailCountdown: 0,
     emailError: '',
     emailNotice: '',
+    /** 键盘高度与内部 scroll-view 的像素高度；0 表示恢复 flex 布局。 */
+    keyboardHeight: 0,
+    scrollHeight: 0,
+    scrollIntoView: '',
   },
 
   onLoad() {
+    this.baseScrollHeight = 0
+    this.activeEmailField = ''
+    this.initKeyboardSupport()
     this.loadProfile()
   },
 
+  onReady() {
+    // 键盘弹出前先量出 scroll-view 的实际可视高度，键盘出现后按差值收缩。
+    this.measureScrollViewport()
+  },
+
   onUnload() {
+    this.teardownKeyboardSupport()
     this.stopEmailCountdown()
     // 验证码不留在页面状态里。
     this.setData({ 'emailForm.code': '' })
+  },
+
+  /* ===================== 键盘与滚动补偿 ===================== */
+
+  initKeyboardSupport() {
+    this.keyboardHandler = (event) => {
+      this.handleKeyboardHeight(event && event.height)
+    }
+    if (typeof wx.onKeyboardHeightChange === 'function') {
+      wx.onKeyboardHeightChange(this.keyboardHandler)
+      this.keyboardListening = true
+    }
+    this.windowResizeHandler = () => {
+      this.baseScrollHeight = 0
+      this.measureScrollViewport()
+    }
+    if (typeof wx.onWindowResize === 'function') {
+      wx.onWindowResize(this.windowResizeHandler)
+      this.windowResizeListening = true
+    }
+  },
+
+  teardownKeyboardSupport() {
+    if (this.keyboardListening && typeof wx.offKeyboardHeightChange === 'function') {
+      wx.offKeyboardHeightChange(this.keyboardHandler)
+    }
+    if (this.windowResizeListening && typeof wx.offWindowResize === 'function') {
+      wx.offWindowResize(this.windowResizeHandler)
+    }
+    this.keyboardListening = false
+    this.windowResizeListening = false
+    this.keyboardHandler = null
+    this.windowResizeHandler = null
+  },
+
+  getWindowHeight() {
+    if (typeof wx.getWindowInfo === 'function') {
+      const info = wx.getWindowInfo()
+      if (info && info.windowHeight) return info.windowHeight
+    }
+    if (typeof wx.getSystemInfoSync === 'function') {
+      const info = wx.getSystemInfoSync()
+      if (info && info.windowHeight) return info.windowHeight
+    }
+    return 0
+  },
+
+  measureScrollViewport() {
+    if (typeof wx.createSelectorQuery !== 'function') {
+      this.baseScrollHeight = this.getWindowHeight()
+      return
+    }
+    try {
+      wx.createSelectorQuery()
+        .select('.page-scroll')
+        .boundingClientRect((rect) => {
+          if (rect && rect.height > 0) {
+            this.baseScrollHeight = rect.height
+            if (this.data.keyboardHeight > 0) {
+              // 窗口尺寸变化后按新的基准高度重新计算，避免内容继续被键盘遮挡。
+              this.applyKeyboardLayout(this.data.keyboardHeight)
+            }
+          }
+        })
+        .exec()
+    } catch (error) {
+      this.baseScrollHeight = this.getWindowHeight()
+    }
+  },
+
+  handleKeyboardHeight(height) {
+    const nextHeight = Math.max(0, Number(height) || 0)
+    // 同一个键盘高度可能重复触发，忽略相同值避免反复滚动。
+    if (nextHeight === this.data.keyboardHeight) return
+    this.applyKeyboardLayout(nextHeight)
+  },
+
+  applyKeyboardLayout(keyboardHeight) {
+    let scrollHeight = 0
+    if (keyboardHeight > 0) {
+      const baseHeight = this.baseScrollHeight || this.getWindowHeight()
+      if (baseHeight > 0) {
+        // 只收缩内部滚动区域；页面本身仍由 disableScroll 固定，不产生双重视口位移。
+        scrollHeight = Math.max(KEYBOARD_MIN_SCROLL_HEIGHT, baseHeight - keyboardHeight)
+      }
+    }
+    this.setData({ keyboardHeight, scrollHeight }, () => {
+      if (keyboardHeight > 0) {
+        this.scrollEmailIntoView()
+      } else {
+        this.setData({ scrollIntoView: '' })
+      }
+    })
+  },
+
+  getEmailScrollTarget() {
+    return this.activeEmailField === 'code' ? 'email-code-row' : 'email-editor'
+  },
+
+  scrollEmailIntoView() {
+    if (!this.data.emailEditing) return
+    // 先清空再设置，保证连续聚焦同一行时也能重新触发滚动。
+    this.setData({ scrollIntoView: '' }, () => {
+      this.setData({ scrollIntoView: this.getEmailScrollTarget() })
+    })
+  },
+
+  onEmailFieldFocus(event) {
+    const field = event && event.currentTarget && event.currentTarget.dataset
+      ? event.currentTarget.dataset.field
+      : ''
+    this.activeEmailField = field || ''
+    this.scrollEmailIntoView()
+  },
+
+  onEmailFieldBlur(event) {
+    const field = event && event.currentTarget && event.currentTarget.dataset
+      ? event.currentTarget.dataset.field
+      : ''
+    if (!field || field === this.activeEmailField) {
+      this.activeEmailField = ''
+      this.setData({ scrollIntoView: '' })
+    }
   },
 
   async loadProfile() {
@@ -176,11 +315,13 @@ Page({
         ? submitted.displayName
         : form.displayName || '',
     ).trim()
-    if (!USERNAME_PATTERN.test(username)) {
-      wx.showToast({ title: '用户名需为 4-20 位英文、数字或下划线', icon: 'none' })
+    const usernameChanged = username !== this.data.originalUsername
+    // 只有实际修改用户名时才套用新规则；保留旧用户名的账号仍可修改昵称。
+    if (usernameChanged && !USERNAME_PATTERN.test(username)) {
+      wx.showToast({ title: USERNAME_RULE_MESSAGE, icon: 'none' })
       return
     }
-    if (username !== this.data.originalUsername && this.isUsernameChangeLocked(this.data.usernameChangeAvailableAt)) {
+    if (usernameChanged && this.isUsernameChangeLocked(this.data.usernameChangeAvailableAt)) {
       wx.showToast({ title: '用户名修改后 30 天内不能再次修改', icon: 'none' })
       return
     }
@@ -207,6 +348,7 @@ Page({
   /* ===================== 邮箱 ===================== */
 
   openBindEmail() {
+    this.activeEmailField = ''
     this.setData({
       emailEditing: true,
       emailScene: 'BIND',
@@ -214,12 +356,14 @@ Page({
       emailError: '',
       emailNotice: '',
       emailCountdown: 0,
+      scrollIntoView: '',
     })
     this.stopEmailCountdown()
   },
 
   openClearEmail() {
     if (!this.data.boundEmail) return
+    this.activeEmailField = ''
     this.setData({
       emailEditing: true,
       emailScene: 'CLEAR',
@@ -227,12 +371,14 @@ Page({
       emailError: '',
       emailNotice: '',
       emailCountdown: 0,
+      scrollIntoView: '',
     })
     this.stopEmailCountdown()
   },
 
   closeEmailEditor() {
     if (this.data.emailSaving) return
+    this.activeEmailField = ''
     this.stopEmailCountdown()
     this.setData({
       emailEditing: false,
@@ -240,6 +386,7 @@ Page({
       emailError: '',
       emailNotice: '',
       emailCountdown: 0,
+      scrollIntoView: '',
     })
   },
 

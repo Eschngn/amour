@@ -4,6 +4,10 @@ import com.chengliuxiang.amour.admin.model.vo.space.AdminSpaceDetailReqVO;
 import com.chengliuxiang.amour.admin.model.vo.space.AdminSpaceDetailRspVO;
 import com.chengliuxiang.amour.admin.model.vo.space.AdminSpacePageReqVO;
 import com.chengliuxiang.amour.admin.model.vo.space.AdminSpacePageRspVO;
+import com.chengliuxiang.amour.admin.model.vo.space.AdminSpacePlazaOrderItemVO;
+import com.chengliuxiang.amour.admin.model.vo.space.AdminSpacePlazaOrderPageReqVO;
+import com.chengliuxiang.amour.admin.model.vo.space.AdminSpacePlazaOrderRspVO;
+import com.chengliuxiang.amour.admin.model.vo.space.AdminSpacePlazaOrderUpdateReqVO;
 import com.chengliuxiang.amour.admin.model.vo.space.AdminSpaceRestoreReqVO;
 import com.chengliuxiang.amour.admin.model.vo.space.AdminSpaceRestoreRspVO;
 import com.chengliuxiang.amour.common.model.PageResult;
@@ -32,4 +36,23 @@ public interface AdminSpaceService {
      * 整笔恢复被拒绝且不做任何部分更新。</p>
      */
     Response<AdminSpaceRestoreRspVO> restoreSpace(AdminSpaceRestoreReqVO reqVO);
+
+    /**
+     * 分页查询恋爱广场当前公开空间的实际顺序（status=1 且 visibility=1）。
+     *
+     * <p>只读管理员使用 {@code admin:space:query} 即可查看。</p>
+     */
+    Response<PageResult<AdminSpacePlazaOrderItemVO>> findPlazaOrderPage(AdminSpacePlazaOrderPageReqVO reqVO);
+
+    /**
+     * 批量保存广场排序优先级，需要独立写权限 {@code admin:space:plaza-order}。
+     *
+     * <p>任何一条空间已转为私密或非正常状态时整笔失败并回滚，调用方需刷新后重试。</p>
+     */
+    Response<AdminSpacePlazaOrderRspVO> updatePlazaOrder(AdminSpacePlazaOrderUpdateReqVO reqVO);
+
+    /**
+     * 把所有公开空间的排序优先级恢复为默认值 0。
+     */
+    Response<AdminSpacePlazaOrderRspVO> resetPlazaOrder();
 }

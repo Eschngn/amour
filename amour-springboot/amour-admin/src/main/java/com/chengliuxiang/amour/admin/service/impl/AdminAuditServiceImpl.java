@@ -131,6 +131,10 @@ public class AdminAuditServiceImpl implements AdminAuditService {
                 return "查看销毁留档";
             case AdminAuditConstants.ACTION_SPACE_ARCHIVE_RESTORE:
                 return "从销毁留档恢复空间";
+            case AdminAuditConstants.ACTION_SPACE_PLAZA_ORDER_UPDATE:
+                return "调整广场排序";
+            case AdminAuditConstants.ACTION_SPACE_PLAZA_ORDER_RESET:
+                return "恢复广场默认排序";
             case AdminAuditConstants.ACTION_SPACE_SET_PRIVATE:
                 return "设为私密";
             case AdminAuditConstants.ACTION_CONTENT_VIEW:

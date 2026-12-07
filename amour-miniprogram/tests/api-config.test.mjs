@@ -126,15 +126,17 @@ test('拿到 HTTP 响应后不再切换地址：4xx 直接作为业务错误返�
 
 test('所有候选地址都失败时，错误里带上实际尝试过的地址', async () => {
   requestHandler = options => options.fail({ errMsg: 'request:fail timeout' })
+  const candidates = getApiBaseUrlCandidates()
   await assert.rejects(
     () => post('/gallery/spaces', { current: 1, size: 8 }),
     (error) => {
       assert.equal(error.isNetworkError, true)
-      assert.deepEqual(error.attempts, ['http://192.168.7.93:8080', 'http://127.0.0.1:8080'])
+      // 不写死具体 IP：换 Wi-Fi 后本机地址会变，这里只校验「每个候选都被试过」。
+      assert.deepEqual(error.attempts, candidates)
       return true
     },
   )
-  assert.equal(requestLog.length, 2)
+  assert.equal(requestLog.length, candidates.length)
 })
 
 test('缓存覆盖了错误地址时不会偷偷回退到别的后端', async () => {
@@ -156,4 +158,78 @@ test('正式环境只有一个地址：失败即失败，不做多余重试', as
   await assert.rejects(() => post('/gallery/spaces', {}))
   assert.equal(requestLog.length, 1)
   assert.equal(requestLog[0].url, 'https://www.chengliuxiang.top/api/gallery/spaces')
+})
+
+// ============ 真机调试 503 回归 ============
+
+test('真机调试 503：网关层 5xx 视为地址不可达，自动切到下一个候选', async () => {
+  // 复现线上故障：开发者工具走系统代理，首选地址（换 Wi-Fi 后已失效的局域网 IP）
+  // 被代理回 502/503，而不是连接失败。修复前会把这 503 直接当业务错误抛给页面。
+  requestHandler = (options, index) => {
+    if (index === 1) {
+      options.success({ statusCode: 503, data: '' })
+      return
+    }
+    options.success({ statusCode: 200, data: { success: true, data: { ok: true } } })
+  }
+  const data = await post('/gallery/spaces', { current: 1, size: 8 })
+  assert.deepEqual(data, { ok: true })
+  assert.equal(requestLog.length, 2, '503 之后必须继续尝试下一个候选地址')
+})
+
+test('真机调试 502：代理回 502 同样触发地址切换', async () => {
+  requestHandler = (options, index) => {
+    if (index === 1) {
+      options.success({ statusCode: 502, data: '' })
+      return
+    }
+    options.success({ statusCode: 200, data: { success: true, data: { ok: true } } })
+  }
+  const data = await post('/space/status', {})
+  assert.deepEqual(data, { ok: true })
+  assert.equal(requestLog.length, 2)
+})
+
+test('所有候选都只剩网关 5xx 时，按网络失败上报而不是裸 503', async () => {
+  requestHandler = options => options.success({ statusCode: 503, data: '' })
+  const candidates = getApiBaseUrlCandidates()
+  await assert.rejects(
+    () => post('/gallery/spaces', {}),
+    (error) => {
+      assert.equal(error.isNetworkError, true, '应归类为网络失败，页面才能展示「重试」')
+      assert.deepEqual(error.attempts, candidates)
+      return true
+    },
+  )
+  assert.equal(requestLog.length, candidates.length)
+})
+
+test('后端真实业务 5xx（带 success 字段）不触发地址切换', async () => {
+  requestHandler = options => options.success({
+    statusCode: 500,
+    data: { success: false, message: '服务异常', errorCode: '10000' },
+  })
+  await assert.rejects(
+    () => post('/gallery/spaces', {}),
+    (error) => {
+      assert.ok(error instanceof ApiError)
+      assert.equal(error.statusCode, 500)
+      assert.equal(error.message, '服务异常')
+      return true
+    },
+  )
+  assert.equal(requestLog.length, 1, '业务错误不该被重试成多次请求')
+})
+
+test('正式环境的 503 只有一个候选，不产生额外请求', async () => {
+  envVersion = 'release'
+  requestHandler = options => options.success({ statusCode: 503, data: '' })
+  await assert.rejects(
+    () => post('/gallery/spaces', {}),
+    (error) => {
+      assert.equal(error.isNetworkError, true)
+      return true
+    },
+  )
+  assert.equal(requestLog.length, 1)
 })

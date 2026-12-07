@@ -75,6 +75,14 @@ public class AdminPermissionInterceptor implements HandlerInterceptor {
         if (path.startsWith("/admin/space/list") || path.startsWith("/admin/space/detail")) {
             return AdminPermissionConstants.SPACE_QUERY;
         }
+        // 广场排序：读取沿用空间查询权限，写入必须使用独立的排序权限。
+        if (path.startsWith("/admin/space/plaza-order/list")) {
+            return AdminPermissionConstants.SPACE_QUERY;
+        }
+        if (path.startsWith("/admin/space/plaza-order/update")
+                || path.startsWith("/admin/space/plaza-order/reset")) {
+            return AdminPermissionConstants.SPACE_PLAZA_ORDER;
+        }
         if (path.startsWith("/admin/space/restore")) {
             return AdminPermissionConstants.SPACE_RESTORE;
         }

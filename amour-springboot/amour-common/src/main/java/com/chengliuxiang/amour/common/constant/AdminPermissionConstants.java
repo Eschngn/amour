@@ -17,6 +17,8 @@ public final class AdminPermissionConstants {
 
     public static final String SPACE_QUERY = "admin:space:query";
     public static final String SPACE_RESTORE = "admin:space:restore";
+    /** 调整已公开情侣空间在恋爱广场的展示顺序。查询权限不能用于写入。 */
+    public static final String SPACE_PLAZA_ORDER = "admin:space:plaza-order";
 
     public static final String CONTENT_QUERY = "admin:content:query";
     public static final String CONTENT_CROSS_SPACE = "admin:content:cross-space";
@@ -62,7 +64,7 @@ public final class AdminPermissionConstants {
     public static final Set<String> ALL_PERMISSIONS = Collections.unmodifiableSet(
             new LinkedHashSet<>(Arrays.asList(
                     "admin:dashboard:menu", DASHBOARD_QUERY,
-                    "admin:space:menu", SPACE_QUERY, SPACE_RESTORE,
+                    "admin:space:menu", SPACE_QUERY, SPACE_RESTORE, SPACE_PLAZA_ORDER,
                     "admin:content:menu", CONTENT_QUERY, CONTENT_CROSS_SPACE,
                     CONTENT_MODERATE, CONTENT_DELETE,
                     "admin:space-review:menu", SPACE_REVIEW_QUERY, SPACE_REVIEW_PROCESS,

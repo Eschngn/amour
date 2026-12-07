@@ -95,6 +95,27 @@ function isRetryableTransportError(error) {
   return /request:fail|timeout|ERR_|网络/i.test(message)
 }
 
+/**
+ * 网关层的 5xx：看起来是「拿到了 HTTP 响应」，实际根本没到业务后端。
+ *
+ * 典型场景：开发者工具「代理 = 系统代理」时，Clash / Surge 之类会把局域网请求
+ * 也过一遍代理；目标地址已失效（换 Wi-Fi 后 IP 变了）时代理直接回 502 / 503，
+ * 而不是连接失败。此时若按「拿到响应就不切换」处理，用户看到的就是一个
+ * 没有任何业务含义的 503 页面，而候选里的 127.0.0.1 其实是通的。
+ *
+ * 这些响应一定不是后端业务返回的（后端业务错误都是 200 + success:false），
+ * 所以可以安全地当作「该地址不可用」继续尝试下一个候选。
+ */
+const GATEWAY_STATUS_CODES = [502, 503, 504]
+
+function isGatewayErrorResponse(response) {
+  if (!response || GATEWAY_STATUS_CODES.indexOf(response.statusCode) === -1) return false
+  // 后端业务响应一定是 JSON 且带 success 字段；带这个字段说明是真实业务错误，
+  // 不能因为状态码是 5xx 就当成地址不可用。
+  const body = parseResponseBody(response.data)
+  return !(body && typeof body === 'object' && 'success' in body)
+}
+
 /** 把 wx.request 的 fail 统一成 Error，附带目标地址方便排查。 */
 function createTransportError(error, baseUrl) {
   const errMsg = (error && error.errMsg) || '网络请求失败'
@@ -105,10 +126,21 @@ function createTransportError(error, baseUrl) {
   return wrapped
 }
 
+/** 网关返回 5xx（代理 / 反向代理不可达）：语义上等同连接失败，可换地址重试。 */
+function createGatewayError(response, baseUrl) {
+  const statusCode = (response && response.statusCode) || 0
+  const wrapped = new Error(`请求失败（${statusCode}）`)
+  wrapped.name = 'NetworkError'
+  wrapped.statusCode = statusCode
+  wrapped.baseUrl = baseUrl
+  wrapped.isNetworkError = true
+  return wrapped
+}
+
 /**
  * 依次尝试候选地址：
- * - 拿到 HTTP 响应（无论 2xx 还是 4xx/5xx）就停止切换，交给业务处理；
- * - 只有连接层失败才切下一个；
+ * - 拿到业务 HTTP 响应（2xx 或带 success 字段的 4xx/5xx）就停止切换，交给业务处理；
+ * - 连接层失败、或网关层 5xx（502/503/504）才切下一个；
  * - 全部失败时抛最后一个错误，并附带实际尝试过的地址。
  */
 function requestWithFallback(options) {
@@ -117,12 +149,14 @@ function requestWithFallback(options) {
   const attempts = []
 
   return new Promise((resolve, reject) => {
+    const rejectWithAttempts = (error) => {
+      error.attempts = attempts.map(item => item.baseUrl)
+      reject(error)
+    }
     const tryAt = (index) => {
       if (index >= candidates.length) {
         const last = attempts[attempts.length - 1]
-        const error = last ? last.error : new Error('没有可用的接口地址')
-        error.attempts = attempts.map(item => item.baseUrl)
-        reject(error)
+        rejectWithAttempts(last ? last.error : new Error('没有可用的接口地址'))
         return
       }
       const baseUrl = candidates[index]
@@ -133,7 +167,19 @@ function requestWithFallback(options) {
         timeout,
         header: options.header,
         success(response) {
-          resolve({ response, baseUrl })
+          if (!isGatewayErrorResponse(response)) {
+            resolve({ response, baseUrl })
+            return
+          }
+          // 网关层 5xx：这个地址不可用，换下一个候选继续试。
+          attempts.push({ baseUrl, error: createGatewayError(response, baseUrl) })
+          if (index + 1 < candidates.length) {
+            tryAt(index + 1)
+            return
+          }
+          // 候选都试完了：按网络失败上报，页面走「网络不稳定，请重试」，
+          // 而不是把一个没有业务含义的网关状态码丢给用户。
+          rejectWithAttempts(attempts[attempts.length - 1].error)
         },
         fail(error) {
           attempts.push({ baseUrl, error: createTransportError(error, baseUrl) })
@@ -141,9 +187,7 @@ function requestWithFallback(options) {
             tryAt(index + 1)
             return
           }
-          const transportError = attempts[attempts.length - 1].error
-          transportError.attempts = attempts.map(item => item.baseUrl)
-          reject(transportError)
+          rejectWithAttempts(attempts[attempts.length - 1].error)
         },
       })
     }
