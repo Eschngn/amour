@@ -40,7 +40,6 @@
         <view class="guest-login-mark" aria-hidden="true"><text>♥</text></view>
         <text class="guest-login-eyebrow">YOUR PRIVATE SPACE</text>
         <text class="guest-login-title">登录后，开启你们的故事</text>
-        <text class="guest-login-note">把共同的故事、照片和纪念日收进只属于你们两个人的空间。</text>
         <view class="guest-login-features">
           <text class="guest-login-chip">共同故事</text>
           <text class="guest-login-chip">私密相册</text>
@@ -140,7 +139,7 @@
             <view class="setting-icon edit-icon"><text>✎</text></view>
             <view class="settings-row-copy">
               <text class="settings-row-title">空间编辑</text>
-              <text class="settings-row-note">{{hasSpace ? '编辑故事、相册与纪念日' : '创建情侣空间后可用'}}</text>
+              <text wx:if="{{!hasSpace}}" class="settings-row-note">创建情侣空间后可用</text>
             </view>
             <text class="row-chevron">›</text>
           </button>
@@ -157,7 +156,7 @@
             <view class="setting-icon manage-icon"><text>⚙</text></view>
             <view class="settings-row-copy">
               <text class="settings-row-title">空间设置</text>
-              <text class="settings-row-note">{{hasSpace ? '管理空间资料与成员设置' : '创建情侣空间后可用'}}</text>
+              <text wx:if="{{!hasSpace}}" class="settings-row-note">创建情侣空间后可用</text>
             </view>
             <text class="row-chevron">›</text>
           </button>
@@ -191,7 +190,6 @@
             <view class="setting-icon logout-icon"><text>↪</text></view>
             <view class="settings-row-copy">
               <text class="settings-row-title">{{loggingOut ? '正在退出…' : '退出登录'}}</text>
-              <text class="settings-row-note">安全退出当前账号</text>
             </view>
             <text class="row-chevron">›</text>
           </button>

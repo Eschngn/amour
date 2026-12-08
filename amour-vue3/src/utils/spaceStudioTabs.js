@@ -8,11 +8,11 @@
  */
 
 export const SPACE_STUDIO_TABS = Object.freeze([
-  { key: 'home', label: '首页', hint: '空间名称与首页展示', module: 'home' },
-  { key: 'story', label: '故事', hint: '章节与故事内容', module: 'story' },
-  { key: 'message', label: '留言', hint: '留言与回复管理', module: 'message' },
-  { key: 'photo', label: '相册', hint: '分类与照片内容', module: 'photo' },
-  { key: 'anniversary', label: '纪念日', hint: '重要日期与提醒', module: 'anniversary' },
+  { key: 'home', label: '首页', hint: '空间名称与展示图', module: 'home' },
+  { key: 'story', label: '故事', hint: '章节与正文', module: 'story' },
+  { key: 'message', label: '留言', hint: '留言与回复', module: 'message' },
+  { key: 'photo', label: '相册', hint: '分类与照片', module: 'photo' },
+  { key: 'anniversary', label: '纪念日', hint: '日期与提醒', module: 'anniversary' },
 ])
 
 /**

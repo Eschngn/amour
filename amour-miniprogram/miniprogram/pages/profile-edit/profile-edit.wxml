@@ -48,7 +48,7 @@
 
       <view class="field-group">
         <text class="field-label">用户名</text>
-        <text class="field-note">用户名可用于网页端登录，30 天可修改一次</text>
+        <text class="field-note">可用于网页端登录，30 天可修改一次</text>
         <text wx:if="{{usernameChangeLocked}}" class="field-note">下次可编辑日期：{{usernameChangeAvailableAtText}}</text>
         <text wx:else class="field-note">4-20 位英文字母、数字或下划线，且至少包含一个英文字母</text>
         <input
@@ -71,7 +71,7 @@
     <view class="field-group email-group">
       <text class="field-label">邮箱</text>
       <text wx:if="{{boundEmail}}" class="field-note">已绑定 {{boundEmail}}，可用于邮箱登录</text>
-      <text wx:else class="field-note">还没有绑定邮箱，绑定后可用邮箱登录</text>
+      <text wx:else class="field-note">绑定后可用邮箱登录</text>
 
       <view wx:if="{{!emailEditing}}" class="email-actions">
         <button class="ghost-button" bindtap="openBindEmail">{{boundEmail ? '更换邮箱' : '添加邮箱'}}</button>

@@ -19,7 +19,7 @@
                   也想拥有一座只属于你们的小宇宙？
                 </p>
                 <p class="mt-1 text-xs leading-6 text-rose-800/60">
-                  登录后就能创建或绑定自己的恋爱空间，把故事、照片和纪念日一起收藏起来。
+                  用恋爱空间收藏你们的故事、照片和纪念日。
                 </p>
               </div>
             </div>
@@ -197,7 +197,7 @@
             <div class="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-rose-50 text-3xl text-rose-300" aria-hidden="true">♡</div>
             <h2 class="mt-5 font-display text-xl font-semibold text-rose-900">广场还在等待第一束公开的光</h2>
             <p class="mx-auto mt-2 max-w-md text-sm leading-6 text-rose-700/55">
-              还没有人公开自己的情侣空间。等有人分享时，这里会慢慢热闹起来。
+              等有人公开情侣空间时，会出现在这里。
             </p>
             <div class="mt-5 flex flex-wrap justify-center gap-2">
               <button

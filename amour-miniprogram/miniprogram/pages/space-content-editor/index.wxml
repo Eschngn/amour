@@ -27,7 +27,6 @@
       <view class="editor-intro">
         <text class="editor-kicker">{{itemId ? 'EDIT' : 'CREATE'}}</text>
         <text class="editor-title">{{pageTitle}}</text>
-        <text class="editor-note">保存后会回到空间编辑，并自动刷新当前列表。</text>
       </view>
 
       <view wx:if="{{blockedReason}}" class="notice-band">

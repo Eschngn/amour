@@ -18,11 +18,8 @@
             把普通的日子，<br class="hidden sm:block">
             <span class="hero-title-accent">过成两个人的纪念册</span>
           </h1>
-          <p class="mx-auto mt-6 max-w-xl text-base leading-8 text-rose-900/60 sm:text-lg lg:mx-0">
-            从相遇的那一刻起，时间有了温度，日常也有了值得反复翻阅的意义。
-          </p>
 
-          <p v-if="spaceName" class="mt-4 inline-flex items-center gap-1.5 rounded-full border border-rose-200/80 bg-rose-50/70 px-3 py-1.5 text-[11px] font-semibold text-rose-600">
+          <p v-if="spaceName" class="mt-6 inline-flex items-center gap-1.5 rounded-full border border-rose-200/80 bg-rose-50/70 px-3 py-1.5 text-[11px] font-semibold text-rose-600">
             <span class="text-rose-400" aria-hidden="true">♥</span>
             我的情侣空间 · {{ spaceName }}
           </p>
@@ -150,7 +147,7 @@
             <p class="text-xs font-bold tracking-[0.22em] text-rose-400">OUR CORNERS</p>
             <h2 id="explore-heading" class="mt-2 font-display text-2xl font-bold text-rose-950 sm:text-3xl">收藏每一种心动</h2>
           </div>
-          <p class="hidden max-w-sm text-right text-sm leading-6 text-rose-800/50 sm:block">故事、照片、纪念日和悄悄话，都被放在这里妥善珍藏。</p>
+          <p class="hidden max-w-sm text-right text-sm leading-6 text-rose-800/50 sm:block">我们存放彼此的地方。</p>
         </div>
 
         <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -171,7 +168,6 @@
                     <path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14m-5-5 5 5-5 5" />
                   </svg>
                 </div>
-                <p class="mt-2 text-sm leading-6 text-rose-800/50">{{ card.description }}</p>
                 <p v-if="card.stat" class="mt-4 text-xs font-semibold text-rose-500">{{ card.stat }}</p>
               </div>
             </div>
@@ -190,7 +186,7 @@
             <div>
               <p class="text-xs font-bold tracking-[0.22em] text-rose-400">OUR STORY</p>
               <h2 id="story-heading" class="mt-2 font-display text-3xl font-bold text-rose-950 sm:text-4xl">一起走过的日子</h2>
-              <p class="mt-3 max-w-xl text-sm leading-7 text-rose-800/55 sm:text-base">时间不会停下，但我们可以把那些闪闪发光的瞬间留住。</p>
+              <p class="mt-3 max-w-xl text-sm leading-7 text-rose-800/55 sm:text-base">把闪闪发光的瞬间留住。</p>
             </div>
             <RouterLink v-if="canOpenStory" to="/story" class="group inline-flex items-center gap-2 text-sm font-semibold text-rose-500 transition hover:text-rose-700" @click="guardNavigation($event, 'story')">
               查看全部故事
@@ -227,7 +223,7 @@
           <div v-else-if="homeStories.length === 0" class="mt-12 rounded-3xl border border-dashed border-rose-200 bg-rose-50/60 px-6 py-16 text-center">
             <span class="text-3xl" aria-hidden="true">✦</span>
             <h3 class="mt-3 font-display text-lg font-bold text-rose-900">故事正等待被写下</h3>
-            <p class="mt-2 text-sm text-rose-800/50">未来的每一个瞬间，都会成为这里的新章节。</p>
+            <p class="mt-2 text-sm text-rose-800/50">在「空间编辑」里写下第一个故事。</p>
           </div>
 
           <ol v-else class="mt-12 grid gap-5 md:grid-cols-2">
@@ -653,10 +649,10 @@ const elapsedUnits = computed(() => [
 ])
 
 const exploreCards = computed(() => [
-  { module: 'story', to: '/story', icon: '✦', title: '我们的故事', description: '沿着时间线，重温一路走来的重要章节。', stat: canOpenStory.value ? (homeStories.value.length ? `已收藏 ${homeStories.value.length} 个瞬间` : '等待新的章节') : '另一半加入后开放', iconBg: 'bg-rose-100 text-rose-500', glow: 'bg-rose-100/80' },
-  { module: 'photo', to: '/photo', icon: '◫', title: '恋爱相册', description: '把旅行、日常和彼此的笑容装进同一本相册。', stat: '定格每一次心动', iconBg: 'bg-pink-100 text-pink-500', glow: 'bg-pink-100/80' },
-  { module: 'anniversary', to: '/anniversary', icon: '⌁', title: '纪念日', description: '记住那些值得期待，也值得庆祝的特殊日期。', stat: `相伴第 ${togetherTotalDays.value} 天`, iconBg: 'bg-orange-100 text-orange-500', glow: 'bg-orange-100/70' },
-  { module: 'message', to: '/message', icon: '♡', title: '悄悄话', description: '写下此刻想说的话，让温柔一直有迹可循。', stat: '给 Ta 留一句话', iconBg: 'bg-fuchsia-100 text-fuchsia-500', glow: 'bg-fuchsia-100/70' },
+  { module: 'story', to: '/story', icon: '✦', title: '我们的故事', stat: canOpenStory.value ? (homeStories.value.length ? `已收藏 ${homeStories.value.length} 个瞬间` : '等待新的章节') : '另一半加入后开放', iconBg: 'bg-rose-100 text-rose-500', glow: 'bg-rose-100/80' },
+  { module: 'photo', to: '/photo', icon: '◫', title: '恋爱相册', stat: '定格每一次心动', iconBg: 'bg-pink-100 text-pink-500', glow: 'bg-pink-100/80' },
+  { module: 'anniversary', to: '/anniversary', icon: '⌁', title: '纪念日', stat: `相伴第 ${togetherTotalDays.value} 天`, iconBg: 'bg-orange-100 text-orange-500', glow: 'bg-orange-100/70' },
+  { module: 'message', to: '/message', icon: '♡', title: '悄悄话', stat: '给 Ta 留一句话', iconBg: 'bg-fuchsia-100 text-fuchsia-500', glow: 'bg-fuchsia-100/70' },
 ].filter(card => hasFrontendQueryPermission(card.module)))
 
 const homeStories = ref([])

@@ -172,7 +172,7 @@
     <SpaceStudioDialog
       v-model="dialogOpen"
       :title="form.id ? '编辑纪念日' : '新增纪念日'"
-      description="日期与重复方式会决定它在日历中的展示。"
+      description="日期与重复方式决定日历中的展示。"
       width="min(720px, calc(100vw - 24px))"
       :before-close="handleDialogBeforeClose"
       @opened="focusTitle"

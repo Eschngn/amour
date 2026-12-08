@@ -150,7 +150,7 @@ test('首页编辑器说明不再承诺使用站点示例图', () => {
   assert.doesNotMatch(source, /站点示例图/)
   assert.match(source, /尚未上传照片/)
   assert.doesNotMatch(source, /boy_avatar|girl_avatar|form\.(?:boy|girl)Avatar/)
-  assert.match(source, /头像统一读取双方的账号资料/)
+  assert.match(source, /头像读取账号资料/)
 })
 
 test('小程序首页移除硬编码示例图片，并提供占位视图', () => {

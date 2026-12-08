@@ -162,7 +162,6 @@
 
                 <div v-if="!stories.length" class="mt-5 rounded-2xl border border-dashed border-rose-200 bg-white/55 px-5 py-10 text-center">
                   <p class="font-display text-base font-semibold text-rose-800/70">还没有公开的故事</p>
-                  <p class="mt-1 text-xs text-rose-700/45">空间主人暂时没有把故事公开到广场。</p>
                 </div>
 
                 <ol v-else class="mt-5 space-y-4">
@@ -254,7 +253,6 @@
 
                 <div v-if="!photos.length" class="mt-5 rounded-2xl border border-dashed border-rose-200 bg-white/55 px-5 py-10 text-center">
                   <p class="font-display text-base font-semibold text-rose-800/70">还没有公开的照片</p>
-                  <p class="mt-1 text-xs text-rose-700/45">等空间主人愿意分享时，这里会出现光。</p>
                 </div>
 
                 <div v-else class="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3">
@@ -304,7 +302,6 @@
 
                 <div v-if="!anniversaries.length" class="mt-5 rounded-2xl border border-dashed border-rose-200 bg-white/55 px-5 py-10 text-center">
                   <p class="font-display text-base font-semibold text-rose-800/70">还没有公开的纪念日</p>
-                  <p class="mt-1 text-xs text-rose-700/45">那些重要的日期，暂时只留在他们的私人空间里。</p>
                 </div>
 
                 <div v-else class="mt-5 grid gap-3 sm:grid-cols-2">
@@ -450,7 +447,7 @@ const spaceId = computed(() => {
 })
 const displayName = computed(() => space.value?.spaceName || '未命名情侣空间')
 const description = computed(() => (
-  space.value?.description || 'Ta 们还没有写下简介，但公开的故事已经在慢慢发生。'
+  space.value?.description || 'Ta 们还没有写下简介。'
 ))
 const members = computed(() => (Array.isArray(space.value?.members) ? space.value.members : []))
 const stories = computed(() => (Array.isArray(space.value?.stories) ? space.value.stories : []))

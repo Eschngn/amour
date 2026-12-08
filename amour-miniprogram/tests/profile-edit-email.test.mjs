@@ -143,7 +143,7 @@ test('未绑定邮箱时展示未绑定状态', () => {
   page.applyProfile({ username: 'u', displayName: 'd', avatar: '', email: null })
 
   assert.equal(page.data.boundEmail, '')
-  assert.match(profileEditWxml, /还没有绑定邮箱，绑定后可用邮箱登录/)
+  assert.match(profileEditWxml, /绑定后可用邮箱登录/)
 })
 
 test('已绑定邮箱时展示当前地址并提供更换与清除入口', () => {

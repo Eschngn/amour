@@ -9,7 +9,6 @@
       </view>
       <text class="studio-state {{canEditContent ? 'is-ok' : 'is-warn'}}">{{canEditContent ? '可编辑' : '暂不可编辑'}}</text>
     </view>
-    <text class="studio-note">{{canEditContent ? '选择一个栏目开始编辑；保存后会同步到你们的空间。' : '先确认空间状态，再开始编辑内容。'}}</text>
 
     <view wx:if="{{loading}}" class="state-card">
       <view class="state-spinner"></view>
@@ -230,7 +229,6 @@
             <view class="section-head">
               <text class="section-kicker">STORY</text>
               <text class="section-title">故事章节与内容</text>
-              <text class="section-note">点击条目进入编辑；长按整行拖动排序，向左滑动条目可删除。</text>
             </view>
             <view class="button-row">
               <button class="primary-button" bindtap="onNewChapter" hover-class="button-hover">新建章节</button>
@@ -359,7 +357,6 @@
             <view class="section-head">
               <text class="section-kicker">ALBUM</text>
               <text class="section-title">相册分类与照片</text>
-              <text class="section-note">点击条目进入编辑；长按整行拖动排序，向左滑动条目可删除。</text>
             </view>
             <view class="button-row">
               <button class="primary-button" bindtap="onNewCategory" hover-class="button-hover">新建分类</button>
@@ -492,7 +489,6 @@
             <view class="section-head">
               <text class="section-kicker">ANNIVERSARY</text>
               <text class="section-title">重要日期与提醒</text>
-              <text class="section-note">点击条目进入编辑；长按整行拖动排序，向左滑动条目可删除。</text>
             </view>
             <view class="button-row">
               <button class="primary-button" bindtap="onNewAnniversary" hover-class="button-hover">新建纪念日</button>

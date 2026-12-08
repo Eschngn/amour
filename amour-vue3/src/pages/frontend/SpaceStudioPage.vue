@@ -49,9 +49,7 @@
         <FrontendPageHeader
           eyebrow="空间编辑"
           :title="spaceStatus.spaceName || '我们的故事'"
-          :description="isWaiting
-            ? '另一半加入前，可以先在这里布置内容。'
-            : '编辑并保存后，会同步到你们的空间。'"
+          :description="isWaiting ? '另一半加入前，可以先在这里布置内容。' : ''"
           heading-id="studio-heading"
         >
           <template #meta>

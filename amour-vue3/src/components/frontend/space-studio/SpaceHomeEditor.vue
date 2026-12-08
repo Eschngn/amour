@@ -16,7 +16,7 @@
       <header class="studio-panel-header">
         <div class="min-w-0">
           <h2 class="section-title">首页设置</h2>
-          <p class="section-description">空间名称、成员展示与首页照片会同步展示在空间首页。空间已公开时，这些修改会先进入审核，广场继续展示旧版本。</p>
+          <p class="section-description">这些内容会展示在空间首页。空间已公开时，修改会先进入审核，广场继续展示旧版本。</p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <span v-if="dirty" class="text-[11px] font-medium text-amber-700" role="status">有未保存的修改</span>
@@ -74,7 +74,7 @@
 
           <div class="mt-6 border-t border-stone-100 pt-6" aria-labelledby="studio-home-visual">
             <h3 id="studio-home-visual" class="font-display text-base font-bold text-stone-900">首页主视觉照片</h3>
-            <p class="mt-1 text-xs leading-5 text-stone-500">两张照片会出现在首页相片卡片里；留空时展示“尚未上传照片”占位，不会使用示例照片。</p>
+            <p class="mt-1 text-xs leading-5 text-stone-500">两张照片会出现在首页相片卡片里；留空时显示“尚未上传照片”占位。</p>
             <div class="mt-5 grid gap-4">
               <SpaceImageField
                 v-model="form.heroPhoto1"
@@ -97,7 +97,7 @@
         <div>
           <section class="px-5 py-6" aria-labelledby="studio-home-members">
             <h3 id="studio-home-members" class="font-display text-base font-bold text-stone-900">首页双方展示</h3>
-            <p class="mt-1 text-xs leading-5 text-stone-500">头像统一读取双方的账号资料；展示名留空时使用个人昵称。</p>
+            <p class="mt-1 text-xs leading-5 text-stone-500">头像读取账号资料；展示名留空时使用个人昵称。</p>
 
             <div class="mt-5 space-y-4">
               <div class="rounded-xl bg-stone-50/70 p-4">

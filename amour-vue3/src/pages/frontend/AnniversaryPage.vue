@@ -12,7 +12,7 @@
               把重要的日子，<br class="hidden sm:block">留在时间里慢慢发光
             </h1>
             <p class="mt-5 max-w-xl text-sm leading-7 text-rose-900/60 sm:text-base sm:leading-8">
-              每一次相遇、出发和庆祝都有日期。从第一次见面开始，我们已经收藏了 {{ anniversaries.length }} 个值得记住的时刻。
+              已经收藏 {{ anniversaries.length }} 个值得记住的日子。
             </p>
             <p v-if="apiError" class="mt-3 text-xs font-semibold text-amber-700/75">{{ apiError }}</p>
 
@@ -155,6 +155,7 @@
             <div v-if="!visibleAnniversaries.length" class="col-span-full border-y border-dashed border-rose-200 py-16 text-center">
               <Calendar class="mx-auto h-8 w-8 text-rose-300" />
               <p class="mt-3 font-display text-lg font-semibold text-rose-900">当前分类还没有纪念日</p>
+              <p class="mt-1.5 text-sm text-rose-700/50">换个分类看看，或去空间编辑添加。</p>
             </div>
           </div>
 

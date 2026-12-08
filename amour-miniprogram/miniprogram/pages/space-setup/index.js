@@ -194,7 +194,7 @@ function describePageChrome(state) {
         pageTitle: '空间设置',
         heroKicker: 'SPACE SETTINGS',
         heroTitle: '登录后管理空间',
-        heroCopy: '登录后即可查看并管理你的情侣空间。',
+        heroCopy: '',
       }
     }
     if (source.pageError) {
@@ -202,7 +202,7 @@ function describePageChrome(state) {
         pageTitle: '空间设置',
         heroKicker: 'SPACE SETTINGS',
         heroTitle: '状态暂时无法确认',
-        heroCopy: '请先重试确认真实状态，再决定要做的操作。',
+        heroCopy: '请先重试确认真实状态。',
       }
     }
     if (!source.hasSpace) {
@@ -210,7 +210,7 @@ function describePageChrome(state) {
         pageTitle: '空间设置',
         heroKicker: 'SPACE SETTINGS',
         heroTitle: '还没有可用空间',
-        heroCopy: '创建或绑定一个情侣空间后，就可以在这里管理它。',
+        heroCopy: '',
       }
     }
     if (source.waiting) {
@@ -218,23 +218,21 @@ function describePageChrome(state) {
         pageTitle: '空间设置',
         heroKicker: 'SPACE SETTINGS',
         heroTitle: '等待另一半加入',
-        heroCopy: '在这里管理邀请；在另一半加入之前，也可以销毁并清空空间。',
+        heroCopy: '',
       }
     }
     return {
       pageTitle: '空间设置',
       heroKicker: 'SPACE SETTINGS',
       heroTitle: '管理你们的空间',
-      heroCopy: '你们已经是这个空间的成员，下面可以查看当前成员与空间状态。',
+      heroCopy: '',
     }
   }
   return {
     pageTitle: '情侣空间',
     heroKicker: 'OUR SPACE',
     heroTitle: source.waiting ? '等待另一半加入' : '开启你们的情侣空间',
-    heroCopy: source.waiting
-      ? '把邀请令牌发给 Ta，Ta 在「我的 → 绑定情侣空间」输入后即可加入。'
-      : '创建属于两个人的空间，把故事、照片和悄悄话都收在这里。',
+    heroCopy: source.waiting ? '' : '把故事、照片和悄悄话都存在这里。',
   }
 }
 

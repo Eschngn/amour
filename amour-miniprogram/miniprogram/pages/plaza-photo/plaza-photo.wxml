@@ -92,7 +92,7 @@
       </view>
 
       <view wx:if="{{photos.length > 1}}" class="switch-bar">
-        <text class="switch-hint">左右轻扫切换同一空间的公开照片</text>
+        <text class="switch-hint">左右轻扫切换照片</text>
       </view>
 
       <view class="back-section">

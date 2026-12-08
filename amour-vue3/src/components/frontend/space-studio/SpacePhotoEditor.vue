@@ -322,7 +322,7 @@
     <SpaceStudioDialog
       v-model="categoryDialogOpen"
       :title="categoryForm.id ? '编辑分类' : '新增分类'"
-      description="分类名称与启用状态会同步到照片筛选和空间相册。"
+      description="分类名称与启用状态会同步到照片筛选。"
       width="min(640px, calc(100vw - 24px))"
       :before-close="handleCategoryDialogBeforeClose"
       @opened="focusCategoryName"
@@ -383,7 +383,7 @@
     <SpaceStudioDialog
       v-model="photoDialogOpen"
       :title="photoForm.id ? '编辑照片' : '新增照片'"
-      description="照片上传后保存，才会同步到空间相册。"
+      description="上传后需保存，才会同步到空间相册。"
       width="min(760px, calc(100vw - 24px))"
       :before-close="handlePhotoDialogBeforeClose"
       @opened="focusPhotoTitle"

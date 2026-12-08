@@ -5,7 +5,6 @@
         <FrontendPageHeader
           eyebrow="留言板"
           title="给 Ta 留一句话"
-          description="树洞、晚安、碎碎念，都可以留在这里。"
           heading-id="message-page-heading"
         >
           <template #meta>

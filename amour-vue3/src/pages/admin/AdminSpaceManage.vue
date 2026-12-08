@@ -247,7 +247,6 @@
         <div v-else-if="!plazaRows.length" class="px-6 py-20 text-center">
           <Connection class="mx-auto h-9 w-9 text-slate-200" />
           <p class="mt-3 text-sm font-medium text-slate-600">恋爱广场暂时没有公开空间</p>
-          <p class="mt-1 text-xs text-slate-400">只有正常且已公开的情侣空间会出现在这里。</p>
         </div>
         <div v-else class="overflow-x-auto">
           <table class="w-full min-w-[640px] divide-y divide-slate-200 text-left text-sm">

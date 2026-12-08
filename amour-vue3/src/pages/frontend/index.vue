@@ -23,7 +23,7 @@
           <h1 class="mt-5 font-display text-2xl font-bold text-rose-950 sm:text-3xl">情侣空间状态暂时没有读取出来</h1>
           <p class="mx-auto mt-3 max-w-md text-sm leading-7 text-rose-700/55">{{ spaceError }}</p>
           <p class="mx-auto mt-2 max-w-md text-xs leading-6 text-rose-500/60">
-            这不代表你没有情侣空间，可能只是网络或服务暂时不可用。可以重试，或先去恋爱广场看看。
+            这不代表你没有情侣空间，可能只是网络或服务暂时不可用。
           </p>
           <div class="mt-6 flex flex-col justify-center gap-3 sm:flex-row">
             <button

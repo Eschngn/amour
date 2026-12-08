@@ -4,7 +4,7 @@
       <div class="mx-auto w-full max-w-3xl px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
         <FrontendPageHeader
           title="个人设置"
-          description="管理头像、昵称、用户名，以及用于登录的邮箱和密码。"
+          description="头像、昵称与登录方式。"
           heading-id="profile-page-heading"
         />
 

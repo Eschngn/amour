@@ -47,10 +47,7 @@
     <section class="grid gap-4 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
       <article class="admin-dashboard-card" aria-labelledby="space-status-heading">
         <header class="flex flex-wrap items-start justify-between gap-3">
-          <div class="min-w-0">
-            <h2 id="space-status-heading" class="text-base font-semibold tracking-tight text-slate-900">空间状态</h2>
-            <p class="mt-1 text-xs text-slate-400">按空间当前状态统计</p>
-          </div>
+          <h2 id="space-status-heading" class="text-base font-semibold tracking-tight text-slate-900">空间状态</h2>
           <RouterLink
             v-if="canSpace"
             to="/admin/space"

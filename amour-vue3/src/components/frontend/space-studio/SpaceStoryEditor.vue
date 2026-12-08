@@ -301,7 +301,7 @@
     <SpaceStudioDialog
       v-model="chapterDialogOpen"
       :title="chapterForm.id ? '编辑章节' : '新增章节'"
-      description="章节名称和显示状态会同步到故事列表与详情页。"
+      description="章节名称和显示状态会同步到故事列表。"
       width="min(640px, calc(100vw - 24px))"
       :before-close="handleChapterDialogBeforeClose"
       @opened="focusChapterName"

@@ -30,9 +30,8 @@
           <div class="grid lg:grid-cols-2">
             <div class="border-b border-stone-100 px-5 py-8 sm:px-6 lg:border-b-0 lg:border-r">
               <h2 class="font-display text-xl font-bold text-stone-900">登录后才能创建或绑定情侣空间</h2>
-              <p class="mt-2 text-sm leading-6 text-stone-500">
-                <template v-if="guestInvitationToken">你的邀请链接已保留，登录后会自动回到这个邀请。</template>
-                <template v-else>登录后可以创建新的空间，也可以接受另一半的邀请。</template>
+              <p v-if="guestInvitationToken" class="mt-2 text-sm leading-6 text-stone-500">
+                你的邀请链接已保留，登录后会自动回到这个邀请。
               </p>
               <RouterLink :to="loginWithRedirect" class="btn-primary mt-5">
                 去登录
@@ -84,9 +83,6 @@
                     <dd class="mt-0.5 text-[11px] font-semibold leading-5 text-stone-900">{{ formatInvitationExpiry(preview.expiresAt) }}</dd>
                   </div>
                 </dl>
-                <p class="mt-3 rounded-lg border border-amber-200/80 bg-amber-50/80 px-3 py-2 text-xs leading-5 text-amber-800" role="status">
-                  登录后即可接受该邀请。
-                </p>
                 <RouterLink :to="loginWithRedirect" class="btn-primary mt-3">
                   登录后接受邀请
                 </RouterLink>
@@ -179,7 +175,7 @@
                         @input="inviteFormError = ''"
                       >
                       <p class="field-hint">
-                        填写后只有该账号能接受；留空则拿到链接的人都能接受。
+                        填写后只有该账号能接受；留空则任何持有链接的人都能接受。
                       </p>
                     </div>
 
@@ -265,7 +261,6 @@
                   </div>
                   <div v-else-if="!pendingInvitations.length" class="studio-empty mt-3">
                     <p class="text-sm font-semibold text-stone-800">还没有待接受的邀请</p>
-                    <p class="mt-1 text-xs text-stone-500">生成邀请链接后，可在这里随时复制并查看有效期。</p>
                   </div>
                   <div v-else class="mt-2 divide-y divide-stone-100">
                     <article v-for="invitation in pendingInvitations" :key="invitation.invitationId" class="py-3">
@@ -425,7 +420,6 @@
                   <div class="min-w-0">
                     <p class="section-kicker">02 · 加入</p>
                     <h2 id="space-bind-heading" class="mt-1 font-display text-xl font-bold text-stone-900">绑定情侣空间</h2>
-                    <p class="mt-1 text-xs leading-6 text-stone-500">粘贴邀请链接后，先预览，再确认加入。</p>
                   </div>
                   <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-amber-50 text-base text-amber-500" aria-hidden="true">♡</span>
                 </div>
@@ -440,8 +434,7 @@
                     class="field-input resize-y leading-6"
                     placeholder="粘贴另一半发来的邀请链接"
                   />
-                  <div class="mt-2 flex flex-wrap items-center justify-between gap-2">
-                    <p class="field-hint !mt-0">粘贴完整邀请链接即可预览</p>
+                  <div class="mt-2 flex flex-wrap items-center justify-end gap-2">
                     <button type="button" class="btn-primary" :disabled="previewing" @click="loadInvitationPreview">
                       {{ previewing ? '预览中…' : '预览邀请' }}
                     </button>
@@ -558,8 +551,7 @@
               </button>
             </div>
             <div v-else-if="!invitations.length" class="studio-empty">
-              <p class="text-sm font-semibold text-stone-800">暂时没有收到邀请</p>
-              <p class="mt-1 text-xs text-stone-500">当另一半向你发出邀请后，会出现在这里。</p>
+              <p class="text-sm font-semibold text-stone-800">还没有收到邀请</p>
             </div>
             <div v-else class="divide-y divide-stone-100">
               <article v-for="invitation in invitations" :key="invitation.invitationId" class="py-4">

@@ -22,7 +22,7 @@
         <text wx:if="{{status === 'ready' && total > 0}}" class="intro-count">{{total}} 个公开空间</text>
       </view>
       <text class="intro-title">看看别人的心动日常</text>
-      <text class="intro-copy">这里只展示大家主动公开的故事、照片与纪念日，浏览不会加入对方的空间。</text>
+      <text class="intro-copy">只展示大家主动公开的内容，浏览不会加入对方的空间。</text>
     </view>
 
     <view class="plaza-list">
@@ -45,7 +45,7 @@
       <empty-state
         wx:elif="{{!cards.length}}"
         title="这里的心动故事，正在慢慢发生。"
-        description="还没有人公开自己的情侣空间，晚一点再来看看吧。"
+        description="等有人公开情侣空间时，会出现在这里。"
         action-text="刷新看看"
         bind:action="onRetryEmpty"
       ></empty-state>

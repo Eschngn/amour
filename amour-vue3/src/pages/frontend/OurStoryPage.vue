@@ -10,7 +10,7 @@
                 从陌生人，<br class="hidden sm:block" />到彼此
               </h1>
               <p class="mt-4 max-w-xl text-sm leading-7 text-stone-600">
-                记录每一个让我们走得更近的瞬间。那些普通又珍贵的日子，拼成了只属于我们的故事。
+                把普通又珍贵的日子，收进只属于我们的故事。
               </p>
               <p class="mt-4 inline-flex max-w-full items-center gap-2 text-xs text-stone-500">
                 <span class="h-1.5 w-1.5 shrink-0 rounded-full bg-rose-400" aria-hidden="true" />
@@ -143,7 +143,7 @@
             <div v-if="!storiesLoading && !storiesError && !currentStories.length" class="rounded-3xl border border-dashed border-rose-200 bg-white/55 px-5 py-14 text-center">
               <div class="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-rose-50 text-2xl text-rose-300" aria-hidden="true">♡</div>
               <p class="mt-4 font-display text-lg font-semibold text-rose-900">这一章还没有故事</p>
-              <p class="mt-1 text-sm text-rose-700/50">值得记录的日子，正在前面等着你们。</p>
+              <p class="mt-1 text-sm text-rose-700/50">换个章节看看，或去空间编辑补充。</p>
             </div>
           </div>
         </section>
@@ -151,7 +151,7 @@
         <section v-else class="mt-10 rounded-3xl border border-dashed border-rose-200 bg-white/55 px-5 py-20 text-center">
           <div class="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-rose-50 text-3xl text-rose-300" aria-hidden="true">♡</div>
           <p class="mt-5 font-display text-xl font-semibold text-rose-900">故事还在路上</p>
-          <p class="mt-2 text-sm text-rose-700/50">等第一个值得纪念的瞬间出现，就从这里开始记录吧。</p>
+          <p class="mt-2 text-sm text-rose-700/50">在「空间编辑」里写下第一个故事。</p>
         </section>
       </div>
     </main>

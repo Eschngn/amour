@@ -29,7 +29,7 @@
       <div class="min-w-0">
         <p class="whitespace-nowrap text-[11px] font-medium tracking-wide text-stone-400">管理后台</p>
         <h1 class="mt-0.5 truncate text-base font-semibold text-stone-900 sm:text-lg">{{ pageTitle }}</h1>
-        <p class="mt-0.5 hidden truncate text-xs text-stone-500 sm:block">{{ pageDescription }}</p>
+        <p v-if="pageDescription" class="mt-0.5 hidden truncate text-xs text-stone-500 sm:block">{{ pageDescription }}</p>
       </div>
     </div>
 
@@ -98,20 +98,16 @@ const pageTitle = computed(() => {
 const pageIcon = computed(() => pageIcons[route.path] || Collection)
 const pageIconTone = computed(() => pageIconTones[route.path] || 'bg-stone-100 text-stone-500 ring-1 ring-stone-200')
 
+// 只在页头副标题能补充标题之外的信息时保留；与标题、筛选器或页面分区同义的一律留空。
 const descriptions = {
-  '/admin/dashboard': '平台概况、访问情况与治理待办',
-  '/admin/story': '按空间查看故事并处置违规内容',
-  '/admin/message': '按空间查看私密留言并处理违规内容',
-  '/admin/photo': '按空间查看照片并处置违规内容',
-  '/admin/anniversary': '按空间查看纪念日并处置违规内容',
   '/admin/space-review': '审核首次公开与公开内容修改',
   '/admin/audit': '查询后台敏感操作与读取记录',
-  '/admin/dict': '统一维护平台配置与业务字典',
-  '/admin/user': '管理用户账号、状态与平台管理员标识',
-  '/admin/space': '查看空间生命周期、成员、邀请与内容索引',
+  '/admin/dict': '维护业务字典与运行配置',
+  '/admin/user': '账号状态与平台管理员标识',
+  '/admin/space': '生命周期、成员、邀请与内容索引',
 }
 
-const pageDescription = computed(() => descriptions[route.path] || '欢迎回到 恋语间 管理控制台')
+const pageDescription = computed(() => descriptions[route.path] || '')
 
 const todayText = new Intl.DateTimeFormat('zh-CN', {
   month: 'long',

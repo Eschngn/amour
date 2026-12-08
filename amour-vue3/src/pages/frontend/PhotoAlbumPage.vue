@@ -8,7 +8,7 @@
         <p class="text-[11px] font-bold tracking-[0.3em] text-rose-400">OUR PHOTO BOOK</p>
         <h1 class="mt-3 font-display text-3xl font-bold tracking-tight text-rose-950 sm:text-5xl">翻开属于我们的相册</h1>
         <p class="mx-auto mt-4 max-w-2xl text-sm leading-7 text-rose-900/55 sm:text-base">
-          一页一页收藏走过的地方、见过的光，还有每一个刚好有彼此的瞬间。
+          收藏走过的地方、见过的光，还有每一个刚好有彼此的瞬间。
         </p>
       </header>
 
@@ -147,7 +147,7 @@
                       <div v-else class="empty-page">
                         <span class="font-display text-4xl text-rose-200 sm:text-6xl" aria-hidden="true">♡</span>
                         <p class="mt-4 font-display text-sm font-semibold text-rose-800/40 sm:text-lg">等待下一张照片</p>
-                        <p class="mt-2 hidden max-w-44 text-xs leading-5 text-rose-800/30 sm:block">未来的某一天，会有新的回忆被放进这一页。</p>
+                        <p class="mt-2 hidden max-w-44 text-xs leading-5 text-rose-800/30 sm:block">在「空间编辑 → 相册」里添加照片。</p>
                       </div>
                     </article>
                   </div>

@@ -6,13 +6,11 @@
       <view class="brand-logo"><image class="brand-image" src="/images/amour-logo.svg" mode="aspectFit"></image></view>
       <text class="brand-kicker">AMOUR</text>
       <text class="brand-title">登录恋语间</text>
-      <text class="brand-copy">用微信登录后，就可以创建属于你们两个人的情侣空间。</text>
     </view>
 
     <view wx:if="{{loading}}" class="status-card">
       <view class="status-spinner"></view>
       <text class="status-title">正在确认登录状态</text>
-      <text class="status-note">请稍候，马上就好</text>
     </view>
 
     <block wx:else>

@@ -6,7 +6,7 @@
       <text class="hero-kicker">OUR PHOTO BOOK</text>
       <text class="hero-title">翻开属于我们的相册</text>
       <text class="hero-copy">收藏走过的地方、见过的光，还有每一个刚好有彼此的瞬间。</text>
-      <view class="album-summary"><text class="summary-value">{{total}}</text><text class="summary-label">张照片，仍在继续增加</text></view>
+      <view class="album-summary"><text class="summary-value">{{total}}</text><text class="summary-label">张照片</text></view>
     </view>
 
     <view class="filter-section">
@@ -30,7 +30,7 @@
       </view>
     </view>
 
-    <view wx:else class="empty-state"><text class="state-symbol">□</text><text class="state-title">这里还没有照片</text><text class="state-copy">新的回忆会慢慢装满这里。</text></view>
+    <view wx:else class="empty-state"><text class="state-symbol">□</text><text class="state-title">这里还没有照片</text></view>
 
     <view wx:if="{{photos.length}}" class="load-more-status">
       <text wx:if="{{loadingMore}}" class="load-more-text">正在加载更多回忆…</text>
