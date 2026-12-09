@@ -130,6 +130,9 @@ __screenshots__/
 # Claude AI local config
 .claude/
 
+# AgentTeams 本地运行时状态（团队/成员/邮箱归档），由 harness 自动生成，不应入库
+.agent-teams/
+
 
 # VS Code 保留扩展配置
 !.vscode/extensions.json

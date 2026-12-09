@@ -158,6 +158,10 @@ sqlite3 /path/to/amour.db < 20261206_space_plaza_sort_priority_sqlite.sql
   `sqlite3 amour.db ".backup 'amour-before-migrations.db'"`。
 - MySQL 脚本中的加列 / 建索引语句通过 `information_schema` 做存在性检查，可安全重跑；
   执行前仍建议备份 `couple_space` 等目标表。
+- 微信首登新用户的默认头像取自 `platform_config` 表的 `default_avatar`（`value_type=image`），
+  值需以 `http(s)://` 或 `/` 开头、不含空白且不超过 500 字符，否则按未配置处理；
+  全新库不自带该行，未配置时新用户头像为空，小程序展示首字母 / ♥ 占位，不影响注册登录。
+  可在管理控制台「平台配置」维护（对应 `amour-vue3/src/pages/admin/AdminDictManage.vue`）。
 
 ## 恋爱广场排序
 
