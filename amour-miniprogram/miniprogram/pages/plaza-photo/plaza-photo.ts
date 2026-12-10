@@ -15,7 +15,9 @@ import { withPageViewTracking } from '../../utils/page-view-lifecycle'
  *   因此分享、深链、刷新、列表排序或分页变化都不会打开错误的照片；
  * - 不做私密内容兜底：照片不在公开列表内（已删除、未公开、属于其它空间）时
  *   直接展示“照片已不可见”，不回退到相册私有接口；
- * - 左右滑动在「该空间的公开照片」内切换，与相册详情的交互习惯一致。
+ * - 一条公开照片是一条「多图笔记」（images 有序，images[0] 为封面）：
+ *   左右滑动优先在笔记内多图间浏览，滑到边界时再切到相邻笔记；
+ *   计数仍按笔记（一条多图笔记算一条），图片级指示单独展示。
  */
 
 interface PhotoPageData {
@@ -25,6 +27,12 @@ interface PhotoPageData {
   photo: SpacePhotoView | null
   photos: SpacePhotoView[]
   index: number
+  /** 当前笔记内的图片列表（= photo.images，空时回退 [photo.url]） */
+  imageUrls: string[]
+  /** 当前笔记内的图片下标 */
+  imageIndex: number
+  /** 当前图片加载失败，回退占位 */
+  imageFailed: boolean
   formattedDateTime: string
   error: string
   unavailable: boolean
@@ -33,6 +41,7 @@ interface PhotoPageData {
 interface PhotoMethods {
   loadPhoto(): Promise<void>
   applyPhoto(photos: SpacePhotoView[], index: number): void
+  applyImage(imageIndex: number): void
   onPrimaryAction(): void
   backToSpace(): void
   onPreviewImage(): void
@@ -52,6 +61,7 @@ interface PhotoCustom {
 }
 
 const ID_PATTERN = /^\d{1,18}$/
+const SWIPE_THRESHOLD = 48
 
 Page<PhotoPageData, PhotoCustom & PhotoMethods>(withPageViewTracking<PhotoPageData, PhotoCustom & PhotoMethods>({
   data: {
@@ -61,6 +71,9 @@ Page<PhotoPageData, PhotoCustom & PhotoMethods>(withPageViewTracking<PhotoPageDa
     photo: null,
     photos: [],
     index: 0,
+    imageUrls: [],
+    imageIndex: 0,
+    imageFailed: false,
     formattedDateTime: '',
     error: '',
     unavailable: false,
@@ -98,6 +111,8 @@ Page<PhotoPageData, PhotoCustom & PhotoMethods>(withPageViewTracking<PhotoPageDa
   onUnload() {
     this.disposed = true
     this.requestSeq = (this.requestSeq || 0) + 1
+    this.touchStartX = undefined
+    this.touchStartY = undefined
   },
 
   /**
@@ -122,6 +137,9 @@ Page<PhotoPageData, PhotoCustom & PhotoMethods>(withPageViewTracking<PhotoPageDa
           loading: false,
           photo: null,
           photos: [],
+          imageUrls: [],
+          imageIndex: 0,
+          imageFailed: false,
           error: '这张照片暂时无法查看，可能已被删除或不再公开',
           unavailable: true,
         })
@@ -135,6 +153,9 @@ Page<PhotoPageData, PhotoCustom & PhotoMethods>(withPageViewTracking<PhotoPageDa
         loading: false,
         photo: null,
         photos: [],
+        imageUrls: [],
+        imageIndex: 0,
+        imageFailed: false,
         error: plazaError && plazaError.message
           ? plazaError.message
           : '这张公开照片加载失败了，请稍后重试',
@@ -143,23 +164,37 @@ Page<PhotoPageData, PhotoCustom & PhotoMethods>(withPageViewTracking<PhotoPageDa
     }
   },
 
-  /** 应用当前照片：同步更新照片 ID，保证后续重试 / 返回都指向同一张。 */
+  /** 应用当前笔记：同步更新照片 ID，保证后续重试 / 返回都指向同一条笔记。 */
   applyPhoto(photos: SpacePhotoView[], index: number) {
     const list = Array.isArray(photos) ? photos : []
     if (!list.length) return
     const safeIndex = Math.min(Math.max(0, Number(index) || 0), list.length - 1)
     const photo = list[safeIndex]
     if (!photo) return
+    const imageUrls = Array.isArray(photo.images) && photo.images.length
+      ? photo.images
+      : (photo.url ? [photo.url] : [])
     this.setData({
       loading: false,
       photo,
       photos: list,
       index: safeIndex,
+      imageUrls,
+      imageIndex: 0,
+      imageFailed: false,
       photoId: photo.photoId,
       formattedDateTime: formatPhotoDateTime(photo.takenTime),
       error: '',
       unavailable: false,
     })
+  },
+
+  /** 只切换笔记内图片下标，不动 photos / photo 整份数据（省 setData 体积）。 */
+  applyImage(imageIndex: number) {
+    const total = (this.data.imageUrls || []).length
+    if (total === 0) return
+    const safeIndex = Math.min(Math.max(0, Number(imageIndex) || 0), total - 1)
+    this.setData({ imageIndex: safeIndex, imageFailed: false })
   },
 
   onPrimaryAction() {
@@ -170,24 +205,31 @@ Page<PhotoPageData, PhotoCustom & PhotoMethods>(withPageViewTracking<PhotoPageDa
     this.loadPhoto()
   },
 
-  /** 预览原图：地址列表来自公开照片，不含任何私有相册数据。 */
+  /** 预览原图：先看当前笔记的全部图片，再补上其它笔记的封面，仍是公开数据。 */
   onPreviewImage() {
     const photo = this.data.photo
-    if (!photo || !photo.url) return
-    const urls = (this.data.photos || []).map(item => item.url).filter(Boolean)
-    wx.previewImage({ current: photo.url, urls: urls.length ? urls : [photo.url] })
+    if (!photo) return
+    const own = (this.data.imageUrls || []).filter(Boolean)
+    const current = own[this.data.imageIndex] || own[0] || photo.url
+    if (!current) return
+    const urls = own.slice()
+    ;(this.data.photos || []).forEach((item) => {
+      if (!item || item.photoId === photo.photoId) return
+      const cover = item.images && item.images.length ? item.images[0] : item.url
+      if (cover) urls.push(cover)
+    })
+    wx.previewImage({ current, urls: urls.length ? urls : [current] })
   },
 
-  /** 单张照片加载失败只标记当前照片，不阻塞文字信息。 */
+  /** 单张图片加载失败只标记当前图片，不阻塞文字信息。 */
   onPhotoError(event: WechatMiniprogram.BaseEvent) {
     const dataset = event && event.currentTarget ? event.currentTarget.dataset : undefined
     const index = Number(dataset && dataset.index !== undefined ? dataset.index : -1)
-    if (!Number.isInteger(index) || index < 0 || index >= this.data.photos.length) {
-      if (this.data.photo && !this.data.photo.failed) this.setData({ 'photo.failed': true })
-      return
+    const patch: Record<string, unknown> = { imageFailed: true, 'photo.failed': true }
+    if (Number.isInteger(index) && index >= 0 && index < this.data.photos.length) {
+      patch[`photos[${index}].failed`] = true
     }
-    if (this.data.photos[index].failed) return
-    this.setData({ [`photos[${index}].failed`]: true, 'photo.failed': true })
+    this.setData(patch)
   },
 
   /**
@@ -205,7 +247,11 @@ Page<PhotoPageData, PhotoCustom & PhotoMethods>(withPageViewTracking<PhotoPageDa
     this.touchStartY = touch.clientY
   },
 
-  /** 左右轻扫切换上一张 / 下一张（仅在本空间公开照片内循环判断）。 */
+  /**
+   * 左右轻扫：优先在笔记内多图间浏览，到笔记边界再切相邻笔记。
+   *
+   * 单图笔记（images 只有 1 张）时行为与改造前一致：直接切上一条 / 下一条笔记。
+   */
   onTouchEnd(event: WechatMiniprogram.TouchEvent) {
     const startX = this.touchStartX
     const startY = this.touchStartY
@@ -216,13 +262,26 @@ Page<PhotoPageData, PhotoCustom & PhotoMethods>(withPageViewTracking<PhotoPageDa
 
     const offsetX = touch.clientX - startX
     const offsetY = touch.clientY - startY
-    if (Math.abs(offsetX) < 48 || Math.abs(offsetX) <= Math.abs(offsetY)) return
+    if (Math.abs(offsetX) < SWIPE_THRESHOLD || Math.abs(offsetX) <= Math.abs(offsetY)) return
 
     const total = this.data.photos.length
-    if (total <= 1) return
-    const nextIndex = this.data.index + (offsetX < 0 ? 1 : -1)
+    if (total === 0) return
+    const forward = offsetX < 0
+    const imageTotal = (this.data.imageUrls || []).length
+    const nextImage = this.data.imageIndex + (forward ? 1 : -1)
+
+    // 笔记内还有图片：只翻图，不换笔记。
+    if (imageTotal > 1 && nextImage >= 0 && nextImage < imageTotal) {
+      this.applyImage(nextImage)
+      return
+    }
+
+    // 到笔记边界：切相邻笔记（前进落在首图，后退落在末图）。
+    const nextIndex = this.data.index + (forward ? 1 : -1)
     if (nextIndex < 0 || nextIndex >= total) return
     this.applyPhoto(this.data.photos, nextIndex)
+    const landed = forward ? 0 : Math.max(0, (this.data.imageUrls || []).length - 1)
+    if (landed > 0) this.applyImage(landed)
   },
 
   /**

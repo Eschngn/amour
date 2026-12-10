@@ -23,7 +23,7 @@
           </view>
           <view class="album-preview-grid">
             <view class="album-preview-card" wx:for="{{previewPhotos}}" wx:key="id">
-              <view class="album-preview-frame"><image class="album-preview-image" src="{{item.url}}" mode="aspectFill"></image><text class="album-preview-number">{{item.number}}</text></view>
+              <view class="album-preview-frame"><image class="album-preview-image" src="{{item.coverUrl}}" mode="aspectFill"></image><text class="album-preview-number">{{item.number}}</text></view>
               <view class="album-preview-card-copy">
                 <text class="album-preview-card-title">{{item.title}}</text>
                 <text class="album-preview-card-category">{{item.categoryName}}</text>
@@ -33,30 +33,35 @@
             </view>
           </view>
         </view>
-        <view wx:if="{{adjacentPhoto}}" class="detail-panel adjacent-panel {{detailTransition ? 'panel-transition' : ''}}" style="top: {{adjacentTop}}px; transform: translateX({{adjacentOffset}}px);">
+        <view wx:if="{{adjacentImageUrl}}" class="detail-panel adjacent-panel {{detailTransition ? 'panel-transition' : ''}}" style="top: {{adjacentTop}}px; transform: translateX({{adjacentOffset}}px);">
           <view class="photo-stage">
             <view class="photo-slide">
-              <image class="detail-image" src="{{adjacentPhoto.url}}" mode="aspectFit"></image>
+              <image class="detail-image" src="{{adjacentImageUrl}}" mode="aspectFit"></image>
             </view>
-            <view class="image-toolbar"><text>{{adjacentIndexNumber}} / {{photos.length}}</text><text>点击查看原图</text></view>
+            <view wx:if="{{images.length > 1}}" class="image-indicator">{{adjacentImageNumber}}</view>
+            <view class="image-toolbar"><text>照片 {{displayNumber}} / {{photos.length}}</text><text>点击查看原图</text></view>
           </view>
           <view class="detail-swipe-area">
             <view class="detail-content">
-              <view class="title-row"><view class="title-copy"><text class="photo-category">{{adjacentPhoto.categoryName}}</text><text class="photo-title">{{adjacentPhoto.title}}</text></view><text class="favorite-mark">♡</text></view>
+              <view class="title-row"><view class="title-copy"><text class="photo-category">{{photo.categoryName}}</text><text class="photo-title">{{photo.title}}</text></view><text class="favorite-mark">♡</text></view>
               <view class="title-meta">
-                <view class="title-meta-item"><text class="title-meta-icon time-icon">◷</text><text class="title-meta-value">{{adjacentFormattedDateTime}}</text></view>
-                <view class="title-meta-item"><text class="title-meta-icon location-icon">⌖</text><text class="title-meta-value">{{adjacentPhoto.location}}</text></view>
+                <view class="title-meta-item"><text class="title-meta-icon time-icon">◷</text><text class="title-meta-value">{{formattedDateTime}}</text></view>
+                <view class="title-meta-item"><text class="title-meta-icon location-icon">⌖</text><text class="title-meta-value">{{photo.location}}</text></view>
               </view>
-              <text class="photo-description">{{adjacentPhoto.description}}</text>
+              <text class="photo-description">{{photo.description}}</text>
             </view>
           </view>
         </view>
         <view class="detail-panel current-panel {{detailTransition ? 'panel-transition' : ''}} {{backDragging ? 'is-back-dragging' : ''}}" style="transform: translateX({{detailOffset}}px);" bindtouchstart="onDetailTouchStart" bindtouchmove="onDetailTouchMove" bindtouchend="onDetailTouchEnd" bindtouchcancel="onDetailTouchEnd">
           <view class="photo-stage">
-            <view class="photo-slide" bindtap="previewImage" hover-class="stage-hover" aria-role="button" aria-label="预览原图 {{photo.title}}">
-              <image class="detail-image" src="{{photo.url}}" mode="aspectFit"></image>
+            <view class="photo-slide" bindtap="previewImage" hover-class="stage-hover" aria-role="button" aria-label="预览原图 {{photo.title}} 第 {{imageIndex + 1}} 张">
+              <image class="detail-image" src="{{currentImageUrl}}" mode="aspectFit" binderror="onImageError"></image>
+              <view wx:if="{{imageError}}" class="image-fail"><text class="image-fail-symbol">□</text><text class="image-fail-copy">这张图片加载失败</text></view>
+              <image wx:if="{{preloadPrevUrl}}" class="preload-image" src="{{preloadPrevUrl}}" mode="aspectFill"></image>
+              <image wx:if="{{preloadNextUrl}}" class="preload-image" src="{{preloadNextUrl}}" mode="aspectFill"></image>
             </view>
-            <view class="image-toolbar"><text>{{displayNumber}} / {{photos.length}}</text><text>点击查看原图</text></view>
+            <view wx:if="{{images.length > 1}}" class="image-indicator">{{imageIndex + 1}} / {{images.length}}</view>
+            <view class="image-toolbar"><text>照片 {{displayNumber}} / {{photos.length}}</text><text>{{images.length > 1 ? '左右滑动换图' : '点击查看原图'}}</text></view>
           </view>
           <view class="detail-swipe-area">
             <view class="detail-content">

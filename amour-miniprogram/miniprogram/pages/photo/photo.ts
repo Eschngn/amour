@@ -19,6 +19,8 @@ interface PhotoRecord {
   description: string
   categoryName: string
   url: string
+  /** 相册笔记图片集合：images[0] 即封面；旧数据可能缺失，读取侧回退 [url]。 */
+  images?: string[]
   takenTime: string
   showTime?: boolean
   location: string
@@ -44,10 +46,28 @@ function formatPhotoDate(value: string, showTime?: boolean) {
   return clock ? `${date} ${clock}` : date
 }
 
+/** 读取侧兜底：优先 images 数组，为空则回退 [url]，兼容改造前的单图数据。 */
+function normalizePhotoImages(item: PhotoRecord): string[] {
+  const list = Array.isArray(item.images) ? item.images : []
+  const images = list
+    .filter((image): image is string => typeof image === 'string')
+    .map((image) => image.trim())
+    .filter((image) => Boolean(image))
+  if (images.length > 0) return images
+  const fallback = typeof item.url === 'string' ? item.url.trim() : ''
+  return fallback ? [fallback] : []
+}
+
 /** 统一的照片展示字段：number 使用整个列表中的真实序号，刷新后不会从 01 重新开始。 */
 function decoratePhoto(item: PhotoRecord, index: number): WechatMiniprogram.IAnyObject {
+  const images = normalizePhotoImages(item)
   return {
     ...item,
+    images,
+    url: images.length > 0 ? images[0] : item.url,
+    coverUrl: images.length > 0 ? images[0] : item.url,
+    imageCount: images.length,
+    imageCountLabel: images.length > 1 ? `${images.length} 图` : '',
     title: item.title || '未命名照片',
     description: item.description || '这一页还没有写下文字。',
     categoryName: item.categoryName || '共同回忆',
@@ -135,7 +155,7 @@ Component(withComponentPageViewTracking({
         const total = Number(result.total) || 0
         const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
         const currentPage = Math.min(Math.max(1, Number(result.current) || page), totalPages)
-        const newPhotos = (result.records || []).filter((item) => item.url).map((item, index) => (
+        const newPhotos = (result.records || []).filter((item) => normalizePhotoImages(item).length > 0).map((item, index) => (
           decoratePhoto(item, (currentPage - 1) * PAGE_SIZE + index)
         ))
         const photos = append ? [...this.data.photos, ...newPhotos] : newPhotos
@@ -201,7 +221,9 @@ Component(withComponentPageViewTracking({
         const records = pages
           .slice(0, currentPage)
           .reduce((all: PhotoRecord[], page) => all.concat(page.records || []), [])
-        const photos = records.filter((item) => item.url).map((item, index) => decoratePhoto(item, index))
+        const photos = records
+          .filter((item) => normalizePhotoImages(item).length > 0)
+          .map((item, index) => decoratePhoto(item, index))
         this.setData({
           photos,
           currentPage,

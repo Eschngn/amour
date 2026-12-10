@@ -134,6 +134,7 @@ mysql -h <host> -u <user> -p amour < 20261117_page_view_client_type_mysql.sql
 mysql -h <host> -u <user> -p amour < 20261118_space_destroy_archive_mysql.sql
 mysql -h <host> -u <user> -p amour < 20261119_space_destroy_governance_mysql.sql
 mysql -h <host> -u <user> -p amour < 20261206_space_plaza_sort_priority_mysql.sql
+mysql -h <host> -u <user> -p amour < 20261210_photo_note_images_mysql.sql
 
 # SQLite（本地 / 单机部署）：按文件名顺序执行
 sqlite3 /path/to/amour.db < 20261114_space_review_item_decision_sqlite.sql
@@ -142,6 +143,7 @@ sqlite3 /path/to/amour.db < 20261117_page_view_client_type_sqlite.sql
 sqlite3 /path/to/amour.db < 20261118_space_destroy_archive_sqlite.sql
 sqlite3 /path/to/amour.db < 20261119_space_destroy_governance_sqlite.sql
 sqlite3 /path/to/amour.db < 20261206_space_plaza_sort_priority_sqlite.sql
+sqlite3 /path/to/amour.db < 20261210_photo_note_images_sqlite.sql
 ```
 
 - `20261114_space_review_item_decision_*`：审核项增加 `reject_reason`、`handled_by`、`handled_at`。
@@ -153,6 +155,24 @@ sqlite3 /path/to/amour.db < 20261206_space_plaza_sort_priority_sqlite.sql
   `plaza_sort_priority INT NOT NULL DEFAULT 0`，用于恋爱广场人工排序；
   数字越大越靠前，0 表示按原有的 `public_at DESC、id DESC` 排序。
   历史数据全部回填为 0，不改变原相对顺序。
+- `20261210_photo_note_images_*`：新增 `photo_image` 图片集合表
+  （`photo_id`、`space_id`、`url`、`sort_order`、`create_time`、`update_time`，
+  索引 `(photo_id, sort_order)` 与 `(space_id)`），相册从「一条记录一张图」升级为
+  「一条笔记 + 多张图片」的小红书式笔记；`sort_order = 0` 即封面。
+  脚本会把每条未删除且 `url` 非空的旧 `photo` 行回填成 `sort_order = 0` 的单图笔记，
+  因此旧数据迁移后读出来仍是原来那张图。
+  - `photo.url` 保留，语义降级为「笔记封面派生值 = `images[0]`」，广场最新摘要、
+    后台列表、归档与审核快照继续按它读取；
+  - `photo_image` 不加 `is_deleted`，保存时按 `photo_id` 整组替换（先删后插），
+    因为除笔记本身外没有任何按 id 引用这些图片的地方；媒体文件不物理删除
+    （仓库当前没有媒体 GC 服务，保持既有策略）；
+  - `photo_image.space_id` 由服务端从笔记行写入，不接受客户端传值，
+    因此不能靠传入 `spaceId` 或伪造图片 URL 绕过空间权限；
+  - 图集上限 9 张、下限 1 张，超出返回 `10001`「相册最多 9 张图片」；
+  - 笔记计数（空间照片数、广场照片数、后台统计、分页 total）一律按 `photo` 行统计，
+    多图笔记不会被重复计数；
+  - SQLite / MySQL 脚本都做了幂等处理（`IF NOT EXISTS` / `information_schema` 存在性检查
+    + 回填 `NOT EXISTS` 去重），可安全重跑。
 - SQLite 不支持 `ADD COLUMN IF NOT EXISTS`，重复执行会报 duplicate column，属预期且发生在
   任何写操作之前；执行前建议用 SQLite Backup API 备份（能正确处理 WAL）：
   `sqlite3 amour.db ".backup 'amour-before-migrations.db'"`。

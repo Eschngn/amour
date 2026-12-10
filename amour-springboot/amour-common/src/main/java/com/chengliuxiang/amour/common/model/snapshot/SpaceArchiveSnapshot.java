@@ -282,13 +282,21 @@ public class SpaceArchiveSnapshot {
     @Builder
     @NoArgsConstructor
     @AllArgsConstructor
+    @JsonIgnoreProperties(ignoreUnknown = true)
     public static class Photo {
         private Long id;
         private Long spaceId;
         private Long photoCategoryId;
         private String title;
         private String description;
+        /** 封面派生值，等价于 images 的第一张；历史快照可能只带该字段。 */
         private String url;
+        /**
+         * 相册笔记图片集合，顺序即展示顺序，images[0] 即封面。
+         *
+         * <p>历史留档没有该字段：读取侧按 {@code [url]} 兼容回退。</p>
+         */
+        private List<String> images;
         private String takenTime;
         private Boolean showTime;
         private String location;
@@ -302,6 +310,16 @@ public class SpaceArchiveSnapshot {
         private Integer revision;
         private String createTime;
         private String updateTime;
+
+        /** 读取侧图集解析：归档里没有 images 的旧数据回退为 [url]。 */
+        @JsonIgnore
+        public List<String> imagesOrEmpty() {
+            if (images != null && !images.isEmpty()) {
+                return images;
+            }
+            return url == null || url.trim().isEmpty()
+                    ? new ArrayList<>() : java.util.Collections.singletonList(url);
+        }
     }
 
     @Data

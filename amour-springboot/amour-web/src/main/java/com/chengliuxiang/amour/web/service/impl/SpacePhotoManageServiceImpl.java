@@ -5,11 +5,14 @@ import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.chengliuxiang.amour.common.constant.SpaceReviewConstants;
 import com.chengliuxiang.amour.common.domain.dos.PhotoCategoryDO;
 import com.chengliuxiang.amour.common.domain.dos.PhotoDO;
+import com.chengliuxiang.amour.common.domain.dos.PhotoImageDO;
 import com.chengliuxiang.amour.common.domain.mapper.PhotoCategoryMapper;
+import com.chengliuxiang.amour.common.domain.mapper.PhotoImageMapper;
 import com.chengliuxiang.amour.common.domain.mapper.PhotoMapper;
 import com.chengliuxiang.amour.common.enums.ResponseCodeEnum;
 import com.chengliuxiang.amour.common.exception.BizException;
 import com.chengliuxiang.amour.common.model.PageResult;
+import com.chengliuxiang.amour.common.utils.PhotoImages;
 import com.chengliuxiang.amour.common.utils.Response;
 import com.chengliuxiang.amour.web.model.vo.photo.PhotoCategoryIdReqVO;
 import com.chengliuxiang.amour.web.model.vo.photo.PhotoCategoryOrderReqVO;
@@ -36,14 +39,15 @@ import org.springframework.transaction.annotation.Transactional;
 import javax.annotation.Resource;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 @Service
@@ -56,9 +60,6 @@ public class SpacePhotoManageServiceImpl implements SpacePhotoManageService {
     private static final int VISIBILITY_PUBLIC = 1;
     private static final int VISIBILITY_HIDDEN = 2;
 
-    private static final Pattern SAFE_IMAGE_URL = Pattern.compile("^(https?://|/)[^\\s]*$",
-            Pattern.CASE_INSENSITIVE);
-
     @Resource
     private SpaceContentAccessService spaceContentAccessService;
 
@@ -67,6 +68,9 @@ public class SpacePhotoManageServiceImpl implements SpacePhotoManageService {
 
     @Resource
     private PhotoMapper photoMapper;
+
+    @Resource
+    private PhotoImageMapper photoImageMapper;
 
     @Resource
     private SpaceReviewService spaceReviewService;
@@ -186,19 +190,23 @@ public class SpacePhotoManageServiceImpl implements SpacePhotoManageService {
 
         IPage<PhotoDO> page = photoMapper.selectManagePage(current, size, spaceId, reqVO.getPhotoCategoryId());
         Map<Long, PhotoCategoryDO> categoryMap = loadCategoryMap(spaceId, page.getRecords());
+        Map<Long, List<String>> imageMap = loadImageMap(spaceId, page.getRecords());
         Map<String, SpaceItemReviewStateVO> reviewStates = spaceReviewService.loadItemReviewStates(spaceId);
         List<PhotoManageItemVO> records = page.getRecords().stream()
                 .map(photo -> {
                     PhotoCategoryDO category = categoryMap.get(photo.getPhotoCategoryId());
                     SpaceItemReviewStateVO reviewState = reviewStates.get(
                             SpaceReviewConstants.ITEM_TYPE_PHOTO + ":" + photo.getId());
+                    List<String> images = PhotoImages.resolveForRead(
+                            imageMap.get(photo.getId()), photo.getUrl());
                     return PhotoManageItemVO.builder()
                             .id(photo.getId())
                             .title(photo.getTitle())
                             .description(photo.getDescription())
                             .photoCategoryId(photo.getPhotoCategoryId())
                             .categoryName(category == null ? "未分类" : category.getCategoryName())
-                            .url(photo.getUrl())
+                            .url(PhotoImages.coverOf(images))
+                            .images(images)
                             .takenTime(photo.getTakenTime())
                             .showTime(photo.getShowTime() == null || photo.getShowTime())
                             .location(photo.getLocation())
@@ -237,7 +245,7 @@ public class SpacePhotoManageServiceImpl implements SpacePhotoManageService {
             requireCategory(spaceId, reqVO.getCategoryId());
             photos = photoMapper.selectActiveByCategoryId(spaceId, reqVO.getCategoryId());
         }
-        return Response.success(toSortItems(photos));
+        return Response.success(toSortItems(spaceId, photos));
     }
 
     @Override
@@ -251,10 +259,10 @@ public class SpacePhotoManageServiceImpl implements SpacePhotoManageService {
         }
         requireCategory(spaceId, reqVO.getPhotoCategoryId());
 
-        String url = StrUtil.trim(reqVO.getUrl());
-        if (StrUtil.isBlank(url) || url.length() > 500 || !SAFE_IMAGE_URL.matcher(url).matches()) {
-            throw new BizException(ResponseCodeEnum.PARAM_NOT_VALID);
-        }
+        // 图集是唯一输入源：校验数量（1..9）、单张长度与地址格式；旧客户端只传 url 时按单图笔记兼容。
+        List<String> images = PhotoImages.normalizeForSave(reqVO.getImages(), reqVO.getUrl());
+        // photo.url 降级为封面派生值，一律由服务端用 images[0] 覆盖写入。
+        String url = PhotoImages.coverOf(images);
         Integer visibility = resolveVisibility(reqVO.getVisibility(), access);
         boolean isCover = Boolean.TRUE.equals(reqVO.getIsCover());
         if (isCover && visibility == VISIBILITY_HIDDEN) {
@@ -290,6 +298,7 @@ public class SpacePhotoManageServiceImpl implements SpacePhotoManageService {
                     .updateTime(now)
                     .build();
             photoMapper.saveAdminPhoto(photo);
+            replaceImages(spaceId, photo.getId(), images, now);
             return Response.success(spaceReviewService.onContentSaved(
                     spaceId, access.getUserId(), SpaceReviewConstants.ITEM_TYPE_PHOTO, photo.getId(), false));
         }
@@ -311,6 +320,7 @@ public class SpacePhotoManageServiceImpl implements SpacePhotoManageService {
         if (updated == 0) {
             throw new BizException(ResponseCodeEnum.PHOTO_NOT_EXIST);
         }
+        replaceImages(spaceId, current.getId(), images, now);
         return Response.success(spaceReviewService.onContentSaved(
                 spaceId, access.getUserId(), SpaceReviewConstants.ITEM_TYPE_PHOTO, current.getId(), false));
     }
@@ -332,7 +342,7 @@ public class SpacePhotoManageServiceImpl implements SpacePhotoManageService {
                 throw new BizException(ResponseCodeEnum.SPACE_CONTENT_NOT_IN_SPACE);
             }
         }
-        return Response.success(toSortItems(photoMapper.selectActiveByCategoryId(spaceId, categoryId)));
+        return Response.success(toSortItems(spaceId, photoMapper.selectActiveByCategoryId(spaceId, categoryId)));
     }
 
     @Override
@@ -350,7 +360,7 @@ public class SpacePhotoManageServiceImpl implements SpacePhotoManageService {
                 throw new BizException(ResponseCodeEnum.SPACE_CONTENT_NOT_IN_SPACE);
             }
         }
-        return Response.success(toSortItems(photoMapper.selectActiveBySpaceId(spaceId)));
+        return Response.success(toSortItems(spaceId, photoMapper.selectActiveBySpaceId(spaceId)));
     }
 
     @Override
@@ -485,18 +495,60 @@ public class SpacePhotoManageServiceImpl implements SpacePhotoManageService {
         return ordered;
     }
 
-    private List<PhotoSortItemVO> toSortItems(List<PhotoDO> photos) {
+    private List<PhotoSortItemVO> toSortItems(Long spaceId, List<PhotoDO> photos) {
+        Map<Long, List<String>> imageMap = loadImageMap(spaceId, photos);
         return photos.stream()
-                .map(photo -> PhotoSortItemVO.builder()
-                        .id(photo.getId())
-                        .photoCategoryId(photo.getPhotoCategoryId())
-                        .title(photo.getTitle())
-                        .url(photo.getUrl())
-                        .takenTime(photo.getTakenTime())
-                        .sortOrder(photo.getSortOrder())
-                        .globalSortOrder(photo.getGlobalSortOrder())
-                        .build())
+                .map(photo -> {
+                    List<String> images = PhotoImages.resolveForRead(
+                            imageMap.get(photo.getId()), photo.getUrl());
+                    return PhotoSortItemVO.builder()
+                            .id(photo.getId())
+                            .photoCategoryId(photo.getPhotoCategoryId())
+                            .title(photo.getTitle())
+                            .url(PhotoImages.coverOf(images))
+                            .images(images)
+                            .takenTime(photo.getTakenTime())
+                            .sortOrder(photo.getSortOrder())
+                            .globalSortOrder(photo.getGlobalSortOrder())
+                            .build();
+                })
                 .collect(Collectors.toList());
+    }
+
+    /**
+     * 保存笔记图集：按 photo_id 整组替换（先删后插）。
+     *
+     * <p>spaceId 一律由服务端从登录态推导后传入，绝不采信客户端传入的空间标识；
+     * 图片行没有独立业务 ID，因此整组替换即可，媒体文件不做物理删除。</p>
+     */
+    private void replaceImages(Long spaceId, Long photoId, List<String> images, LocalDateTime now) {
+        photoImageMapper.deleteByPhotoId(spaceId, photoId);
+        List<PhotoImageDO> rows = new ArrayList<>(images.size());
+        for (int index = 0; index < images.size(); index++) {
+            rows.add(PhotoImageDO.builder()
+                    .photoId(photoId)
+                    .spaceId(spaceId)
+                    .url(images.get(index))
+                    .sortOrder(index)
+                    .createTime(now)
+                    .updateTime(now)
+                    .build());
+        }
+        photoImageMapper.insertBatch(rows);
+    }
+
+    /** 批量读取图集，按 photoId 分组，避免列表页 N+1；读取侧统一回退 url。 */
+    private Map<Long, List<String>> loadImageMap(Long spaceId, Collection<PhotoDO> photos) {
+        List<Long> photoIds = photos == null ? Collections.emptyList()
+                : photos.stream().map(PhotoDO::getId).filter(Objects::nonNull)
+                .distinct().collect(Collectors.toList());
+        if (photoIds.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        return photoImageMapper.selectByPhotoIds(spaceId, photoIds).stream()
+                .collect(Collectors.groupingBy(PhotoImageDO::getPhotoId,
+                        LinkedHashMap::new,
+                        Collectors.mapping(PhotoImageDO::getUrl, Collectors.toList())));
     }
 
     private PhotoDO requirePhoto(Long spaceId, Long photoId) {

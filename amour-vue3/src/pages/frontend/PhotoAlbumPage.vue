@@ -28,8 +28,8 @@
 
               <span class="absolute inset-0 overflow-hidden rounded-[inherit] bg-rose-900">
                 <img
-                  v-if="coverPhoto?.url"
-                  :src="coverPhoto.url"
+                  v-if="coverPhotoCover"
+                  :src="coverPhotoCover"
                   :alt="coverPhoto.title"
                   class="h-full w-full object-cover transition duration-1000 group-hover:scale-[1.035]"
                 >
@@ -61,7 +61,7 @@
             </button>
 
             <div class="mt-8 text-center">
-              <p class="font-display text-lg font-semibold text-rose-900">{{ total }} 张照片 · {{ spreadCount }} 个篇章</p>
+              <p class="font-display text-lg font-semibold text-rose-900">{{ total }} 篇笔记 · {{ spreadCount }} 个篇章</p>
               <button v-if="loadError" type="button" class="mt-4 rounded-full border border-rose-200 bg-white/70 px-4 py-2 text-xs font-semibold text-rose-600" @click="reloadAlbum">
                 {{ loadError }}，点击重试
               </button>
@@ -130,7 +130,13 @@
                         @click="openPhoto(photo)"
                       >
                         <span class="page-photo-frame">
-                          <img :src="photo.url" :alt="photo.title" class="h-full w-full object-contain">
+                          <img :src="photoCover(photo)" :alt="photo.title" class="h-full w-full object-contain">
+                          <span
+                            v-if="photoImageCount(photo) > 1"
+                            class="photo-count-badge"
+                          >
+                            {{ photoImageCount(photo) }} 张
+                          </span>
                           <span class="absolute inset-0 bg-gradient-to-t from-rose-950/35 via-transparent to-transparent opacity-60" aria-hidden="true" />
                           <span class="photo-detail-hint">查看详情</span>
                         </span>
@@ -171,7 +177,7 @@
             </div>
 
             <div class="mt-7 flex flex-col items-center justify-center gap-3 text-center">
-              <p class="text-xs text-rose-800/40">第 {{ firstVisiblePhotoNumber }}–{{ lastVisiblePhotoNumber }} 张，共 {{ total }} 张</p>
+              <p class="text-xs text-rose-800/40">第 {{ firstVisiblePhotoNumber }}–{{ lastVisiblePhotoNumber }} 篇，共 {{ total }} 篇</p>
               <div class="flex items-center gap-2">
                 <button type="button" class="bottom-page-button" :disabled="currentPage <= 1 || spreadLoading" @click="turnPage(currentPage - 1, 'prev')">上一页</button>
                 <span class="font-display text-sm font-bold text-rose-700">{{ currentPage }}</span>
@@ -189,10 +195,49 @@
           <button type="button" class="detail-close-button" aria-label="关闭照片详情" @click="closePhoto">×</button>
           <article class="photo-detail-card">
             <div class="photo-detail-image-wrap">
-              <img :src="selectedPhoto.url" :alt="selectedPhoto.title" class="h-full w-full object-contain">
+              <img
+                :src="selectedImages[selectedImageIndex]"
+                :alt="selectedImageIndex === 0 ? selectedPhoto.title : `${selectedPhoto.title} 第 ${selectedImageIndex + 1} 张`"
+                class="h-full w-full object-contain"
+              >
+              <template v-if="selectedImages.length > 1">
+                <button
+                  type="button"
+                  class="detail-image-nav detail-image-nav-prev"
+                  aria-label="上一张图片"
+                  @click="stepSelectedImage(-1)"
+                >
+                  ‹
+                </button>
+                <button
+                  type="button"
+                  class="detail-image-nav detail-image-nav-next"
+                  aria-label="下一张图片"
+                  @click="stepSelectedImage(1)"
+                >
+                  ›
+                </button>
+                <p class="detail-image-counter" aria-live="polite">
+                  {{ selectedImageIndex + 1 }} / {{ selectedImages.length }}
+                </p>
+              </template>
             </div>
             <div class="photo-detail-copy">
               <div>
+                <div v-if="selectedImages.length > 1" class="mb-4 flex flex-wrap gap-2" role="group" aria-label="笔记图片">
+                  <button
+                    v-for="(image, index) in selectedImages"
+                    :key="`${selectedPhoto.id}-${index}`"
+                    type="button"
+                    class="detail-thumb"
+                    :class="index === selectedImageIndex ? 'detail-thumb-active' : ''"
+                    :aria-label="`查看第 ${index + 1} 张图片`"
+                    :aria-current="index === selectedImageIndex ? 'true' : undefined"
+                    @click="selectedImageIndex = index"
+                  >
+                    <img :src="image" :alt="`第 ${index + 1} 张图片`" class="h-full w-full object-cover">
+                  </button>
+                </div>
                 <span class="inline-flex rounded-full bg-rose-100 px-3 py-1 text-xs font-bold text-rose-600">{{ selectedPhoto.categoryName || '共同回忆' }}</span>
                 <h2 class="mt-5 font-display text-3xl font-bold leading-tight text-rose-950 sm:text-4xl">{{ selectedPhoto.title }}</h2>
                 <dl class="photo-detail-meta mt-5 border-y border-rose-100 py-4 text-sm">
@@ -220,6 +265,13 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import api from '@/axios'
 import CouplePageScaffold from '@/components/frontend/CouplePageScaffold.vue'
 import { formatSpaceContentDateTime } from '@/utils/spaceFormat'
+import { isPreviewableImageSrc, stepPreviewIndex } from '@/utils/imagePreview'
+import {
+  isSafePhotoImage,
+  normalizePhotoImages,
+  photoCoverImage,
+  resolvePhotoImages,
+} from '@/utils/photoImages'
 
 const pageSize = 2
 const categories = ref([])
@@ -240,6 +292,7 @@ const currentPage = ref(1)
 const total = ref(0)
 const photos = ref([])
 const selectedPhoto = ref(null)
+const selectedImageIndex = ref(0)
 const turnDirection = ref('next')
 const spreadKey = ref(0)
 let requestSerial = 0
@@ -276,8 +329,8 @@ async function fetchCover() {
   try {
     const { data } = await api.post('/photo/cover')
     const cover = data?.data
-    if (data?.success && cover?.url) {
-      await preloadImage(cover.url)
+    if (data?.success && photoCoverImage(cover)) {
+      await preloadImage(photoCoverImage(cover))
       coverPhoto.value = cover
     } else {
       coverPhoto.value = null
@@ -324,6 +377,7 @@ async function loadCategories() {
   }
 }
 
+/** 笔记图片列表：`images` 优先，旧单图数据回退 `[url]`。 */
 function normalizePhoto(record) {
   return {
     id: record.id,
@@ -331,11 +385,43 @@ function normalizePhoto(record) {
     description: record?.description?.trim() || '',
     photoCategoryId: record?.photoCategoryId || null,
     categoryName: record?.categoryName?.trim() || '共同回忆',
-    url: record.url,
+    url: record?.url || '',
+    images: resolvePhotoImages(record),
     takenTime: record?.takenTime || '',
     showTime: record?.showTime !== false,
     location: record?.location?.trim() || '',
   }
+}
+
+/** 列表卡片封面统一取 `images[0]`，缺失时回退到旧字段 `url`。 */
+function photoCover(photo) {
+  return photoCoverImage(photo)
+}
+
+function photoImageCount(photo) {
+  return resolvePhotoImages(photo).length
+}
+
+const coverPhotoCover = computed(() => (coverPhoto.value ? photoCoverImage(coverPhoto.value) : ''))
+
+/** 详情弹层当前笔记的全部图片；索引收敛到合法范围。 */
+const selectedImages = computed(() => {
+  const photo = selectedPhoto.value
+  if (!photo) return []
+  const images = Array.isArray(photo.images) && photo.images.length
+    ? normalizePhotoImages(photo.images)
+    : resolvePhotoImages(photo)
+  if (images.length) return images
+  return isSafePhotoImage(photo.url) && isPreviewableImageSrc(photo.url) ? [photo.url] : []
+})
+
+function stepSelectedImage(delta) {
+  if (selectedImages.value.length < 2) return
+  selectedImageIndex.value = stepPreviewIndex(
+    selectedImageIndex.value,
+    delta,
+    selectedImages.value.length,
+  )
 }
 
 async function fetchSpread(targetPage = currentPage.value, options = {}) {
@@ -355,8 +441,12 @@ async function fetchSpread(targetPage = currentPage.value, options = {}) {
     const safePage = Math.min(Math.max(1, targetPage), nextTotalPages)
     if (safePage !== targetPage && nextTotal > 0) return fetchSpread(safePage, options)
 
+    // 后端按笔记（photo 行）分页，`total` 即笔记数；这里只过滤没有可用图片的脏数据，
+    // 绝不再按图片张数计算总数，避免一条多图笔记被算成多条。
     photos.value = Array.isArray(pageData.records)
-      ? pageData.records.filter((item) => item?.url).map(normalizePhoto)
+      ? pageData.records
+        .filter((item) => Boolean(photoCoverImage(item)) || resolvePhotoImages(item).length)
+        .map(normalizePhoto)
       : []
     total.value = nextTotal
     currentPage.value = safePage
@@ -401,16 +491,24 @@ async function setFilter(value) {
 }
 
 function openPhoto(photo) {
+  selectedImageIndex.value = 0
   selectedPhoto.value = photo
 }
 
 function closePhoto() {
   selectedPhoto.value = null
+  selectedImageIndex.value = 0
 }
 
 function handleKeydown(event) {
   if (event.key === 'Escape' && selectedPhoto.value) {
     closePhoto()
+    return
+  }
+  if (selectedPhoto.value) {
+    // 详情打开时左右键在笔记内部切换图片，不翻页。
+    if (event.key === 'ArrowLeft') stepSelectedImage(-1)
+    if (event.key === 'ArrowRight') stepSelectedImage(1)
     return
   }
   if (!bookOpened.value || selectedPhoto.value || spreadLoading.value) return
@@ -793,6 +891,89 @@ onBeforeUnmount(() => {
   transform: rotate(0deg) translateY(-3px);
 }
 
+.photo-count-badge {
+  position: absolute;
+  top: 0.6rem;
+  right: 0.6rem;
+  z-index: 1;
+  border-radius: 999px;
+  background: rgba(31, 4, 15, 0.62);
+  padding: 0.18rem 0.5rem;
+  color: white;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  backdrop-filter: blur(6px);
+}
+
+.detail-image-nav {
+  position: absolute;
+  top: 50%;
+  z-index: 2;
+  display: flex;
+  width: 2.4rem;
+  height: 2.4rem;
+  align-items: center;
+  justify-content: center;
+  transform: translateY(-50%);
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  border-radius: 999px;
+  background: rgba(31, 4, 15, 0.45);
+  color: white;
+  font-size: 1.5rem;
+  line-height: 1;
+  backdrop-filter: blur(6px);
+  transition: background 160ms ease, opacity 160ms ease;
+}
+
+.detail-image-nav:hover,
+.detail-image-nav:focus-visible {
+  background: rgba(31, 4, 15, 0.7);
+}
+
+.detail-image-nav-prev {
+  left: 0.75rem;
+}
+
+.detail-image-nav-next {
+  right: 0.75rem;
+}
+
+.detail-image-counter {
+  position: absolute;
+  bottom: 0.75rem;
+  left: 50%;
+  transform: translateX(-50%);
+  border-radius: 999px;
+  background: rgba(31, 4, 15, 0.55);
+  padding: 0.2rem 0.65rem;
+  color: white;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.detail-thumb {
+  display: block;
+  width: 3rem;
+  height: 3rem;
+  flex-shrink: 0;
+  overflow: hidden;
+  border: 2px solid rgba(190, 18, 60, 0.18);
+  border-radius: 0.6rem;
+  transition: border-color 160ms ease, transform 160ms ease;
+}
+
+.detail-thumb:hover,
+.detail-thumb:focus-visible {
+  border-color: rgba(190, 18, 60, 0.5);
+}
+
+.detail-thumb-active {
+  border-color: #be123c;
+  transform: translateY(-1px);
+}
+
 .photo-detail-hint {
   position: absolute;
   right: 0.75rem;
@@ -927,6 +1108,7 @@ onBeforeUnmount(() => {
 }
 
 .photo-detail-image-wrap {
+  position: relative;
   min-height: 0;
   height: 100%;
   overflow: hidden;

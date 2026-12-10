@@ -7,6 +7,7 @@
  * - 字段与后端 VO / 控制器保持一致，不自行发明接口。
  */
 const { get, post, uploadFile } = require('./request')
+const { normalizePhotoImages } = require('./space-content-rules')
 
 /* -------------------- 空间首页 -------------------- */
 
@@ -88,15 +89,40 @@ function deletePhotoCategory(id) {
 function fetchPhotoManagePage(current, size, categoryId) {
   const body = { current, size }
   if (categoryId) body.photoCategoryId = categoryId
-  return post('/photo/manage/page', body)
+  return post('/photo/manage/page', body).then((data) => {
+    if (!data || typeof data !== 'object') return data
+    const records = Array.isArray(data.records) ? data.records : null
+    if (!records) return data
+    return Object.assign({}, data, { records: normalizePhotoList(records) })
+  })
 }
 
 function fetchPhotoSortList(categoryId) {
   return post('/photo/manage/photo/sort-list', { categoryId: categoryId || null })
+    .then(normalizePhotoList)
 }
 
 function savePhoto(payload) {
-  return post('/photo/manage/photo/save', payload)
+  const body = Object.assign({}, payload || {})
+  // 相册笔记统一契约：images 有序数组（images[0] 为封面），url 保持为封面派生值。
+  const images = normalizePhotoImages(body)
+  if (images.length > 0) {
+    body.images = images
+    body.url = images[0]
+  } else if (!body.images) {
+    body.images = []
+  }
+  return post('/photo/manage/photo/save', body)
+}
+
+/** 相册列表 / 详情 VO 读取侧兜底：images 缺失或为空时回退 [url]。 */
+function normalizePhotoRecord(record) {
+  const source = record || {}
+  return Object.assign({}, source, { images: normalizePhotoImages(source) })
+}
+
+function normalizePhotoList(list) {
+  return (Array.isArray(list) ? list : []).map(normalizePhotoRecord)
 }
 
 function savePhotoOrder(categoryId, items) {
@@ -187,6 +213,8 @@ module.exports = {
   deletePhotoCategory,
   fetchPhotoManagePage,
   fetchPhotoSortList,
+  normalizePhotoRecord,
+  normalizePhotoList,
   savePhoto,
   savePhotoOrder,
   savePhotoGlobalOrder,

@@ -23,6 +23,7 @@ import com.chengliuxiang.amour.common.domain.dos.MessageDO;
 import com.chengliuxiang.amour.common.domain.dos.MessageReplyDO;
 import com.chengliuxiang.amour.common.domain.dos.PhotoCategoryDO;
 import com.chengliuxiang.amour.common.domain.dos.PhotoDO;
+import com.chengliuxiang.amour.common.domain.dos.PhotoImageDO;
 import com.chengliuxiang.amour.common.domain.dos.StoryChapterDO;
 import com.chengliuxiang.amour.common.domain.dos.StoryNodeDO;
 import com.chengliuxiang.amour.common.domain.dos.StoryNodeImageDO;
@@ -32,6 +33,7 @@ import com.chengliuxiang.amour.common.domain.mapper.CoupleSpaceMapper;
 import com.chengliuxiang.amour.common.domain.mapper.MessageMapper;
 import com.chengliuxiang.amour.common.domain.mapper.MessageReplyMapper;
 import com.chengliuxiang.amour.common.domain.mapper.PhotoCategoryMapper;
+import com.chengliuxiang.amour.common.domain.mapper.PhotoImageMapper;
 import com.chengliuxiang.amour.common.domain.mapper.PhotoMapper;
 import com.chengliuxiang.amour.common.domain.mapper.StoryChapterMapper;
 import com.chengliuxiang.amour.common.domain.mapper.StoryNodeImageMapper;
@@ -81,6 +83,8 @@ public class AdminContentGovernanceServiceImpl implements AdminContentGovernance
     private StoryNodeImageMapper storyNodeImageMapper;
     @Resource
     private PhotoMapper photoMapper;
+    @Resource
+    private PhotoImageMapper photoImageMapper;
     @Resource
     private PhotoCategoryMapper photoCategoryMapper;
     @Resource
@@ -583,7 +587,10 @@ public class AdminContentGovernanceServiceImpl implements AdminContentGovernance
             title = photo.getTitle();
             summary = photo.getDescription();
             content = photo.getDescription();
-            photoUrl = photo.getUrl();
+            // url 是封面派生值，统一从图集推导，保证后台详情的封面与 images[0] 永远一致。
+            images = buildPhotoImages(context.spaceId, photo);
+            photoUrl = images.isEmpty() || images.get(0).getUrl() == null
+                    ? StrUtil.nullToEmpty(photo.getUrl()) : images.get(0).getUrl();
             happenedTime = format(photo.getTakenTime());
             location = photo.getLocation();
             photoCategoryId = photo.getPhotoCategoryId();
@@ -670,6 +677,36 @@ public class AdminContentGovernanceServiceImpl implements AdminContentGovernance
                 .replyCount(replyCount)
                 .images(images)
                 .build();
+    }
+
+    /**
+     * 相册笔记详情的图集：按 photo_id 读取 photo_image 中有序图片，映射为 {@link AdminContentDetailRspVO.ImageVO}。
+     *
+     * <p>spaceId 一律取自服务端上下文（{@link DetailContext#spaceId}），绝不接受客户端传入的 spaceId，
+     * 读取 photo_image 时同时带 space_id 条件，避免跨空间读到同 id 笔记的图片。</p>
+     *
+     * <p>{@code photo_image} 无行（旧单图数据，或迁移尚未回填）时回退为 url 组成的单张封面，
+     * 与 GalleryServiceImpl / PhotoServiceImpl 的 {@code PhotoImages.resolveForRead} 语义保持一致，
+     * 保证后台审核详情不会把有图的旧笔记显示成空图集。</p>
+     */
+    private List<AdminContentDetailRspVO.ImageVO> buildPhotoImages(Long spaceId, PhotoDO photo) {
+        List<PhotoImageDO> rows = photoImageMapper.selectByPhotoId(spaceId, photo.getId());
+        if (CollUtil.isNotEmpty(rows)) {
+            List<AdminContentDetailRspVO.ImageVO> images = new ArrayList<>(rows.size());
+            for (PhotoImageDO row : rows) {
+                images.add(AdminContentDetailRspVO.ImageVO.builder()
+                        .id(row.getId())
+                        .url(row.getUrl())
+                        .sortOrder(row.getSortOrder())
+                        .build());
+            }
+            return images;
+        }
+        return Collections.singletonList(AdminContentDetailRspVO.ImageVO.builder()
+                .id(photo.getId())
+                .url(StrUtil.nullToEmpty(photo.getUrl()))
+                .sortOrder(0)
+                .build());
     }
 
     private Integer requireContentVisibility(String contentType, Long spaceId, Long contentId) {

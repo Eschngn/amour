@@ -432,6 +432,25 @@ CREATE INDEX `idx_photo_space_global_sort` ON `photo` (`space_id`, `is_deleted`,
 CREATE INDEX `idx_photo_space_category` ON `photo` (`space_id`, `photo_category_id`);
 CREATE INDEX `idx_photo_creator` ON `photo` (`created_by`);
 
+CREATE TABLE `photo_image` (
+    -- 相册图片主键ID
+    `id` INTEGER PRIMARY KEY AUTOINCREMENT,
+    -- 所属相册笔记ID（photo.id）
+    `photo_id` INTEGER NOT NULL,
+    -- 情侣空间ID：由服务端从笔记行写入，绝不接受客户端传值
+    `space_id` INTEGER NOT NULL,
+    -- 图片URL
+    `url` TEXT NOT NULL,
+    -- 笔记内图片排序值，0 即封面
+    `sort_order` INTEGER NOT NULL DEFAULT 0,
+    -- 创建时间
+    `create_time` TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    -- 最后更新时间
+    `update_time` TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX `idx_photo_image_photo_sort` ON `photo_image` (`photo_id`, `sort_order`);
+CREATE INDEX `idx_photo_image_space` ON `photo_image` (`space_id`);
+
 CREATE TABLE `anniversary` (
     -- 纪念日主键ID
     `id` INTEGER PRIMARY KEY AUTOINCREMENT,

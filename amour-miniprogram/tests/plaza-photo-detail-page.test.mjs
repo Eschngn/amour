@@ -315,6 +315,184 @@ test('纵向滑动与过小位移不触发切换', async () => {
   assert.equal(page.data.photo.photoId, '11001')
 })
 
+// ============================ 多图笔记 ============================
+
+/** 一条 3 图笔记 + 一条单图笔记，用来验证「笔记内翻图」与「笔记间切换」的分层。 */
+function multiImageSpaceDetail() {
+  return spaceDetail({
+    photos: [
+      {
+        photoId: 11001,
+        title: '周末早餐',
+        description: '一起做的第一顿早餐。',
+        url: 'https://cdn.example.com/p1a.jpg',
+        images: [
+          'https://cdn.example.com/p1a.jpg',
+          'https://cdn.example.com/p1b.jpg',
+          'https://cdn.example.com/p1c.jpg',
+        ],
+        takenTime: '2024-05-20 09:00:00',
+        location: '杭州',
+      },
+      {
+        photoId: 11002,
+        title: '夏日散步',
+        description: '傍晚的风很轻。',
+        url: 'https://cdn.example.com/p2a.jpg',
+        images: ['https://cdn.example.com/p2a.jpg'],
+        takenTime: '2024-07-01 18:00:00',
+        location: '杭州',
+      },
+    ],
+  })
+}
+
+test('多图笔记：打开时按 images 展开，封面取首图且展示图片级计数', async () => {
+  responseHandler = (options) => options.success(okBody(multiImageSpaceDetail()))
+  const page = createPage({ spaceId: '2001', photoId: '11001' })
+  await flush()
+
+  assert.equal(page.data.photo.photoId, '11001')
+  assert.equal(page.data.photo.url, 'https://cdn.example.com/p1a.jpg', '封面 = images[0]')
+  assert.deepEqual(page.data.imageUrls, [
+    'https://cdn.example.com/p1a.jpg',
+    'https://cdn.example.com/p1b.jpg',
+    'https://cdn.example.com/p1c.jpg',
+  ])
+  assert.equal(page.data.imageIndex, 0)
+  // 列表仍按笔记计数：一条 3 图笔记算一条
+  assert.equal(page.data.photos.length, 2)
+  assert.equal(page.data.index, 0)
+})
+
+test('多图笔记：先在同一笔记内翻图，到边界才切相邻笔记', async () => {
+  responseHandler = (options) => options.success(okBody(multiImageSpaceDetail()))
+  const page = createPage({ spaceId: '2001', photoId: '11001' })
+  await flush()
+
+  // 左滑 → 笔记内第 2 张，笔记不变
+  page.onTouchStart({ touches: [{ clientX: 300, clientY: 400 }] })
+  page.onTouchEnd({ changedTouches: [{ clientX: 150, clientY: 405 }] })
+  assert.equal(page.data.imageIndex, 1)
+  assert.equal(page.data.photo.photoId, '11001')
+
+  // 再左滑 → 第 3 张
+  page.onTouchStart({ touches: [{ clientX: 300, clientY: 400 }] })
+  page.onTouchEnd({ changedTouches: [{ clientX: 150, clientY: 405 }] })
+  assert.equal(page.data.imageIndex, 2)
+  assert.equal(page.data.photo.photoId, '11001')
+
+  // 已到笔记末图，再左滑 → 切到下一条笔记的首图
+  page.onTouchStart({ touches: [{ clientX: 300, clientY: 400 }] })
+  page.onTouchEnd({ changedTouches: [{ clientX: 150, clientY: 405 }] })
+  assert.equal(page.data.photo.photoId, '11002')
+  assert.equal(page.data.imageIndex, 0)
+  assert.deepEqual(page.data.imageUrls, ['https://cdn.example.com/p2a.jpg'])
+
+  // 右滑回到上一条笔记：落在它的末图而不是首图
+  page.onTouchStart({ touches: [{ clientX: 150, clientY: 400 }] })
+  page.onTouchEnd({ changedTouches: [{ clientX: 300, clientY: 400 }] })
+  assert.equal(page.data.photo.photoId, '11001')
+  assert.equal(page.data.imageIndex, 2)
+})
+
+test('多图笔记：右滑逐张回看，首图再右滑不越界', async () => {
+  responseHandler = (options) => options.success(okBody(multiImageSpaceDetail()))
+  const page = createPage({ spaceId: '2001', photoId: '11001' })
+  await flush()
+
+  // 第一条笔记的第 1 张再右滑：没有上一条笔记，不越界也不切图
+  page.onTouchStart({ touches: [{ clientX: 150, clientY: 400 }] })
+  page.onTouchEnd({ changedTouches: [{ clientX: 300, clientY: 400 }] })
+  assert.equal(page.data.photo.photoId, '11001')
+  assert.equal(page.data.imageIndex, 0)
+})
+
+test('多图笔记：纵向滑动不误判为翻图', async () => {
+  responseHandler = (options) => options.success(okBody(multiImageSpaceDetail()))
+  const page = createPage({ spaceId: '2001', photoId: '11001' })
+  await flush()
+
+  page.onTouchStart({ touches: [{ clientX: 300, clientY: 100 }] })
+  page.onTouchEnd({ changedTouches: [{ clientX: 290, clientY: 400 }] })
+  assert.equal(page.data.imageIndex, 0)
+  assert.equal(page.data.photo.photoId, '11001')
+})
+
+test('多图笔记：图片加载失败只标记当前图片，可再浏览其它图片', async () => {
+  responseHandler = (options) => options.success(okBody(multiImageSpaceDetail()))
+  const page = createPage({ spaceId: '2001', photoId: '11001' })
+  await flush()
+
+  page.onPhotoError({ currentTarget: { dataset: { index: 0 } } })
+  assert.equal(page.data.imageFailed, true)
+  assert.equal(page.data.photos[0].failed, true)
+  assert.equal(page.data.photo.title, '周末早餐')
+
+  // 翻到下一张时清掉失败标记，不会一直停在占位
+  page.onTouchStart({ touches: [{ clientX: 300, clientY: 400 }] })
+  page.onTouchEnd({ changedTouches: [{ clientX: 150, clientY: 405 }] })
+  assert.equal(page.data.imageIndex, 1)
+  assert.equal(page.data.imageFailed, false)
+})
+
+test('多图笔记：预览原图先列本笔记全部图片，再补其它笔记封面', async () => {
+  responseHandler = (options) => options.success(okBody(multiImageSpaceDetail()))
+  const page = createPage({ spaceId: '2001', photoId: '11001' })
+  await flush()
+
+  page.onPreviewImage()
+  assert.equal(previewCalls.length, 1)
+  assert.equal(previewCalls[0].current, 'https://cdn.example.com/p1a.jpg')
+  assert.deepEqual(previewCalls[0].urls, [
+    'https://cdn.example.com/p1a.jpg',
+    'https://cdn.example.com/p1b.jpg',
+    'https://cdn.example.com/p1c.jpg',
+    'https://cdn.example.com/p2a.jpg',
+  ])
+
+  // 翻到第 2 张后预览，current 跟着当前图片走
+  page.onTouchStart({ touches: [{ clientX: 300, clientY: 400 }] })
+  page.onTouchEnd({ changedTouches: [{ clientX: 150, clientY: 405 }] })
+  page.onPreviewImage()
+  assert.equal(previewCalls[1].current, 'https://cdn.example.com/p1b.jpg')
+})
+
+test('多图笔记：翻图只更新轻量标量，不整份重设 photos', async () => {
+  responseHandler = (options) => options.success(okBody(multiImageSpaceDetail()))
+  const page = createPage({ spaceId: '2001', photoId: '11001' })
+  await flush()
+
+  const patches = []
+  const originalSetData = page.setData
+  page.setData = (patch, callback) => {
+    patches.push(Object.keys(patch))
+    originalSetData(patch, callback)
+  }
+
+  page.onTouchStart({ touches: [{ clientX: 300, clientY: 400 }] })
+  page.onTouchEnd({ changedTouches: [{ clientX: 150, clientY: 405 }] })
+  assert.equal(patches.length, 1)
+  assert.deepEqual(patches[0].sort(), ['imageFailed', 'imageIndex'])
+})
+
+test('多图笔记：卸载后忽略在途响应，且不残留上次的图片下标', async () => {
+  responseHandler = (options) => options.success(okBody(multiImageSpaceDetail()))
+  const page = createPage({ spaceId: '2001', photoId: '11001' })
+  await flush()
+  page.onTouchStart({ touches: [{ clientX: 300, clientY: 400 }] })
+  page.onTouchEnd({ changedTouches: [{ clientX: 150, clientY: 405 }] })
+  assert.equal(page.data.imageIndex, 1)
+
+  page.onUnload()
+  assert.equal(page.touchStartX, undefined)
+  assert.equal(page.touchStartY, undefined)
+  // 卸载后再触发手势不会改数据
+  const snapshot = JSON.parse(JSON.stringify(page.data))
+  page.onTouchEnd({ changedTouches: [{ clientX: 150, clientY: 405 }] })
+  assert.deepEqual(page.data, snapshot)
+})
+
 test('预览原图使用公开照片地址，不包含私有相册数据', async () => {
   responseHandler = (options) => options.success(okBody(spaceDetail()))
   const page = createPage({ spaceId: '2001', photoId: '11002' })
@@ -323,9 +501,10 @@ test('预览原图使用公开照片地址，不包含私有相册数据', async
   page.onPreviewImage()
   assert.equal(previewCalls.length, 1)
   assert.equal(previewCalls[0].current, 'https://cdn.example.com/p2.jpg')
+  // 当前笔记的图片排在前面，其余笔记只补封面：仍是公开数据，不读私有相册。
   assert.deepEqual(previewCalls[0].urls, [
-    'https://cdn.example.com/p1.jpg',
     'https://cdn.example.com/p2.jpg',
+    'https://cdn.example.com/p1.jpg',
   ])
 })
 

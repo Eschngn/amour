@@ -281,6 +281,79 @@ test('公开照片补充拍摄时间与地点，缺图仍被过滤', () => {
   assert.equal(detail.photos[0].location, '杭州')
 })
 
+test('多图笔记：images 按后端顺序保留，封面取首图，计数仍按笔记', () => {
+  const detail = adaptSpaceDetail(Object.assign(seedCard(), {
+    photos: [
+      {
+        photoId: 11001,
+        title: '周末早餐',
+        url: 'https://cdn.example.com/legacy.jpg',
+        images: ['https://cdn.example.com/a1.jpg', 'https://cdn.example.com/a2.jpg', 'https://cdn.example.com/a3.jpg'],
+      },
+      // 旧单图数据：没有 images，回退 [url]
+      { photoId: 11002, title: '旧单图', url: 'https://cdn.example.com/legacy2.jpg' },
+    ],
+  }), NOW)
+
+  // 列表按笔记计数：两条笔记各一张卡片，图片数量不影响条数
+  assert.equal(detail.photos.length, 2)
+  assert.equal(detail.photos[0].photoId, '11001')
+  assert.deepEqual(detail.photos[0].images, [
+    'https://cdn.example.com/a1.jpg',
+    'https://cdn.example.com/a2.jpg',
+    'https://cdn.example.com/a3.jpg',
+  ])
+  assert.equal(detail.photos[0].url, 'https://cdn.example.com/a1.jpg', 'url 派生自 images[0]')
+  assert.deepEqual(detail.photos[1].images, ['https://cdn.example.com/legacy2.jpg'], '单图回退 [url]')
+  assert.equal(detail.photos[1].url, 'https://cdn.example.com/legacy2.jpg')
+})
+
+test('多图笔记缺少 url 时保留，images 为空才回退 url', () => {
+  const detail = adaptSpaceDetail(Object.assign(seedCard(), {
+    photos: [
+      // 后端派生 url 缺失（或旧快照未带 url），仍应按 images 展示全部图片
+      { photoId: 11003, title: '无 url 的多图笔记', images: ['https://cdn.example.com/b1.jpg', 'https://cdn.example.com/b2.jpg'] },
+      { photoId: 11004, title: '空 images 用 url', url: 'https://cdn.example.com/c1.jpg', images: [] },
+      // 完全没有可用图片：丢弃
+      { photoId: 11005, title: '没有图', url: '', images: [] },
+    ],
+  }), NOW)
+
+  assert.deepEqual(detail.photos.map(item => item.photoId), ['11003', '11004'])
+  assert.deepEqual(detail.photos[0].images, ['https://cdn.example.com/b1.jpg', 'https://cdn.example.com/b2.jpg'])
+  assert.equal(detail.photos[0].url, 'https://cdn.example.com/b1.jpg')
+  assert.deepEqual(detail.photos[1].images, ['https://cdn.example.com/c1.jpg'])
+})
+
+test('多图笔记按 photoId 匹配 photo-detail 数据，且 images 超过 9 张截断', () => {
+  const images = []
+  for (let index = 1; index <= 12; index += 1) images.push(`https://cdn.example.com/m${index}.jpg`)
+  const raw = Object.assign(seedCard(), {
+    photos: [{ photoId: 11001, title: '多图笔记', images }],
+  })
+
+  const view = adaptPhotoDetail(raw, '2001', '11001')
+  assert.ok(view)
+  assert.equal(view.index, 0)
+  assert.equal(view.photo.images.length, 9, '最多 9 张')
+  assert.equal(view.photo.url, 'https://cdn.example.com/m1.jpg')
+  assert.equal(view.photo.images[8], 'https://cdn.example.com/m9.jpg')
+})
+
+test('不可加载的图片地址不进入 images，避免详情展示坏图', () => {
+  const detail = adaptSpaceDetail(Object.assign(seedCard(), {
+    photos: [{
+      photoId: 11001,
+      title: '混合地址',
+      images: ['/assets/album/1.jpg', 'https://cdn.example.com/ok.jpg', 'wxfile://tmp/a.jpg'],
+    }],
+  }), NOW)
+
+  assert.equal(detail.photos.length, 1)
+  assert.deepEqual(detail.photos[0].images, ['https://cdn.example.com/ok.jpg'])
+  assert.equal(detail.photos[0].url, 'https://cdn.example.com/ok.jpg')
+})
+
 test('故事详情适配：正文解析与 spaceId 来自路由参数', () => {
   const view = adaptStoryDetail({
     storyId: 8001,

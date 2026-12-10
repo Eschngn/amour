@@ -20,6 +20,7 @@ import {
   formatStoryReadTime,
   parseStoryContent,
 } from './story-content'
+import { MAX_PHOTO_IMAGES, normalizePhotoImages } from './space-content-rules'
 
 /**
  * 恋爱广场数据适配层。
@@ -314,13 +315,19 @@ function buildPhotos(raw: GallerySpaceDetail): SpacePhotoView[] {
   list.forEach((photo) => {
     if (!photo || typeof photo !== 'object') return
     const photoId = normalizeSpaceId(photo.photoId)
-    const url = normalizeImageUrl(photo.url)
-    if (!photoId || !url) return
+    // 统一契约：images 有序（images[0] 即封面），空则回退 url 单图（兼容旧数据）。
+    // 复用 space-content-rules 的 normalizePhotoImages，避免出现第二套归一化。
+    const images = normalizePhotoImages({ images: photo.images, url: photo.url })
+      .map(normalizeImageUrl)
+      .filter(Boolean)
+    // 只丢弃「既没有可用图片也没有编号」的记录：多图笔记即使 url 为空也要保留。
+    if (!photoId || images.length === 0) return
     photos.push({
       photoId,
       title: normalizeText(photo.title) || '未命名照片',
       description: normalizeText(photo.description),
-      url,
+      url: images[0],
+      images: images.slice(0, MAX_PHOTO_IMAGES),
       takenTime: normalizeDateTimeText(photo.takenTime),
       dateText: formatDate(photo.takenTime),
       location: normalizeText(photo.location),

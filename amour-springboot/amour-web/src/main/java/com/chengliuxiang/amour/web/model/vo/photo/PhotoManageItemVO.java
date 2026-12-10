@@ -6,6 +6,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 /**
  * 用户端相册管理照片数据（包含隐藏照片）。
@@ -26,7 +27,11 @@ public class PhotoManageItemVO {
 
     private String categoryName;
 
+    /** 封面派生值，等价于 images 的第一张，保留以兼容既有读取方。 */
     private String url;
+
+    /** 相册笔记图片集合，顺序即展示顺序，images[0] 即封面。 */
+    private List<String> images;
 
     private LocalDateTime takenTime;
 

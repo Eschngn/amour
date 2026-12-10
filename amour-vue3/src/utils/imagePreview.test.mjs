@@ -147,6 +147,85 @@ test('公开照片描述完整透传，空描述保持空字符串且不引入�
   assert.equal(JSON.stringify(previews).includes('sortOrder'), false)
 })
 
+test('多图笔记按 images 顺序展开为多条预览项，photoId 关联保留且不串位', () => {
+  const previews = buildPublicPhotoPreviews([
+    {
+      photoId: 1,
+      title: '周末',
+      description: '三张',
+      images: ['/assets/album/a1.jpg', 'https://cdn.example.com/a2.jpg', '/assets/album/a3.jpg'],
+      url: '/assets/album/a1.jpg',
+    },
+    { photoId: 2, title: '单图', description: '一张', url: '/assets/album/b1.jpg' },
+  ])
+
+  assert.equal(previews.length, 4)
+  assert.deepEqual(
+    previews.slice(0, 3).map(item => item.src),
+    ['/assets/album/a1.jpg', 'https://cdn.example.com/a2.jpg', '/assets/album/a3.jpg'],
+  )
+  // 每条都保留所属 photoId：openPhotoPreview 按 photoId 定位时命中的是该笔记第一张。
+  assert.deepEqual(previews.slice(0, 3).map(item => item.id), [1, 1, 1])
+  const coverIndex = previews.findIndex(item => String(item.id) === '1')
+  assert.equal(coverIndex, 0)
+  // 后续图片 alt 带序号，读屏可区分同一笔记内的不同图片。
+  assert.equal(previews[0].alt, '周末')
+  assert.equal(previews[1].alt, '周末 第 2 张')
+  assert.equal(previews[2].alt, '周末 第 3 张')
+  // 第二条笔记不串位：从第 4 条开始，仍是它自己的地址。
+  assert.equal(previews[3].id, 2)
+  assert.equal(previews[3].src, '/assets/album/b1.jpg')
+  assert.equal(previews[3].description, '一张')
+})
+
+test('images 为空或缺失时回退单条封面，与改造前的单图行为一致', () => {
+  const previews = buildPublicPhotoPreviews([
+    { photoId: 1, title: '空数组', images: [], url: '/assets/album/legacy1.jpg' },
+    { photoId: 2, title: '无字段', url: '/assets/album/legacy2.jpg' },
+    { photoId: 3, title: '仅非法图片', images: ['', 'javascript:alert(1)'], url: '/assets/album/legacy3.jpg' },
+    { photoId: 4, title: '全空', images: [], url: '' },
+  ])
+
+  assert.equal(previews.length, 3)
+  assert.deepEqual(previews.map(item => item.src), [
+    '/assets/album/legacy1.jpg',
+    '/assets/album/legacy2.jpg',
+    '/assets/album/legacy3.jpg',
+  ])
+  assert.deepEqual(previews.map(item => item.id), [1, 2, 3])
+  // 单图时 alt 不带序号。
+  assert.equal(previews[0].alt, '空数组')
+})
+
+test('多图笔记的图片顺序与 images 一致，切换前后不跨笔记错位', () => {
+  const previews = buildPublicPhotoPreviews([
+    { photoId: 7, title: '甲', images: ['/a.jpg', '/b.jpg'], url: '/a.jpg' },
+    { photoId: 8, title: '乙', images: ['/c.jpg', '/d.jpg'], url: '/c.jpg' },
+  ])
+
+  assert.deepEqual(previews.map(item => `${item.id}:${item.src}`), [
+    '7:/a.jpg', '7:/b.jpg', '8:/c.jpg', '8:/d.jpg',
+  ])
+  // 用预览层的顺序推进函数验证：首尾不越界、不跳到别的笔记的图。
+  assert.equal(stepPreviewIndex(0, 1, previews.length), 1)
+  assert.equal(stepPreviewIndex(3, 1, previews.length), 0)
+  assert.equal(stepPreviewIndex(3, -1, previews.length), 2)
+  assert.equal(resolvePreviewIndex(previews.findIndex(item => String(item.id) === '8'), previews.length), 2)
+})
+
+test('公开空间详情页卡片封面取 images[0] 并支持浏览全部图片', () => {
+  const source = readSource('pages/frontend/PublicSpaceDetailPage.vue')
+
+  assert.match(source, /import \{ photoCoverImage, resolvePhotoImages \} from '@\/utils\/photoImages'/)
+  assert.match(source, /function photoCover\(photo\)/)
+  assert.match(source, /function photoImageCount\(photo\)/)
+  assert.match(source, /:src="photoCover\(photo\)"/)
+  assert.match(source, /:images="publicPhotoPreviews"/)
+  assert.match(source, /:initial-index="photoPreviewIndex"/)
+  assert.match(source, /variant="plaza"/)
+  assert.doesNotMatch(source, /:src="photo\.url"/)
+})
+
 test('空描述保持空字符串，避免渲染空白说明区', () => {
   const previews = buildPublicPhotoPreviews([
     { photoId: 1, title: '空白描述', description: '   ', url: '/assets/album/1.jpg' },

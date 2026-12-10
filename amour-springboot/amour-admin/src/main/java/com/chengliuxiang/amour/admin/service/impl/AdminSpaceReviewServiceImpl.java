@@ -24,6 +24,7 @@ import com.chengliuxiang.amour.common.domain.dos.AnniversaryDO;
 import com.chengliuxiang.amour.common.domain.dos.CoupleMemberDO;
 import com.chengliuxiang.amour.common.domain.dos.CoupleSpaceDO;
 import com.chengliuxiang.amour.common.domain.dos.PhotoDO;
+import com.chengliuxiang.amour.common.domain.dos.PhotoImageDO;
 import com.chengliuxiang.amour.common.domain.dos.SpacePublishedItemDO;
 import com.chengliuxiang.amour.common.domain.dos.SpaceReviewItemDO;
 import com.chengliuxiang.amour.common.domain.dos.SpaceReviewSubmissionDO;
@@ -31,6 +32,7 @@ import com.chengliuxiang.amour.common.domain.dos.StoryNodeDO;
 import com.chengliuxiang.amour.common.domain.dos.UserDO;
 import com.chengliuxiang.amour.common.domain.mapper.AnniversaryMapper;import com.chengliuxiang.amour.common.domain.mapper.CoupleMemberMapper;
 import com.chengliuxiang.amour.common.domain.mapper.CoupleSpaceMapper;
+import com.chengliuxiang.amour.common.domain.mapper.PhotoImageMapper;
 import com.chengliuxiang.amour.common.domain.mapper.PhotoMapper;
 import com.chengliuxiang.amour.common.domain.mapper.SpacePublishedItemMapper;
 import com.chengliuxiang.amour.common.domain.mapper.SpaceReviewItemMapper;
@@ -47,6 +49,7 @@ import com.chengliuxiang.amour.common.model.snapshot.PhotoPublicSnapshot;
 import com.chengliuxiang.amour.common.model.snapshot.SpacePublicSnapshot;
 import com.chengliuxiang.amour.common.model.snapshot.StoryPublicSnapshot;
 import com.chengliuxiang.amour.common.utils.JsonUtil;
+import com.chengliuxiang.amour.common.utils.PhotoImages;
 import com.chengliuxiang.amour.common.utils.Response;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -119,6 +122,8 @@ public class AdminSpaceReviewServiceImpl implements AdminSpaceReviewService {
     private StoryNodeMapper storyNodeMapper;
     @Resource
     private PhotoMapper photoMapper;
+    @Resource
+    private PhotoImageMapper photoImageMapper;
     @Resource
     private AnniversaryMapper anniversaryMapper;
     @Resource
@@ -861,7 +866,7 @@ public class AdminSpaceReviewServiceImpl implements AdminSpaceReviewService {
             result.add(liveStoryItem(story));
         }
         for (PhotoDO photo : photoMapper.selectPublicList(space.getId())) {
-            result.add(livePhotoItem(photo));
+            result.add(livePhotoItem(photo, loadPhotoImages(space.getId(), photo.getId())));
         }
         for (AnniversaryDO anniversary : anniversaryMapper.selectPublicList(space.getId())) {
             result.add(liveAnniversaryItem(anniversary));
@@ -1005,8 +1010,7 @@ public class AdminSpaceReviewServiceImpl implements AdminSpaceReviewService {
                     after == null ? null : after.getTitle());
             addDiff(diffs, "描述", before == null ? null : before.getDescription(),
                     after == null ? null : after.getDescription());
-            addDiff(diffs, "照片", before == null ? null : before.getUrl(),
-                    after == null ? null : after.getUrl());
+            addDiff(diffs, "照片", photoImagesText(before), photoImagesText(after));
             addDiff(diffs, "拍摄时间", before == null ? null : before.getTakenTime(),
                     after == null ? null : after.getTakenTime());
             addDiff(diffs, "时间展示", timePrecisionText(before == null ? null : before.getShowTime()),
@@ -1139,7 +1143,11 @@ public class AdminSpaceReviewServiceImpl implements AdminSpaceReviewService {
         }
         if (SpaceReviewConstants.ITEM_TYPE_PHOTO.equals(itemType)) {
             PhotoPublicSnapshot photo = JsonUtil.parseObject(snapshotJson, PhotoPublicSnapshot.class);
-            addImage(images, photo == null ? null : photo.getUrl());
+            if (photo == null) {
+                return images;
+            }
+            // 相册笔记：快照里带完整图集；历史快照只有 url 时按单图兼容。
+            images.addAll(PhotoImages.resolveForRead(photo.getImages(), photo.getUrl()));
             return images;
         }
         if (SpaceReviewConstants.ITEM_TYPE_SPACE.equals(itemType)) {
@@ -1182,7 +1190,8 @@ public class AdminSpaceReviewServiceImpl implements AdminSpaceReviewService {
             return AdminSpaceReviewDetailRspVO.SummaryVO.builder()
                     .title(photo.getTitle())
                     .subtitle(StrUtil.maxLength(StrUtil.nullToEmpty(photo.getDescription()), 80))
-                    .coverImage(photo.getUrl())
+                    .coverImage(PhotoImages.coverOf(
+                            PhotoImages.resolveForRead(photo.getImages(), photo.getUrl())))
                     .build();
         }
         if (SpaceReviewConstants.ITEM_TYPE_ANNIVERSARY.equals(itemType)) {
@@ -1278,7 +1287,8 @@ public class AdminSpaceReviewServiceImpl implements AdminSpaceReviewService {
                 .build();
     }
 
-    private AdminSpaceReviewDetailRspVO.ItemVO livePhotoItem(PhotoDO photo) {
+    private AdminSpaceReviewDetailRspVO.ItemVO livePhotoItem(PhotoDO photo, List<String> storedImages) {
+        List<String> images = PhotoImages.resolveForRead(storedImages, photo.getUrl());
         return AdminSpaceReviewDetailRspVO.ItemVO.builder()
                 .itemType(SpaceReviewConstants.ITEM_TYPE_PHOTO)
                 .itemTypeText(SpaceReviewConstants.itemTypeText(SpaceReviewConstants.ITEM_TYPE_PHOTO))
@@ -1290,11 +1300,11 @@ public class AdminSpaceReviewServiceImpl implements AdminSpaceReviewService {
                 .title(photo.getTitle())
                 .changedFields(Collections.emptyList())
                 .beforeImages(Collections.emptyList())
-                .afterImages(Collections.singletonList(StrUtil.nullToEmpty(photo.getUrl())))
+                .afterImages(images)
                 .afterSummary(AdminSpaceReviewDetailRspVO.SummaryVO.builder()
                         .title(photo.getTitle())
                         .subtitle(StrUtil.maxLength(StrUtil.nullToEmpty(photo.getDescription()), 80))
-                        .coverImage(photo.getUrl())
+                        .coverImage(PhotoImages.coverOf(images))
                         .build())
                 .build();
     }
@@ -1411,6 +1421,31 @@ public class AdminSpaceReviewServiceImpl implements AdminSpaceReviewService {
         if (StrUtil.isNotBlank(url)) {
             images.add(url.trim());
         }
+    }
+
+    /** 相册笔记图片集合，读取失败时降级为空列表（后台展示不应因为图集读取失败而报错）。 */
+    private List<String> loadPhotoImages(Long spaceId, Long photoId) {
+        if (spaceId == null || photoId == null) {
+            return Collections.emptyList();
+        }
+        List<PhotoImageDO> rows = photoImageMapper.selectByPhotoId(spaceId, photoId);
+        if (CollUtil.isEmpty(rows)) {
+            return Collections.emptyList();
+        }
+        List<String> urls = new ArrayList<>(rows.size());
+        for (PhotoImageDO row : rows) {
+            addImage(urls, row.getUrl());
+        }
+        return urls;
+    }
+
+    /** 后台差异展示：多图笔记展示完整图集（用「、」连接），单图/历史快照展示封面。 */
+    private String photoImagesText(PhotoPublicSnapshot photo) {
+        if (photo == null) {
+            return null;
+        }
+        List<String> images = PhotoImages.resolveForRead(photo.getImages(), photo.getUrl());
+        return images.isEmpty() ? null : String.join("、", images);
     }
 
     private int currentRevision(Long spaceId, String itemType, Long itemId) {

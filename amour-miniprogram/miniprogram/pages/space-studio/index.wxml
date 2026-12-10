@@ -439,7 +439,10 @@
                         bindlongpress="onRowLongPress"
                         catchtap="onOpenItem"
                       >
-                        <image class="photo-thumb" src="{{item.url}}" mode="aspectFill"></image>
+                        <view class="photo-thumb-wrap">
+                          <image class="photo-thumb" src="{{item.coverUrl || item.url}}" mode="aspectFill"></image>
+                          <text wx:if="{{item.imageCountText}}" class="photo-thumb-count">{{item.imageCountText}}</text>
+                        </view>
                         <view class="photo-copy">
                           <text class="row-title">{{item.title || '未命名照片'}}</text>
                           <text class="row-meta">{{item.categoryName || '未分类'}}{{item.takenText ? ' · ' + item.takenText : ''}}</text>

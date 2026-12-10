@@ -335,6 +335,115 @@ page {
   gap: @space-1;
 }
 
+.field-label-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: @space-2;
+}
+
+.image-count-note {
+  color: @text-tertiary;
+  font-size: @font-xs;
+}
+
+.image-grid {
+  display: flex;
+  margin-top: @space-2;
+  flex-wrap: wrap;
+  gap: @space-2;
+}
+
+.image-cell {
+  position: relative;
+  width: 200rpx;
+  height: 200rpx;
+  overflow: hidden;
+  border: 1rpx solid @rose-line;
+  border-radius: @radius-md;
+  background: @bg-rose-soft;
+  box-sizing: border-box;
+}
+
+.image-cell.is-dragging {
+  border-color: @rose-primary;
+  box-shadow: 0 8rpx 20rpx fade(@rose-primary-dark, 18%);
+  transform: scale(1.03);
+}
+
+.image-thumb {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.image-cover-tag,
+.image-order-tag {
+  position: absolute;
+  top: 8rpx;
+  padding: 4rpx 12rpx;
+  border-radius: @radius-pill;
+  background: rgba(87, 44, 55, .62);
+  color: @text-inverse;
+  font-size: 18rpx;
+  line-height: 1.4;
+  pointer-events: none;
+}
+
+.image-cover-tag { left: 8rpx; }
+.image-order-tag { right: 8rpx; font-variant-numeric: tabular-nums; }
+
+.image-cell-actions {
+  position: absolute;
+  right: 6rpx;
+  bottom: 6rpx;
+  left: 6rpx;
+  display: flex;
+  justify-content: space-between;
+  gap: 6rpx;
+}
+
+.image-mini-button {
+  display: inline-flex;
+  width: 52rpx;
+  height: 44rpx;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: @radius-sm;
+  background: rgba(255, 255, 255, .88);
+  color: @text-secondary;
+  font-size: 22rpx;
+  line-height: 1;
+}
+
+.image-mini-button.danger { color: @danger; }
+.image-mini-button[disabled] { opacity: .4; }
+.image-mini-button::after { border: 0; }
+
+.image-empty {
+  width: 100%;
+  height: 200rpx;
+  margin-top: @space-2;
+  border: 1rpx dashed @rose-line-strong;
+  border-radius: @radius-md;
+}
+
+.image-hint {
+  color: @text-tertiary;
+  font-size: @font-xs;
+  line-height: 1.5;
+}
+
+.image-fail-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+}
+
+.image-fail-line { display: block; }
+
 .button-row {
   display: flex;
   align-items: center;

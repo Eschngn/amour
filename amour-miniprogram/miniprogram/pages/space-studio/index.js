@@ -1209,13 +1209,20 @@ Page(withPageViewTracking({
     }
     this.setData({
       photoLoading: false,
-      photos: records.map(photo => ({
-        ...photo,
-        takenText: formatDateTime(photo.takenTime, photo.showTime),
-        visibilityText: rules.visibilityLabel(photo.visibility),
-        reviewText: rules.reviewStatusLabel(photo.reviewStatus),
-        coverText: photo.isCover === true ? '封面' : '',
-      })),
+      photos: records.map((photo) => {
+        // 统一契约：images 有序数组，空则回退 [url]；列表封面取首图
+        const images = rules.normalizePhotoImages(photo)
+        return {
+          ...photo,
+          images,
+          coverUrl: images[0] || '',
+          imageCountText: images.length > 1 ? `${images.length} 张` : '',
+          takenText: formatDateTime(photo.takenTime, photo.showTime),
+          visibilityText: rules.visibilityLabel(photo.visibility),
+          reviewText: rules.reviewStatusLabel(photo.reviewStatus),
+          coverText: photo.isCover === true ? '封面' : '',
+        }
+      }),
       photoCurrent: resolvedCurrent,
       photoTotal: total,
       photoTotalPages: totalPages,

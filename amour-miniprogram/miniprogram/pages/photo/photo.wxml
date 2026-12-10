@@ -25,7 +25,7 @@
 
     <view wx:elif="{{photos.length}}" class="photo-grid">
       <view class="photo-card" wx:for="{{photos}}" wx:key="id" data-index="{{index}}" bindtap="openPhotoDetail" hover-class="card-hover" aria-role="button" aria-label="查看照片详情 {{item.title}}">
-        <view class="photo-frame"><image class="photo-image" src="{{item.url}}" mode="aspectFill" lazy-load="true"></image><text class="photo-number">{{item.number}}</text></view>
+        <view class="photo-frame"><image class="photo-image" src="{{item.coverUrl}}" mode="aspectFill" lazy-load="true"></image><text wx:if="{{item.imageCount > 1}}" class="photo-count">▣ {{item.imageCount}}</text><text class="photo-number">{{item.number}}</text></view>
         <view class="photo-copy"><text class="photo-title">{{item.title}}</text><text class="photo-category">{{item.categoryName}}</text><text class="photo-description">{{item.description}}</text><view class="photo-meta"><text>{{item.date}}</text><text wx:if="{{item.location}}">⌖ {{item.location}}</text></view></view>
       </view>
     </view>

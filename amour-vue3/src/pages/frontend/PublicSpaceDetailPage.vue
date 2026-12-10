@@ -262,8 +262,8 @@
                     class="group relative aspect-square overflow-hidden rounded-2xl border border-rose-100/80 bg-rose-50/60"
                   >
                     <img
-                      v-if="photo.url && !failedImages[`photo-${photo.photoId}`]"
-                      :src="photo.url"
+                      v-if="photoCover(photo) && !failedImages[`photo-${photo.photoId}`]"
+                      :src="photoCover(photo)"
                       :alt="photo.title || '公开照片'"
                       class="h-full w-full object-cover transition duration-500 group-hover:scale-105"
                       loading="lazy"
@@ -273,12 +273,22 @@
                       <span class="font-display text-3xl" aria-hidden="true">◫</span>
                       <span class="text-[10px] text-rose-400/70">暂无图片</span>
                     </div>
+                    <!-- 多图笔记在封面右上角标注图片数量，提示点开后可浏览全部图片。 -->
+                    <span
+                      v-if="photoImageCount(photo) > 1 && photoCover(photo) && !failedImages[`photo-${photo.photoId}`]"
+                      class="pointer-events-none absolute right-2 top-2 z-20 inline-flex items-center gap-1 rounded-full bg-rose-950/70 px-2 py-0.5 text-[10px] font-semibold text-white"
+                      aria-hidden="true"
+                    >
+                      <span aria-hidden="true">▤</span>{{ photoImageCount(photo) }}
+                    </span>
                     <!-- 透明按钮覆盖图片区域：保持原有卡片结构，同时提供键盘可访问的大图与描述入口。 -->
                     <button
-                      v-if="photo.url && !failedImages[`photo-${photo.photoId}`]"
+                      v-if="photoCover(photo) && !failedImages[`photo-${photo.photoId}`]"
                       type="button"
                       class="absolute inset-0 z-10 rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-rose-300"
-                      :aria-label="`查看照片大图和描述：${photo.title || '公开照片'}`"
+                      :aria-label="photoImageCount(photo) > 1
+                        ? `查看照片大图和描述：${photo.title || '公开照片'}（共 ${photoImageCount(photo)} 张）`
+                        : `查看照片大图和描述：${photo.title || '公开照片'}`"
                       @click="openPhotoPreview(photo, $event)"
                     />
                     <figcaption class="pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-rose-950/80 via-rose-950/35 to-transparent p-3 pt-10">
@@ -373,6 +383,7 @@ import StoryReturnBar from '@/components/frontend/StoryReturnBar.vue'
 import SpaceImagePreview from '@/components/frontend/space-studio/SpaceImagePreview.vue'
 import { fetchPublicSpaceDetail } from '@/api/gallery'
 import { buildPublicPhotoPreviews } from '@/utils/imagePreview'
+import { photoCoverImage, resolvePhotoImages } from '@/utils/photoImages'
 import { useFrontendSpace } from '@/composables/useFrontendSpace'
 import {
   formatCount,
@@ -454,6 +465,16 @@ const stories = computed(() => (Array.isArray(space.value?.stories) ? space.valu
 const photos = computed(() => (Array.isArray(space.value?.photos) ? space.value.photos : []))
 // 只把允许公开展示的字段交给预览层，描述为空时组件不会渲染空白说明区。
 const publicPhotoPreviews = computed(() => buildPublicPhotoPreviews(photos.value))
+
+/** 卡片封面统一取 `images[0]`，旧单图数据回退 `url`。 */
+function photoCover(photo) {
+  return photoCoverImage(photo)
+}
+
+/** 该笔记的图片张数，用于卡片角标与无障碍文案；旧单图数据记为 1 张。 */
+function photoImageCount(photo) {
+  return resolvePhotoImages(photo).length
+}
 // 列表刷新、空间切换或照片被删除时关闭详情，避免旧照片描述残留。
 watch(publicPhotoPreviews, () => {
   photoPreviewOpen.value = false

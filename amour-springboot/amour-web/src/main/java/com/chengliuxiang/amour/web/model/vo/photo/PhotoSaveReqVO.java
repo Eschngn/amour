@@ -7,6 +7,7 @@ import lombok.NoArgsConstructor;
 
 import javax.validation.constraints.Size;
 import java.time.LocalDateTime;
+import java.util.List;
 
 /**
  * 用户端新增/编辑照片。
@@ -29,8 +30,22 @@ public class PhotoSaveReqVO {
     @Size(max = 500, message = "照片描述不能超过 500 个字符")
     private String description;
 
+    /**
+     * 旧单图字段：客户端可以不传或忽略。
+     *
+     * <p>服务端一律以 {@code images[0]} 覆盖写入 photo.url，该字段只在 images 为空时
+     * 作为旧客户端单图笔记的兼容输入。</p>
+     */
     @Size(max = 500, message = "图片地址不能超过 500 个字符")
     private String url;
+
+    /**
+     * 相册笔记图片集合，顺序即展示顺序，{@code images[0]} 即封面。
+     *
+     * <p>1..9 张；服务端会再次校验数量、单张长度与地址格式。</p>
+     */
+    @Size(max = 9, message = "相册最多 9 张图片")
+    private List<String> images;
 
     private LocalDateTime takenTime;
 

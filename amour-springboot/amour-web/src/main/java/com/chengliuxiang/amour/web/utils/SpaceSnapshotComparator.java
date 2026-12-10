@@ -124,6 +124,13 @@ public final class SpaceSnapshotComparator {
             }
             fields.put(entry.getKey(), value);
         }
+        // 相册多图是后加字段：历史快照只有 url、没有 images。
+        // 当 images 恰好等于 [url]（单图笔记）时按等价处理，避免旧公开内容
+        // 因为补字段而被动产生一次无意义的重新审核；真实多图仍会比较出差异。
+        String coverUrl = fields.get("url");
+        if (coverUrl != null && ("[" + coverUrl + "]").equals(fields.get("images"))) {
+            fields.remove("images");
+        }
         // 时间展示精度是后加字段：历史快照缺失时按“展示日期和时间”兼容，
         // 避免旧公开内容因为补字段而被动产生一次无意义的重新审核。
         if (root && !ignoredFields.contains("showTime") && !fields.containsKey("showTime")) {

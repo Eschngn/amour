@@ -19,7 +19,7 @@
           <div class="min-w-0">
             <h2 id="studio-photo-heading" class="section-title">相册</h2>
             <p class="section-description">
-              共 {{ total }} 张照片 · {{ categories.length }} 个分类。点击分类卡片筛选，再次点击取消筛选；分类下仍有照片时不能删除。
+              共 {{ total }} 篇相册笔记 · {{ categories.length }} 个分类。点击分类卡片筛选，再次点击取消筛选；分类下仍有笔记时不能删除。
             </p>
           </div>
           <div class="flex flex-wrap items-center gap-2">
@@ -156,7 +156,7 @@
               {{ filterCategoryId === 'all'
                 ? '全部照片'
                 : `当前分类：${selectedCategoryName || '未知分类'}` }}
-              · 共 {{ total }} 张 · 拖动修改{{ filterCategoryId === 'all' ? '跨分类的全局顺序' : '该分类内的顺序' }}
+              · 共 {{ total }} 篇笔记 · 拖动修改{{ filterCategoryId === 'all' ? '跨分类的全局顺序' : '该分类内的顺序' }}
               · 第 {{ current }} / {{ totalPages }} 页
             </p>
           </div>
@@ -224,13 +224,19 @@
             @pointerdown="photoSort.onRowPointerDown(index, $event)"
           >
             <button
-              v-if="photo.url"
+              v-if="photoCover(photo)"
               type="button"
               class="group relative block w-full overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-rose-300"
               :aria-label="`查看照片详情 ${photo.title || '未命名照片'}`"
               @click="openPhotoPreview(photo, $event)"
             >
-              <img :src="photo.url" :alt="photo.title || '相册照片'" class="h-32 w-full object-cover" @error="$event.currentTarget.style.display = 'none'">
+              <img :src="photoCover(photo)" :alt="photo.title || '相册照片'" class="h-32 w-full object-cover" @error="$event.currentTarget.style.display = 'none'">
+              <span
+                v-if="photoImageCount(photo) > 1"
+                class="pointer-events-none absolute right-2 top-2 rounded-full bg-stone-950/70 px-2 py-0.5 text-[10px] font-semibold text-white"
+              >
+                {{ photoImageCount(photo) }} 张
+              </span>
               <span class="pointer-events-none absolute inset-x-0 bottom-0 bg-stone-950/55 py-1 text-center text-[10px] font-semibold text-white opacity-0 transition group-hover:opacity-100">
                 点击放大
               </span>
@@ -253,6 +259,9 @@
                   <span v-if="photo.takenTime" aria-hidden="true">·</span>
                   <span v-if="photo.takenTime">{{ formatSpaceContentDateTime(photo.takenTime, photo.showTime) }}</span>
                   <span class="rounded bg-stone-100 px-1.5 py-0.5 text-[10px] font-semibold text-stone-500">{{ visibilityLabel(photo.visibility) }}</span>
+                  <span v-if="photoImageCount(photo) > 1" class="rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-600">
+                    {{ photoImageCount(photo) }} 张图片
+                  </span>
                   <span
                     v-if="reviewStatusLabel(photo.reviewStatus)"
                     class="rounded px-1.5 py-0.5 text-[10px] font-semibold"
@@ -287,7 +296,7 @@
                 <button
                   type="button"
                   class="btn-ghost !px-2 !py-1 !text-[11px]"
-                  :disabled="!photo.url"
+                  :disabled="!photoCover(photo)"
                   :aria-label="`查看照片详情 ${photo.title || '未命名照片'}`"
                   @click="openPhotoPreview(photo, $event)"
                 >
@@ -458,7 +467,7 @@
                 v-model="photoForm.title"
                 maxlength="100"
                 class="field-input"
-                placeholder="给这张照片起个名字"
+                placeholder="给这篇相册笔记起个名字"
               >
             </div>
             <div class="sm:col-span-2">
@@ -472,7 +481,7 @@
                 rows="2"
                 maxlength="500"
                 class="field-input resize-y leading-6"
-                placeholder="这张照片背后的故事"
+                placeholder="这篇相册笔记背后的故事"
               />
             </div>
             <div class="sm:col-span-2">
@@ -511,13 +520,14 @@
             </div>
           </div>
 
-          <SpaceImageField
-            v-model="photoForm.url"
-            input-id="studio-photo-url"
+          <SpaceImageFields
+            v-model="photoForm.images"
+            input-id="studio-photo-images"
             label="照片（必填）"
-            hint="支持 JPG、PNG、WebP、GIF，最大 5MB。"
+            hint="支持多选；第 1 张自动作为笔记封面，最多 9 张，单张最大 5MB。"
             :required="true"
             :disabled="photoSaving"
+            :max="MAX_PHOTO_IMAGES"
             @uploading="uploading = $event"
           />
 
@@ -588,7 +598,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import 'element-plus/es/components/message/style/css'
 import 'element-plus/es/components/message-box/style/css'
 import { Check, Delete, EditPen } from '@element-plus/icons-vue'
-import SpaceImageField from '@/components/frontend/space-studio/SpaceImageField.vue'
+import SpaceImageFields from '@/components/frontend/space-studio/SpaceImageFields.vue'
 import SpaceImagePreview from '@/components/frontend/space-studio/SpaceImagePreview.vue'
 import SpaceStudioDialog from '@/components/frontend/space-studio/SpaceStudioDialog.vue'
 import SortHandleButton from '@/components/frontend/space-studio/SortHandleButton.vue'
@@ -631,6 +641,12 @@ import {
   resolvePhotoSortScope,
 } from '@/utils/spaceContentOrder'
 import { resolveSaveFeedback, resolveUnchangedFeedback } from '@/utils/saveFeedback'
+import {
+  MAX_PHOTO_IMAGES,
+  photoCoverImage,
+  resolvePhotoImages,
+  validatePhotoImages,
+} from '@/utils/photoImages'
 
 const PAGE_SIZE = 8
 
@@ -680,20 +696,30 @@ const photoBaseline = ref('')
  * 预览项过滤空地址，索引与过滤后的列表保持一致，避免空 URL 照片导致切图错位。
  */
 const previewItems = computed(() => photos.value
-  .filter(photo => isPreviewableImageSrc(photo.url))
+  .filter(photo => isPreviewableImageSrc(photoCover(photo)))
   .map(photo => {
     const title = String(photo.title || '').trim()
     const description = String(photo.description || '').trim()
     const alt = title || (description ? `照片描述：${description.slice(0, 80)}` : '相册照片')
     return {
       id: photo.id,
-      src: String(photo.url).trim(),
+      src: String(photoCover(photo)).trim(),
       alt,
       title: title || '未命名照片',
       description,
       meta: buildPhotoPreviewMeta(photo),
     }
   }))
+
+/** 列表卡片封面：`images[0]` 即封面，旧单图数据回退到 `url`。 */
+function photoCover(photo) {
+  return photoCoverImage(photo)
+}
+
+/** 多图笔记在列表里展示图片数量，单图/旧数据返回 1。 */
+function photoImageCount(photo) {
+  return resolvePhotoImages(photo).length
+}
 
 /** 分类卡片直接拖拽：分类属于空间级全局排序，松手即保存。 */
 const categorySortError = ref('')
@@ -868,7 +894,8 @@ function emptyPhotoForm() {
     categoryId: '',
     title: '',
     description: '',
-    url: '',
+    /** 有序图片地址，第 1 张为封面；旧单图数据在回填时回退为 [url]。 */
+    images: [],
     takenTime: '',
     showTime: true,
     location: '',
@@ -910,7 +937,7 @@ function photoFormSnapshot() {
     categoryId: photoForm.categoryId,
     title: photoForm.title.trim(),
     description: photoForm.description.trim(),
-    url: photoForm.url.trim(),
+    images: photoForm.images.slice(),
     takenTime: photoForm.takenTime,
     showTime: Boolean(photoForm.showTime),
     location: photoForm.location.trim(),
@@ -1120,7 +1147,8 @@ function handlePhotoDialogClosed() {
 }
 
 function openPhotoPreview(photo, event) {
-  if (!isPreviewableImageSrc(photo?.url)) return
+  // 封面统一取 images[0]（缺失回退 url），与卡片展示保持一致。
+  if (!isPreviewableImageSrc(photoCover(photo))) return
   const index = previewItems.value.findIndex(item => String(item.id) === String(photo?.id))
   if (index < 0) return
   if (event?.currentTarget instanceof HTMLElement) {
@@ -1177,7 +1205,7 @@ async function editPhoto(photo, event) {
   photoForm.categoryId = photo.photoCategoryId
   photoForm.title = photo.title || ''
   photoForm.description = photo.description || ''
-  photoForm.url = photo.url || ''
+  photoForm.images = resolvePhotoImages(photo)
   photoForm.takenTime = toDateTimeLocalInput(photo.takenTime)
   photoForm.showTime = normalizeShowTime(photo.showTime)
   photoForm.location = photo.location || ''
@@ -1340,11 +1368,14 @@ async function savePhoto() {
     focusById('studio-photo-category')
     return
   }
-  if (!photoForm.url.trim()) {
-    photoError.value = '请上传照片'
-    focusById('studio-photo-url')
+  const imagesValidation = validatePhotoImages(photoForm.images, { required: true, max: MAX_PHOTO_IMAGES })
+  if (!imagesValidation.ok) {
+    // 「请上传照片」保持原提示文案，未上传时把焦点交给多图上传按钮。
+    photoError.value = imagesValidation.error
+    if (!photoForm.images.length) focusById('studio-photo-images')
     return
   }
+  photoForm.images = imagesValidation.images
   if (photoForm.isCover && Number(photoForm.visibility) === 2) {
     photoError.value = '封面照片不能设置为隐藏'
     return
@@ -1369,7 +1400,7 @@ async function savePhoto() {
       photoCategoryId: Number(photoForm.categoryId),
       title: photoForm.title.trim(),
       description: photoForm.description.trim(),
-      url: photoForm.url.trim(),
+      images: photoForm.images.slice(),
       takenTime: toBackendContentDateTime(photoForm.takenTime, photoForm.showTime),
       showTime: Boolean(photoForm.showTime),
       location: photoForm.location.trim(),

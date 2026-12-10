@@ -7,12 +7,14 @@ import com.chengliuxiang.amour.common.domain.dos.AnniversaryDO;
 import com.chengliuxiang.amour.common.domain.dos.CoupleMemberDO;
 import com.chengliuxiang.amour.common.domain.dos.CoupleSpaceDO;
 import com.chengliuxiang.amour.common.domain.dos.PhotoDO;
+import com.chengliuxiang.amour.common.domain.dos.PhotoImageDO;
 import com.chengliuxiang.amour.common.domain.dos.SpacePublishedItemDO;
 import com.chengliuxiang.amour.common.domain.dos.StoryNodeDO;
 import com.chengliuxiang.amour.common.domain.dos.UserDO;
 import com.chengliuxiang.amour.common.domain.mapper.AnniversaryMapper;
 import com.chengliuxiang.amour.common.domain.mapper.CoupleMemberMapper;
 import com.chengliuxiang.amour.common.domain.mapper.CoupleSpaceMapper;
+import com.chengliuxiang.amour.common.domain.mapper.PhotoImageMapper;
 import com.chengliuxiang.amour.common.domain.mapper.PhotoMapper;
 import com.chengliuxiang.amour.common.domain.mapper.SpacePublishedItemMapper;
 import com.chengliuxiang.amour.common.domain.mapper.StoryNodeMapper;
@@ -25,6 +27,7 @@ import com.chengliuxiang.amour.common.model.snapshot.PhotoPublicSnapshot;
 import com.chengliuxiang.amour.common.model.snapshot.SpacePublicSnapshot;
 import com.chengliuxiang.amour.common.model.snapshot.StoryPublicSnapshot;
 import com.chengliuxiang.amour.common.utils.JsonUtil;
+import com.chengliuxiang.amour.common.utils.PhotoImages;
 import com.chengliuxiang.amour.common.utils.Response;
 import com.chengliuxiang.amour.common.constant.SpaceReviewConstants;
 import com.chengliuxiang.amour.web.model.vo.gallery.GalleryAnniversaryVO;
@@ -50,6 +53,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -95,6 +99,9 @@ public class GalleryServiceImpl implements GalleryService {
     private StoryNodeMapper storyNodeMapper;
     @Resource
     private PhotoMapper photoMapper;
+
+    @Resource
+    private PhotoImageMapper photoImageMapper;
     @Resource
     private AnniversaryMapper anniversaryMapper;
     @Resource
@@ -286,8 +293,10 @@ public class GalleryServiceImpl implements GalleryService {
         List<StoryPublicSnapshot> stories = storyDOs.stream()
                 .map(this::toStorySnapshot)
                 .collect(Collectors.toList());
-        List<PhotoPublicSnapshot> photos = photoMapper.selectPublicList(spaceId).stream()
-                .map(this::toPhotoSnapshot)
+        List<PhotoDO> photoDOs = photoMapper.selectPublicList(spaceId);
+        Map<Long, List<String>> photoImageMap = loadPhotoImageMap(spaceId, photoDOs);
+        List<PhotoPublicSnapshot> photos = photoDOs.stream()
+                .map(photo -> toPhotoSnapshot(photo, photoImageMap.get(photo.getId())))
                 .collect(Collectors.toList());
         List<AnniversaryPublicSnapshot> anniversaries = anniversaryMapper.selectPublicList(spaceId).stream()
                 .map(this::toAnniversarySnapshot)
@@ -327,13 +336,16 @@ public class GalleryServiceImpl implements GalleryService {
                 .build();
     }
 
-    private PhotoPublicSnapshot toPhotoSnapshot(PhotoDO photo) {
+    private PhotoPublicSnapshot toPhotoSnapshot(PhotoDO photo, List<String> storedImages) {
+        // 读取侧兼容：photo_image 无行时回退为 [url]，保证旧单图数据仍能展示。
+        List<String> images = PhotoImages.resolveForRead(storedImages, photo.getUrl());
         return PhotoPublicSnapshot.builder()
                 .photoId(photo.getId())
                 .photoCategoryId(photo.getPhotoCategoryId())
                 .title(photo.getTitle())
                 .description(photo.getDescription())
-                .url(photo.getUrl())
+                .url(PhotoImages.coverOf(images))
+                .images(images)
                 .takenTime(format(photo.getTakenTime()))
                 .showTime(!Boolean.FALSE.equals(photo.getShowTime()))
                 .location(photo.getLocation())
@@ -406,17 +418,36 @@ public class GalleryServiceImpl implements GalleryService {
             return Collections.emptyList();
         }
         return photos.stream()
-                .map(photo -> GalleryPhotoVO.builder()
-                        .photoId(photo.getPhotoId())
-                        .title(photo.getTitle())
-                        .description(photo.getDescription())
-                        .url(photo.getUrl())
-                        .takenTime(parseDateTime(photo.getTakenTime()))
-                        .showTime(!Boolean.FALSE.equals(photo.getShowTime()))
-                        .location(photo.getLocation())
-                        .isCover(photo.getCover())
-                        .build())
+                .map(photo -> {
+                    // 历史已发布快照没有 images 字段：回退为 [url]，并让 url 恒等于 images[0]。
+                    List<String> images = PhotoImages.resolveForRead(photo.getImages(), photo.getUrl());
+                    return GalleryPhotoVO.builder()
+                            .photoId(photo.getPhotoId())
+                            .title(photo.getTitle())
+                            .description(photo.getDescription())
+                            .url(PhotoImages.coverOf(images))
+                            .images(images)
+                            .takenTime(parseDateTime(photo.getTakenTime()))
+                            .showTime(!Boolean.FALSE.equals(photo.getShowTime()))
+                            .location(photo.getLocation())
+                            .isCover(photo.getCover())
+                            .build();
+                })
                 .collect(Collectors.toList());
+    }
+
+    /** 批量读取图集，按 photoId 分组，避免广场列表 N+1 查询。 */
+    private Map<Long, List<String>> loadPhotoImageMap(Long spaceId, Collection<PhotoDO> photos) {
+        List<Long> photoIds = photos == null ? Collections.emptyList()
+                : photos.stream().map(PhotoDO::getId).filter(Objects::nonNull)
+                .distinct().collect(Collectors.toList());
+        if (photoIds.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        return photoImageMapper.selectByPhotoIds(spaceId, photoIds).stream()
+                .collect(Collectors.groupingBy(PhotoImageDO::getPhotoId,
+                        LinkedHashMap::new,
+                        Collectors.mapping(PhotoImageDO::getUrl, Collectors.toList())));
     }
 
     private List<GalleryAnniversaryVO> toAnniversaryVOs(List<AnniversaryPublicSnapshot> anniversaries) {

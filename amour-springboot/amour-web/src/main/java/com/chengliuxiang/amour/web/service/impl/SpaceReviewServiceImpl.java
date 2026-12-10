@@ -8,6 +8,7 @@ import com.chengliuxiang.amour.common.domain.dos.CoupleSpaceConfigDO;
 import com.chengliuxiang.amour.common.domain.dos.CoupleSpaceDO;
 import com.chengliuxiang.amour.common.domain.dos.PhotoCategoryDO;
 import com.chengliuxiang.amour.common.domain.dos.PhotoDO;
+import com.chengliuxiang.amour.common.domain.dos.PhotoImageDO;
 import com.chengliuxiang.amour.common.domain.dos.SpacePublishedItemDO;
 import com.chengliuxiang.amour.common.domain.dos.SpaceReviewItemDO;
 import com.chengliuxiang.amour.common.domain.dos.SpaceReviewSubmissionDO;
@@ -18,6 +19,7 @@ import com.chengliuxiang.amour.common.domain.mapper.CoupleMemberMapper;
 import com.chengliuxiang.amour.common.domain.mapper.CoupleSpaceConfigMapper;
 import com.chengliuxiang.amour.common.domain.mapper.CoupleSpaceMapper;
 import com.chengliuxiang.amour.common.domain.mapper.PhotoCategoryMapper;
+import com.chengliuxiang.amour.common.domain.mapper.PhotoImageMapper;
 import com.chengliuxiang.amour.common.domain.mapper.PhotoMapper;
 import com.chengliuxiang.amour.common.domain.mapper.SpacePublishedItemMapper;
 import com.chengliuxiang.amour.common.domain.mapper.SpaceReviewItemMapper;
@@ -34,6 +36,7 @@ import com.chengliuxiang.amour.common.model.snapshot.SpacePublicSnapshot;
 import com.chengliuxiang.amour.common.model.review.SpaceReviewItemStatusSummary;
 import com.chengliuxiang.amour.common.model.snapshot.StoryPublicSnapshot;
 import com.chengliuxiang.amour.common.utils.JsonUtil;
+import com.chengliuxiang.amour.common.utils.PhotoImages;
 import com.chengliuxiang.amour.common.utils.Response;
 import com.chengliuxiang.amour.web.model.vo.space.SpaceContentSaveResultVO;
 import com.chengliuxiang.amour.web.model.vo.space.SpaceItemReviewStateVO;
@@ -59,6 +62,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.stream.Collectors;
 
 /**
  * 情侣空间公开审核实现。
@@ -114,6 +118,8 @@ public class SpaceReviewServiceImpl implements SpaceReviewService {
     private PhotoMapper photoMapper;
     @Resource
     private PhotoCategoryMapper photoCategoryMapper;
+    @Resource
+    private PhotoImageMapper photoImageMapper;
     @Resource
     private AnniversaryMapper anniversaryMapper;
 
@@ -898,14 +904,35 @@ public class SpaceReviewServiceImpl implements SpaceReviewService {
     }
 
     private PhotoPublicSnapshot buildPhotoSnapshot(Long spaceId, PhotoDO photo) {
+        return buildPhotoSnapshot(spaceId, photo, loadPhotoImages(spaceId, photo));
+    }
+
+    /** 读取单条笔记的图片集合，交给 resolveForRead 做旧数据回退。 */
+    private List<String> loadPhotoImages(Long spaceId, PhotoDO photo) {
+        if (photo == null || photo.getId() == null) {
+            return Collections.emptyList();
+        }
+        return photoImageMapper.selectByPhotoId(spaceId, photo.getId()).stream()
+                .map(PhotoImageDO::getUrl)
+                .collect(Collectors.toList());
+    }
+
+    /**
+     * 审核快照必须完整表达多图与顺序：images 原样写入，url 恒等于 images[0]。
+     *
+     * <p>photo_image 无行的旧数据回退为 [url]，保证回滚与已发布读取都不丢封面。</p>
+     */
+    private PhotoPublicSnapshot buildPhotoSnapshot(Long spaceId, PhotoDO photo, List<String> storedImages) {
         PhotoCategoryDO category = photoCategoryMapper.findCategoryById(spaceId, photo.getPhotoCategoryId());
+        List<String> images = PhotoImages.resolveForRead(storedImages, photo.getUrl());
         return PhotoPublicSnapshot.builder()
                 .photoId(photo.getId())
                 .photoCategoryId(photo.getPhotoCategoryId())
                 .categoryName(category == null ? "" : StrUtil.nullToEmpty(category.getCategoryName()))
                 .title(photo.getTitle())
                 .description(photo.getDescription())
-                .url(photo.getUrl())
+                .url(PhotoImages.coverOf(images))
+                .images(images)
                 .takenTime(format(photo.getTakenTime()))
                 .showTime(!Boolean.FALSE.equals(photo.getShowTime()))
                 .location(photo.getLocation())

@@ -375,12 +375,61 @@ function buildCategoryPayload(form, sortOrder) {
   return payload
 }
 
+/** 一条相册笔记最多 9 张图片，images[0] 即封面。 */
+const MAX_PHOTO_IMAGES = 9
+
+/**
+ * 保序 + 去空白 + 去重（保留首次出现）后收集全部图片，不做 9 张截断。
+ * 供 validatePhotoImages 判断「是否真的超出上限」，避免截断后无法报错。
+ */
+function collectPhotoImages(source) {
+  const input = Array.isArray(source) ? source : (source || {}).images
+  const list = Array.isArray(input) ? input : []
+  const images = []
+  const seen = Object.create(null)
+  for (let index = 0; index < list.length; index += 1) {
+    const text = trimText(list[index])
+    if (!text || seen[text]) continue
+    seen[text] = true
+    images.push(text)
+  }
+  if (images.length > 0) return images
+  const fallback = Array.isArray(source) ? '' : trimText(source && source.url)
+  return fallback ? [fallback] : []
+}
+
+/**
+ * 读取侧统一取值：优先 images 数组，为空则回退 url 单图（兼容旧数据）。
+ * 入参可以是 { images, url } 表单/记录，也可以是裸数组。返回值始终是新的字符串数组。
+ *
+ * 与后端 PhotoImages.normalizeForSave / Web photoImages.js 对齐的三端统一语义：
+ * - 保序：保持入参顺序，不做排序；
+ * - 去重：重复地址保留首次出现（等价后端 LinkedHashSet 的插入序去重）；
+ * - 截断：最多 MAX_PHOTO_IMAGES 张，超出部分直接丢弃，避免前端「已选 N/9」计数虚高。
+ */
+function normalizePhotoImages(source) {
+  const images = collectPhotoImages(source)
+  return images.length > MAX_PHOTO_IMAGES ? images.slice(0, MAX_PHOTO_IMAGES) : images
+}
+
+function validatePhotoImages(source) {
+  // 用不截断的 collectPhotoImages 校验，否则超过 9 张会被静默截断而报不出错误。
+  const images = collectPhotoImages(source)
+  if (images.length === 0) return '请先上传照片'
+  if (images.length > MAX_PHOTO_IMAGES) return `最多上传 ${MAX_PHOTO_IMAGES} 张照片`
+  for (let index = 0; index < images.length; index += 1) {
+    const image = images[index]
+    if (image.length > 500) return '图片地址不能超过 500 个字符'
+    if (!isSafeImageUrl(image)) return '图片地址格式不正确，请重新上传'
+  }
+  return ''
+}
+
 function validatePhotoForm(form) {
   const source = form || {}
   if (!source.photoCategoryId) return '请选择照片所属分类'
-  const url = trimText(source.url)
-  if (!url) return '请先上传照片'
-  if (!isSafeImageUrl(url)) return '图片地址格式不正确，请重新上传'
+  const imageError = validatePhotoImages(source)
+  if (imageError) return imageError
   if (trimText(source.title).length > 100) return '照片标题不能超过 100 个字符'
   if (String(source.description || '').length > 500) return '照片描述不能超过 500 个字符'
   if (trimText(source.location).length > 100) return '拍摄地点不能超过 100 个字符'
@@ -395,11 +444,14 @@ function validatePhotoForm(form) {
 
 function buildPhotoPayload(form, sortOrder) {
   const source = form || {}
+  // 统一契约：images 有序 1..9 张，url 由 images[0] 派生，后端据此兼容旧字段。
+  const images = normalizePhotoImages(source)
   const payload = {
     photoCategoryId: source.photoCategoryId,
     title: trimText(source.title),
     description: trimText(source.description),
-    url: trimText(source.url),
+    url: images.length > 0 ? images[0] : trimText(source.url),
+    images,
     takenTime: composeLoveStartTime(
       { loveDate: source.takenDate, loveTime: source.takenTime },
       source.baselineTakenTime,
@@ -604,6 +656,9 @@ module.exports = {
   buildCategoryPayload,
   validatePhotoForm,
   buildPhotoPayload,
+  MAX_PHOTO_IMAGES,
+  normalizePhotoImages,
+  validatePhotoImages,
   ANNIVERSARY_CATEGORIES,
   validateAnniversaryForm,
   buildAnniversaryPayload,

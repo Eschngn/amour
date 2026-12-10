@@ -9,6 +9,7 @@ import com.chengliuxiang.amour.common.domain.dos.MessageDO;
 import com.chengliuxiang.amour.common.domain.dos.MessageReplyDO;
 import com.chengliuxiang.amour.common.domain.dos.PhotoCategoryDO;
 import com.chengliuxiang.amour.common.domain.dos.PhotoDO;
+import com.chengliuxiang.amour.common.domain.dos.PhotoImageDO;
 import com.chengliuxiang.amour.common.domain.dos.SpacePublishedItemDO;
 import com.chengliuxiang.amour.common.domain.dos.SpaceReviewItemDO;
 import com.chengliuxiang.amour.common.domain.dos.SpaceReviewSubmissionDO;
@@ -22,6 +23,7 @@ import com.chengliuxiang.amour.common.domain.mapper.CoupleSpaceMapper;
 import com.chengliuxiang.amour.common.domain.mapper.MessageMapper;
 import com.chengliuxiang.amour.common.domain.mapper.MessageReplyMapper;
 import com.chengliuxiang.amour.common.domain.mapper.PhotoCategoryMapper;
+import com.chengliuxiang.amour.common.domain.mapper.PhotoImageMapper;
 import com.chengliuxiang.amour.common.domain.mapper.PhotoMapper;
 import com.chengliuxiang.amour.common.domain.mapper.SpacePublishedItemMapper;
 import com.chengliuxiang.amour.common.domain.mapper.SpaceReviewItemMapper;
@@ -31,6 +33,7 @@ import com.chengliuxiang.amour.common.domain.mapper.StoryNodeImageMapper;
 import com.chengliuxiang.amour.common.domain.mapper.StoryNodeMapper;
 import com.chengliuxiang.amour.common.model.snapshot.SpaceArchiveSnapshot;
 import com.chengliuxiang.amour.common.utils.JsonUtil;
+import com.chengliuxiang.amour.common.utils.PhotoImages;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
@@ -38,9 +41,11 @@ import javax.annotation.Resource;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -77,6 +82,8 @@ public class SpaceArchiveSnapshotService {
     private PhotoCategoryMapper photoCategoryMapper;
     @Resource
     private PhotoMapper photoMapper;
+    @Resource
+    private PhotoImageMapper photoImageMapper;
     @Resource
     private AnniversaryMapper anniversaryMapper;
     @Resource
@@ -142,7 +149,10 @@ public class SpaceArchiveSnapshotService {
             addUrl(urls, image.getUrl());
         }
         for (SpaceArchiveSnapshot.Photo photo : snapshot.photosOrEmpty()) {
-            addUrl(urls, photo.getUrl());
+            // 多图笔记：封面之外每张图片都算一次资源引用；旧留档只有 url 时 imagesOrEmpty 回退为 [url]。
+            for (String image : photo.imagesOrEmpty()) {
+                addUrl(urls, image);
+            }
         }
         for (SpaceArchiveSnapshot.SpaceConfig config : snapshot.configsOrEmpty()) {
             addUrl(urls, config.getConfigValue());
@@ -312,29 +322,44 @@ public class SpaceArchiveSnapshotService {
     }
 
     private List<SpaceArchiveSnapshot.Photo> buildPhotos(Long spaceId) {
-        return photoMapper.selectAllBySpaceIdForArchive(spaceId).stream()
-                .map(photo -> SpaceArchiveSnapshot.Photo.builder()
-                        .id(photo.getId())
-                        .spaceId(photo.getSpaceId())
-                        .photoCategoryId(photo.getPhotoCategoryId())
-                        .title(photo.getTitle())
-                        .description(photo.getDescription())
-                        .url(photo.getUrl())
-                        .takenTime(formatDateTime(photo.getTakenTime()))
-                        .showTime(photo.getShowTime() == null || photo.getShowTime())
-                        .location(photo.getLocation())
-                        .sortOrder(photo.getSortOrder())
-                        .globalSortOrder(photo.getGlobalSortOrder())
-                        .isCover(photo.getIsCover())
-                        .visibility(photo.getVisibility())
-                        .isDeleted(photo.getIsDeleted())
-                        .createdBy(photo.getCreatedBy())
-                        .updatedBy(photo.getUpdatedBy())
-                        .revision(photo.getRevision())
-                        .createTime(formatDateTime(photo.getCreateTime()))
-                        .updateTime(formatDateTime(photo.getUpdateTime()))
-                        .build())
+        List<PhotoDO> photos = photoMapper.selectAllBySpaceIdForArchive(spaceId);
+        Map<Long, List<String>> imageMap = loadPhotoImageMap(spaceId);
+        return photos.stream()
+                .map(photo -> {
+                    List<String> images = PhotoImages.resolveForRead(
+                            imageMap.get(photo.getId()), photo.getUrl());
+                    return SpaceArchiveSnapshot.Photo.builder()
+                            .id(photo.getId())
+                            .spaceId(photo.getSpaceId())
+                            .photoCategoryId(photo.getPhotoCategoryId())
+                            .title(photo.getTitle())
+                            .description(photo.getDescription())
+                            .url(PhotoImages.coverOf(images))
+                            .images(images)
+                            .takenTime(formatDateTime(photo.getTakenTime()))
+                            .showTime(photo.getShowTime() == null || photo.getShowTime())
+                            .location(photo.getLocation())
+                            .sortOrder(photo.getSortOrder())
+                            .globalSortOrder(photo.getGlobalSortOrder())
+                            .isCover(photo.getIsCover())
+                            .visibility(photo.getVisibility())
+                            .isDeleted(photo.getIsDeleted())
+                            .createdBy(photo.getCreatedBy())
+                            .updatedBy(photo.getUpdatedBy())
+                            .revision(photo.getRevision())
+                            .createTime(formatDateTime(photo.getCreateTime()))
+                            .updateTime(formatDateTime(photo.getUpdateTime()))
+                            .build();
+                })
                 .collect(Collectors.toList());
+    }
+
+    /** 留档读取：一次性取回空间内全部图片行并按 photoId 分组，保持 sort_order 顺序。 */
+    private Map<Long, List<String>> loadPhotoImageMap(Long spaceId) {
+        return photoImageMapper.selectAllBySpaceIdForArchive(spaceId).stream()
+                .collect(Collectors.groupingBy(PhotoImageDO::getPhotoId,
+                        LinkedHashMap::new,
+                        Collectors.mapping(PhotoImageDO::getUrl, Collectors.toList())));
     }
 
     private List<SpaceArchiveSnapshot.Anniversary> buildAnniversaries(Long spaceId) {

@@ -52,9 +52,9 @@
           aria-label="预览原图 {{photo.title}}"
         >
           <image
-            wx:if="{{!photo.failed}}"
+            wx:if="{{!imageFailed}}"
             class="detail-image"
-            src="{{photo.url}}"
+            src="{{imageUrls[imageIndex] || photo.url}}"
             mode="aspectFit"
             data-index="{{index}}"
             binderror="onPhotoError"
@@ -65,7 +65,9 @@
           </view>
         </view>
         <view class="image-toolbar">
-          <text>{{index + 1}} / {{photos.length}}</text>
+          <text wx:if="{{imageUrls.length > 1 && photos.length > 1}}">第 {{index + 1}} / {{photos.length}} 篇 · {{imageIndex + 1}} / {{imageUrls.length}}</text>
+          <text wx:elif="{{imageUrls.length > 1}}">{{imageIndex + 1}} / {{imageUrls.length}}</text>
+          <text wx:else>{{index + 1}} / {{photos.length}}</text>
           <text>点击查看原图</text>
         </view>
       </view>
@@ -91,8 +93,8 @@
         <text wx:else class="photo-description is-muted">这张照片还没有写下描述。</text>
       </view>
 
-      <view wx:if="{{photos.length > 1}}" class="switch-bar">
-        <text class="switch-hint">左右轻扫切换照片</text>
+      <view wx:if="{{imageUrls.length > 1 || photos.length > 1}}" class="switch-bar">
+        <text class="switch-hint">{{imageUrls.length > 1 ? '左右轻扫浏览这篇笔记的图片' : '左右轻扫切换照片'}}</text>
       </view>
 
       <view class="back-section">

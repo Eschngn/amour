@@ -808,11 +808,30 @@ page {
   box-sizing: border-box;
 }
 
+.photo-thumb-wrap {
+  position: relative;
+  display: block;
+  width: 100%;
+}
+
 .photo-thumb {
   display: block;
   width: 100%;
   height: 260rpx;
   background: @bg-soft;
+}
+
+.photo-thumb-count {
+  position: absolute;
+  right: @space-2;
+  bottom: @space-2;
+  padding: 4rpx 14rpx;
+  border-radius: @radius-pill;
+  background: rgba(87, 44, 55, .62);
+  color: @text-inverse;
+  font-size: 18rpx;
+  line-height: 1.5;
+  pointer-events: none;
 }
 
 .photo-copy { padding: @space-3; }

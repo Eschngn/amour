@@ -1,4 +1,5 @@
 import { formatSpaceContentDateTime } from './spaceFormat.js'
+import { normalizePhotoImages } from './photoImages.js'
 
 /**
  * 图片大图预览的数据归一化工具。
@@ -119,34 +120,40 @@ export function buildReviewImagePreviews(item, group = 'after') {
 }
 
 /**
- * 恋爱广场公开照片：只取展示需要的字段，不引入任何后台管理字段。
+ * 恋爱广场公开照片：一条笔记按 `images` 顺序展开为多条预览项，不引入任何后台管理字段。
+ *
+ * - `images` 有值时按原顺序逐张生成；`id` 仍为该笔记的 photoId，
+ *   保证列表点开时 `openPhotoPreview(photoId)` 命中该笔记第一张；
+ * - `images` 为空或旧单图数据仅返回 `url` 时回退为单条，与改造前行为一致。
  *
  * @param {Array<Record<string, unknown>>} photos
  */
 export function buildPublicPhotoPreviews(photos) {
   const list = Array.isArray(photos) ? photos : []
   return list
-    .map(photo => {
-      const src = toText(photo?.url)
-      if (!isPreviewableImageSrc(src)) return null
+    .flatMap(photo => {
+      const sources = normalizePhotoImages(photo?.images, { fallbackUrl: photo?.url })
+      if (!sources.length) return []
 
       const description = toText(photo?.description)
       const rawTitle = toText(photo?.title)
       const title = rawTitle || '未命名照片'
       // 没有标题时用描述摘要作为 alt，仍为空时使用通用文本；不把内部 ID 暴露给用户。
-      const alt = rawTitle || (description ? `照片描述：${description.slice(0, 80)}` : '公开照片')
+      const baseAlt = rawTitle || (description ? `照片描述：${description.slice(0, 80)}` : '公开照片')
       const takenDate = formatSpaceContentDateTime(photo?.takenTime, photo?.showTime, '')
       const location = toText(photo?.location)
       const meta = [takenDate ? `拍摄于 ${takenDate}` : '', location].filter(Boolean).join(' · ')
 
-      return {
+      return sources.map((src, index) => ({
+        // id 沿用笔记的 photoId：展开成多条后，openPhotoPreview(photoId) 仍命中该笔记第一张。
         id: photo?.photoId ?? null,
         src,
-        alt,
+        // 多图时给后续图片补序号，读屏时能分辨同一笔记下的不同图片。
+        alt: sources.length > 1 && index > 0 ? `${baseAlt} 第 ${index + 1} 张` : baseAlt,
         title,
         description,
         meta,
-      }
+      }))
     })
     .filter(Boolean)
 }

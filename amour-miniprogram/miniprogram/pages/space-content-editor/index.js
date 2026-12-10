@@ -48,6 +48,9 @@ const EMPTY_FORMS = Object.freeze({
     photoCategoryId: 0,
     title: '',
     description: '',
+    // 统一契约：images 为有序字符串数组（images[0] 即封面，最多 9 张）；
+    // url 由 images[0] 派生，仅用于兼容既有单图字段与展示。
+    images: [],
     url: '',
     takenDate: '',
     takenTime: '',
@@ -120,6 +123,79 @@ function selectedIndex(options, value, key) {
   return index < 0 ? 0 : index
 }
 
+const MAX_PHOTO_IMAGES = rules.MAX_PHOTO_IMAGES || 9
+
+/** 多选图片：优先 chooseMedia，降级 chooseImage；失败 / 取消都解析为空数组。 */
+function pickImagePaths(count) {
+  const limit = Math.max(1, Number(count) || 1)
+  return new Promise((resolve) => {
+    if (typeof wx.chooseMedia === 'function') {
+      wx.chooseMedia({
+        count: limit,
+        mediaType: ['image'],
+        sourceType: ['album', 'camera'],
+        success: (result) => {
+          const files = (result && result.tempFiles) || []
+          resolve(files.map(file => file && file.tempFilePath).filter(Boolean))
+        },
+        fail: () => resolve([]),
+      })
+      return
+    }
+    if (typeof wx.chooseImage === 'function') {
+      wx.chooseImage({
+        count: limit,
+        success: (result) => {
+          const paths = result && result.tempFilePaths
+          resolve(Array.isArray(paths) ? paths.filter(Boolean) : [])
+        },
+        fail: () => resolve([]),
+      })
+      return
+    }
+    resolve([])
+  })
+}
+
+/** 在已测量的缩略图矩形里找落点：优先命中矩形，其次取中心距离最近的一项。 */
+function resolveRectIndex(rects, x, y) {
+  if (!Array.isArray(rects) || !rects.length) return -1
+  for (let index = 0; index < rects.length; index += 1) {
+    const rect = rects[index]
+    if (!rect) continue
+    const left = Number(rect.left)
+    const top = Number(rect.top)
+    const width = Number(rect.width)
+    const height = Number(rect.height)
+    if (x >= left && x <= left + width && y >= top && y <= top + height) return index
+  }
+  let nearest = -1
+  let nearestDistance = Infinity
+  for (let index = 0; index < rects.length; index += 1) {
+    const rect = rects[index]
+    if (!rect) continue
+    const cx = Number(rect.left) + Number(rect.width) / 2
+    const cy = Number(rect.top) + Number(rect.height) / 2
+    const distance = Math.abs(cx - x) + Math.abs(cy - y)
+    if (distance < nearestDistance) {
+      nearestDistance = distance
+      nearest = index
+    }
+  }
+  return nearest
+}
+
+function reorderImages(list, from, to) {
+  const source = Array.isArray(list) ? list.slice() : []
+  const start = Number(from)
+  const end = Number(to)
+  if (!Number.isInteger(start) || !Number.isInteger(end)) return source
+  if (start < 0 || start >= source.length || end < 0 || end >= source.length) return source
+  const [item] = source.splice(start, 1)
+  source.splice(end, 0, item)
+  return source
+}
+
 function saveToast(kind, result) {
   if (result && result.reviewStatus === 'PENDING') return '已提交审核'
   const noun = KIND_CONFIG[kind] ? KIND_CONFIG[kind].noun : '内容'
@@ -138,6 +214,16 @@ Page({
     form: {},
     saving: false,
     uploading: false,
+    // 相册多图编辑状态：张数统计、逐张上传进度与失败明细、长按拖动排序
+    photoMaxImages: MAX_PHOTO_IMAGES,
+    photoImageCount: 0,
+    photoCanAdd: MAX_PHOTO_IMAGES,
+    photoUploadingIndex: 0,
+    photoUploadTotal: 0,
+    photoUploadFailed: [],
+    imageDragging: false,
+    imageDragFrom: -1,
+    imageDragTo: -1,
     formError: '',
     blockedReason: '',
     chapterOptions: [],
@@ -156,6 +242,8 @@ Page({
     this.dirty = false
     this.navConfirming = false
     this.uploadingField = ''
+    this.imageDragRects = []
+    this.imageDragSnapshot = null
     const kind = String((query && query.kind) || '')
     const itemId = parsePositiveId(query && query.id)
     this.routeQuery = query || {}
@@ -169,6 +257,22 @@ Page({
 
   onUnload() {
     this.pageDisposed = true
+    // 页面卸载后不再接收上传回来的图片，也不保留拖动排序的临时状态
+    this.resetImageDragState()
+  },
+
+  onHide() {
+    // 拖动排序中途被打断（来电、切后台、预览图片）时收不到 touchend/touchcancel，
+    // 这里兜底复位；否则外层 scroll-view 的 scroll-y="{{!imageDragging}}" 会被永久锁死。
+    this.resetImageDragState()
+  },
+
+  /** 清空拖动排序的临时状态，并把 imageDragging 复位为 false。 */
+  resetImageDragState() {
+    this.imageDragRects = []
+    this.imageDragSnapshot = null
+    if (!this.data.imageDragging) return
+    this.setData({ imageDragging: false, imageDragFrom: -1, imageDragTo: -1 })
   },
 
   async bootstrap() {
@@ -348,12 +452,15 @@ Page({
       categoryId = categoryOptions.length ? Number(categoryOptions[0].id) : 0
     }
     const taken = item ? splitDateTime(item.takenTime) : { date: '', time: '' }
+    // 编辑回填：优先 images 数组，历史单图数据回退为 [url]
+    const images = item ? rules.normalizePhotoImages(item) : []
     const form = item ? {
       id: item.id,
       photoCategoryId: categoryId,
       title: item.title || '',
       description: item.description || '',
-      url: item.url || '',
+      images,
+      url: images[0] || item.url || '',
       takenDate: taken.date,
       takenTime: taken.time,
       location: item.location || '',
@@ -369,6 +476,11 @@ Page({
       categoryIndex: selectedIndex(categoryOptions, categoryId, 'id'),
       visibilityIndex: selectedIndex(this.data.visibilityOptions, form.visibility, 'value'),
       form,
+      photoImageCount: images.length,
+      photoCanAdd: Math.max(0, MAX_PHOTO_IMAGES - images.length),
+      photoUploadingIndex: 0,
+      photoUploadTotal: 0,
+      photoUploadFailed: [],
       blockedReason: categoryOptions.length ? '' : '请先在空间编辑中创建一个相册分类',
     })
   },
@@ -495,6 +607,10 @@ Page({
   },
 
   async onChooseImage() {
+    if (this.data.kind === 'photo') {
+      await this.choosePhotoImages()
+      return
+    }
     if (this.data.uploading) return
     this.setData({ uploading: true, formError: '' })
     const upload = (filePath) => {
@@ -516,37 +632,203 @@ Page({
         })
       })
     }
-    if (typeof wx.chooseMedia === 'function') {
-      wx.chooseMedia({
-        count: 1,
-        mediaType: ['image'],
-        sourceType: ['album', 'camera'],
-        success: (result) => {
-          const file = result && result.tempFiles && result.tempFiles[0]
-          upload(file && file.tempFilePath)
-        },
-        fail: () => this.setData({ uploading: false }),
-      })
+    const paths = await pickImagePaths(1)
+    upload(paths[0] || '')
+  },
+
+  /**
+   * 相册笔记多图上传：一次最多补满 9 张，逐张上传并回报进度与失败明细。
+   * 已上传成功的图片立即写入 form.images，后续某张失败不会影响前面的结果。
+   */
+  async choosePhotoImages() {
+    if (this.data.uploading) return
+    const current = Array.isArray(this.data.form.images) ? this.data.form.images.slice() : []
+    const remaining = MAX_PHOTO_IMAGES - current.length
+    if (remaining <= 0) {
+      wx.showToast({ title: `最多上传 ${MAX_PHOTO_IMAGES} 张照片`, icon: 'none' })
       return
     }
-    if (typeof wx.chooseImage === 'function') {
-      wx.chooseImage({
-        count: 1,
-        success: (result) => {
-          const paths = result && result.tempFilePaths
-          upload(Array.isArray(paths) ? paths[0] : '')
-        },
-        fail: () => this.setData({ uploading: false }),
-      })
-      return
+    const paths = await pickImagePaths(remaining)
+    if (this.pageDisposed || !paths.length) return
+    this.setData({
+      uploading: true,
+      formError: '',
+      photoUploadFailed: [],
+      photoUploadTotal: paths.length,
+      photoUploadingIndex: 0,
+    })
+    const images = current.slice()
+    const failed = []
+    for (let index = 0; index < paths.length; index += 1) {
+      this.setData({ photoUploadingIndex: index + 1 })
+      try {
+        const url = await api.uploadSpaceImage(paths[index])
+        if (this.pageDisposed) return
+        if (!url) throw new Error('图片上传成功，但没有返回可用地址')
+        images.push(url)
+        this.setData({
+          'form.images': images.slice(),
+          'form.url': images[0] || '',
+          photoImageCount: images.length,
+          photoCanAdd: Math.max(0, MAX_PHOTO_IMAGES - images.length),
+        })
+        // 每张成功即标记为脏数据：中途退出也不会误以为没有改动
+        this.markDirty()
+      } catch (error) {
+        const message = this.errorMessage(error, '图片上传失败，请稍后重试')
+        failed.push({ index: index + 1, message })
+        this.setData({ photoUploadFailed: failed.map(item => `第 ${item.index} 张：${item.message}`) })
+      }
     }
-    this.setData({ uploading: false, formError: '当前环境不支持选择图片' })
+    if (this.pageDisposed) return
+    this.setData({
+      uploading: false,
+      photoUploadingIndex: 0,
+      photoUploadTotal: 0,
+      formError: failed.length
+        ? `${failed.length} 张图片上传失败，可删除后重新添加`
+        : this.data.formError,
+    })
+    if (!failed.length) wx.showToast({ title: '图片已上传', icon: 'success' })
   },
 
   onClearImage() {
+    if (this.data.kind === 'photo') {
+      this.removePhotoImage(0, true)
+      return
+    }
     const field = this.data.kind === 'story' ? 'coverImage' : 'url'
     this.setData({ [`form.${field}`]: '' })
     this.markDirty()
+  },
+
+  removePhotoImage(index, all) {
+    const images = Array.isArray(this.data.form.images) ? this.data.form.images.slice() : []
+    const next = all ? [] : images.filter((item, position) => position !== Number(index))
+    this.setData({
+      'form.images': next,
+      'form.url': next[0] || '',
+      photoImageCount: next.length,
+      photoCanAdd: Math.max(0, MAX_PHOTO_IMAGES - next.length),
+    })
+    this.markDirty()
+  },
+
+  onRemoveImage(event) {
+    if (this.data.uploading) return
+    const index = Number(event.currentTarget.dataset.index)
+    if (!Number.isInteger(index) || index < 0) return
+    this.removePhotoImage(index, false)
+  },
+
+  onPreviewImage(event) {
+    const images = Array.isArray(this.data.form.images) ? this.data.form.images : []
+    if (!images.length) return
+    const index = Number(event.currentTarget.dataset.index) || 0
+    const current = images[index] || images[0]
+    wx.previewImage({ current, urls: images.slice() })
+  },
+
+  /** 备用排序入口：长按拖动之外，上移 / 下移按钮同样可以调整顺序（触控无障碍）。 */
+  onMoveImage(event) {
+    if (this.data.uploading || this.data.imageDragging) return
+    const index = Number(event.currentTarget.dataset.index)
+    const direction = String(event.currentTarget.dataset.direction || '')
+    const images = Array.isArray(this.data.form.images) ? this.data.form.images : []
+    if (!Number.isInteger(index) || index < 0 || index >= images.length) return
+    const target = direction === 'up' ? index - 1 : index + 1
+    if (target < 0 || target >= images.length) return
+    this.applyImageOrder(reorderImages(images, index, target))
+  },
+
+  applyImageOrder(list) {
+    const images = Array.isArray(list) ? list.slice() : []
+    this.setData({
+      'form.images': images,
+      'form.url': images[0] || '',
+      imageDragging: false,
+      imageDragFrom: -1,
+      imageDragTo: -1,
+    })
+    this.markDirty()
+  },
+
+  /** 长按缩略图进入拖动排序；只拖动本笔记内的图片顺序，不影响其他字段。 */
+  onImageLongPress(event) {
+    if (this.data.imageDragging || this.data.uploading) return
+    const images = Array.isArray(this.data.form.images) ? this.data.form.images : []
+    if (images.length <= 1) {
+      wx.showToast({ title: '至少保留 1 张照片', icon: 'none' })
+      return
+    }
+    const index = Number(event.currentTarget.dataset.index)
+    if (!Number.isInteger(index) || index < 0 || index >= images.length) return
+    this.imageDragSnapshot = images.slice()
+    this.imageDragRects = []
+    this.setData({ imageDragging: true, imageDragFrom: index, imageDragTo: index })
+    this.measureImageRects()
+    if (typeof wx.vibrateShort === 'function') {
+      try {
+        wx.vibrateShort({ type: 'light' })
+      } catch (error) {
+        // 部分基础库不支持震动，忽略即可
+      }
+    }
+  },
+
+  measureImageRects() {
+    if (typeof wx === 'undefined' || typeof wx.createSelectorQuery !== 'function') return
+    try {
+      const query = wx.createSelectorQuery().in(this)
+      if (!query || typeof query.selectAll !== 'function') return
+      const selector = query.selectAll('.image-cell')
+      if (!selector || typeof selector.boundingClientRect !== 'function') return
+      selector.boundingClientRect((rects) => {
+        if (!this.data.imageDragging || !Array.isArray(rects)) return
+        this.imageDragRects = rects
+      })
+      query.exec()
+    } catch (error) {
+      this.imageDragRects = []
+    }
+  },
+
+  onImageDragMove(event) {
+    if (!this.data.imageDragging) return
+    const touch = event.touches && event.touches[0]
+    if (!touch) return
+    const target = resolveRectIndex(this.imageDragRects, touch.clientX, touch.clientY)
+    if (target < 0 || target === Number(this.data.imageDragTo)) return
+    const snapshot = this.imageDragSnapshot || []
+    const next = reorderImages(snapshot, Number(this.data.imageDragFrom), target)
+    this.setData({
+      'form.images': next,
+      imageDragTo: target,
+      'form.url': next[0] || '',
+    })
+  },
+
+  onImageDragEnd(event) {
+    if (!this.data.imageDragging) return
+    const snapshot = this.imageDragSnapshot || []
+    const touch = event && event.changedTouches && event.changedTouches[0]
+    const fallback = Number(this.data.imageDragTo)
+    const target = touch
+      ? resolveRectIndex(this.imageDragRects, touch.clientX, touch.clientY)
+      : fallback
+    const from = Number(this.data.imageDragFrom)
+    const resolved = target < 0 ? fallback : target
+    const next = reorderImages(snapshot, from, resolved)
+    this.imageDragSnapshot = null
+    this.imageDragRects = []
+    this.applyImageOrder(next)
+  },
+
+  onImageTouchEnd(event) {
+    // touchend / touchcancel 共用：拖拽中先落定顺序并复位 imageDragging，
+    // 否则外层 scroll-view 的 scroll-y="{{!imageDragging}}" 会被永久锁死。
+    if (!this.data.imageDragging) return
+    this.onImageDragEnd(event)
   },
 
   validateForm(form) {
@@ -579,6 +861,9 @@ Page({
 
   async onSave() {
     if (this.data.saving || this.data.uploading || this.data.blockedReason) return
+    // 兜底：拖拽期间若仍触发保存，先复位拖拽态，避免 scroll-y="{{!imageDragging}}" 被锁死。
+    // 此时 form.images 已是 onImageDragMove 实时调整后的顺序，直接保存即可。
+    this.resetImageDragState()
     const needsVisibility = ['story', 'photo', 'anniversary'].includes(this.data.kind)
     const form = {
       ...this.data.form,

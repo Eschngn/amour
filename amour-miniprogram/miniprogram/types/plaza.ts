@@ -38,12 +38,14 @@ export interface GalleryStorySummary {
   isMilestone?: boolean | null
 }
 
-/** 公开照片。 */
+/** 公开照片（相册笔记）。 */
 export interface GalleryPhoto {
   photoId?: number | string | null
   title?: string | null
   description?: string | null
   url?: string | null
+  /** 笔记内图片集合（有序，images[0] 即封面）；与后端 GalleryPhotoVO.images 对齐 */
+  images?: string[] | null
   takenTime?: string | null
   location?: string | null
   isCover?: boolean | null
@@ -198,7 +200,10 @@ export interface SpacePhotoView {
   photoId: string
   title: string
   description: string
+  /** 封面地址（= images[0]），保留给列表卡片与旧逻辑使用 */
   url: string
+  /** 笔记内图片集合（有序，images[0] 即封面），空图片笔记不会进入列表 */
+  images: string[]
   /** 原始拍摄时间（后端 yyyy-MM-dd HH:mm:ss），缺失时为空字符串 */
   takenTime: string
   /** 拍摄时间展示文本（yyyy.MM.dd），缺失时为空字符串 */

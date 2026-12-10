@@ -95,6 +95,13 @@ export function fetchPhotoManagePage(payload = {}) {
   return api.post('/photo/manage/page', payload)
 }
 
+/**
+ * 保存相册笔记。
+ *
+ * payload 中的 `images` 是有序图片地址数组，`images[0]` 即封面；
+ * 后端会据此派生旧字段 `url`（= images[0]），因此这里原样透传，
+ * 不在前端做字段翻译。
+ */
 export function savePhotoManagePhoto(payload) {
   return api.post('/photo/manage/photo/save', payload)
 }
