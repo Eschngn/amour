@@ -156,7 +156,7 @@
               <view
                 wx:for="{{form.images}}"
                 wx:key="*this"
-                class="image-cell {{imageDragging && imageDragFrom === index ? 'is-dragging' : ''}} image-cell-{{index}}"
+                class="image-cell {{imageDragging && imageDragTo === index ? 'is-placeholder' : ''}} image-cell-{{index}}"
                 data-index="{{index}}"
                 bindtouchmove="onImageDragMove"
                 bindtouchend="onImageTouchEnd"
@@ -165,18 +165,13 @@
               >
                 <image class="image-thumb" src="{{item}}" mode="aspectFill" data-index="{{index}}" catchtap="onPreviewImage"></image>
                 <text wx:if="{{index === 0}}" class="image-cover-tag">封面</text>
-                <text class="image-order-tag">{{index + 1}}</text>
-                <view class="image-cell-actions">
-                  <button class="image-mini-button" data-index="{{index}}" data-direction="up" catchtap="onMoveImage" disabled="{{index === 0 || imageDragging}}" hover-class="button-hover">↑</button>
-                  <button class="image-mini-button" data-index="{{index}}" data-direction="down" catchtap="onMoveImage" disabled="{{index === form.images.length - 1 || imageDragging}}" hover-class="button-hover">↓</button>
-                  <button class="image-mini-button danger" data-index="{{index}}" catchtap="onRemoveImage" disabled="{{uploading || imageDragging}}" hover-class="button-hover">×</button>
-                </view>
+                <text wx:if="{{!imageDragging}}" class="image-order-tag">{{index + 1}}</text>
               </view>
             </view>
             <view wx:else class="photo-placeholder image-empty"><text>还没有选择照片</text></view>
-            <view class="image-actions">
+            <view class="image-actions image-actions--album">
               <button class="secondary-button small" bindtap="onChooseImage" loading="{{uploading}}" disabled="{{uploading || photoCanAdd <= 0}}" hover-class="button-hover">{{uploading ? (photoUploadTotal > 1 ? '上传中 ' + photoUploadingIndex + '/' + photoUploadTotal : '上传中…') : (form.images.length ? '继续添加' : '选择照片')}}</button>
-              <text wx:if="{{form.images.length > 1}}" class="image-hint">长按缩略图可拖动排序</text>
+              <text wx:if="{{form.images.length > 1}}" class="image-hint">长按照片可拖动换序，拖到下方垃圾桶松手即删除</text>
             </view>
             <text wx:if="{{photoCanAdd <= 0}}" class="image-hint">已达 {{photoMaxImages}} 张上限</text>
             <view wx:if="{{photoUploadFailed.length}}" class="inline-error image-fail-list">
@@ -275,3 +270,15 @@
     </block>
   </view>
 </scroll-view>
+
+<!-- 拖动态浮层：固定的浮起照片 + 屏幕下方垃圾桶；都在 scroll-view 外，不会被滚动裁剪 -->
+<block wx:if="{{imageDragging}}">
+  <view class="image-drag-mask"></view>
+  <view wx:if="{{imageDragGhostUrl}}" class="image-drag-ghost" style="{{imageDragGhostStyle}}">
+    <image class="image-drag-ghost-thumb" src="{{imageDragGhostUrl}}" mode="aspectFill"></image>
+  </view>
+  <view class="image-trash {{imageDragOverTrash ? 'is-active' : ''}}">
+    <view class="image-trash-icon"></view>
+    <text class="image-trash-label">{{imageDragOverTrash ? '松手删除这张' : '拖到这里删除'}}</text>
+  </view>
+</block>

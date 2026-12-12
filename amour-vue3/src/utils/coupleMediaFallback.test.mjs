@@ -128,11 +128,15 @@ test('公开广场卡片与详情页只展示成员真实头像，首字母负�
   }
 })
 
-test('纪念日页头像使用占位组件，不依赖示例图片', () => {
+test('纪念日页头像使用成员真实头像，未绑定另一半时展示邀请入口', () => {
   const source = readSource('pages/frontend/AnniversaryPage.vue')
 
   assert.doesNotMatch(source, /assets\/boy\.jpeg|assets\/girl\.jpeg/)
   assert.match(source, /<CoupleAvatar/)
+  assert.match(source, /:src="creatorMember\?\.avatar \|\| ''"/)
+  assert.match(source, /:src="partnerMember\?\.avatar \|\| ''"/)
+  assert.match(source, /v-if="isSpaceWaiting"/)
+  assert.match(source, /space-invite-partner/)
 })
 
 test('空间设置面板成员头像保留首字母兜底与加载失败回退', () => {

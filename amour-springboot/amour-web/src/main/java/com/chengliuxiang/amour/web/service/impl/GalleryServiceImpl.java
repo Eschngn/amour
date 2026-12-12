@@ -188,7 +188,7 @@ public class GalleryServiceImpl implements GalleryService {
                 .spaceId(spaceId)
                 .spaceName(data.space.getSpaceName())
                 .description(data.space.getDescription())
-                .coverImage(resolveCoverImage(data, latestPhotos, latestStory))
+                .coverImage(resolveCoverImage(data))
                 .loveStartTime(parseDateTime(data.space.getLoveStartTime()))
                 .memberCount(members.size())
                 .members(members)
@@ -236,7 +236,7 @@ public class GalleryServiceImpl implements GalleryService {
                 .spaceId(space.getId())
                 .spaceName(data.space.getSpaceName())
                 .description(data.space.getDescription())
-                .coverImage(resolveCoverImage(data, latestPhotos, latestStory))
+                .coverImage(resolveCoverImage(data))
                 .loveStartTime(parseDateTime(data.space.getLoveStartTime()))
                 .memberCount(members.size())
                 .members(members)
@@ -598,22 +598,23 @@ public class GalleryServiceImpl implements GalleryService {
                 .collect(Collectors.toList());
     }
 
-    private String resolveCoverImage(GallerySnapshotData data,
-                                     List<GalleryPhotoVO> latestPhotos,
-                                     GalleryStorySummaryVO latestStory) {
-        if (StrUtil.isNotBlank(data.space.getCoverImage())) {
-            return data.space.getCoverImage().trim();
+    /**
+     * 恋爱广场封面：固定取该空间公开图片列表的第一张（即相册列表顺序的 {@code photos[0]}）。
+     *
+     * <p>列表顺序来自 {@link #sortPhotos}，与空间相册管理页展示顺序一致；封面取该笔记图集的
+     * 第一张（{@code images[0]}，见 {@link PhotoImages}）。空间没有照片时返回空串，
+     * 由前端继续展示原有的「尚未上传 / LOVE SPACE」兜底，不再回退到空间封面或故事封面。</p>
+     */
+    private String resolveCoverImage(GallerySnapshotData data) {
+        if (CollUtil.isEmpty(data.photos)) {
+            return "";
         }
-        if (CollUtil.isNotEmpty(latestPhotos)) {
-            GalleryPhotoVO firstPhoto = latestPhotos.get(0);
-            if (firstPhoto != null && StrUtil.isNotBlank(firstPhoto.getUrl())) {
-                return firstPhoto.getUrl().trim();
-            }
+        PhotoPublicSnapshot firstPhoto = data.photos.get(0);
+        if (firstPhoto == null) {
+            return "";
         }
-        if (latestStory != null && StrUtil.isNotBlank(latestStory.getCoverImage())) {
-            return latestStory.getCoverImage().trim();
-        }
-        return "";
+        List<String> images = PhotoImages.resolveForRead(firstPhoto.getImages(), firstPhoto.getUrl());
+        return PhotoImages.coverOf(images);
     }
 
     private <T> void addIfNotNull(List<T> target, T value) {

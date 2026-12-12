@@ -27,6 +27,7 @@ export const SPACE_SETTINGS_SECTIONS = Object.freeze([
  * hash → 分区 key。
  * 合并后的分区保留全部旧锚点：
  * - 概览 / 基础信息 / 内容入口 → 空间概况；
+ *   （旧的 #space-cover 已随封面编辑迁移到「空间编辑 → 首页」一并删除）
  * - 邀请 / 成员 → 同一个成员与邀请分区；
  * - 恢复 / 解绑 / 销毁 → 空间操作。
  */

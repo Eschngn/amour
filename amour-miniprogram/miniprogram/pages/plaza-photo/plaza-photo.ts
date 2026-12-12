@@ -15,9 +15,10 @@ import { withPageViewTracking } from '../../utils/page-view-lifecycle'
  *   因此分享、深链、刷新、列表排序或分页变化都不会打开错误的照片；
  * - 不做私密内容兜底：照片不在公开列表内（已删除、未公开、属于其它空间）时
  *   直接展示“照片已不可见”，不回退到相册私有接口；
- * - 一条公开照片是一条「多图笔记」（images 有序，images[0] 为封面）：
- *   左右滑动优先在笔记内多图间浏览，滑到边界时再切到相邻笔记；
- *   计数仍按笔记（一条多图笔记算一条），图片级指示单独展示。
+ * - 一条公开照片是一条「多图笔记」（images 有序，images[0] 为封面）。
+ *   左右滑动只发生在照片区域内：由 swiper 承载翻图与位移动画，
+ *   页面、标题与描述文字全程不动，也不再跨到相邻笔记；
+ * - 图片周围不再有任何文字提示，只保留「第几张/总数」的数量指示。
  */
 
 interface PhotoPageData {
@@ -31,8 +32,8 @@ interface PhotoPageData {
   imageUrls: string[]
   /** 当前笔记内的图片下标 */
   imageIndex: number
-  /** 当前图片加载失败，回退占位 */
-  imageFailed: boolean
+  /** 逐张记录加载失败：index -> true，一张失败不影响同组其它图片 */
+  failedMap: Record<number, boolean>
   formattedDateTime: string
   error: string
   unavailable: boolean
@@ -41,27 +42,22 @@ interface PhotoPageData {
 interface PhotoMethods {
   loadPhoto(): Promise<void>
   applyPhoto(photos: SpacePhotoView[], index: number): void
-  applyImage(imageIndex: number): void
   onPrimaryAction(): void
   backToSpace(): void
-  onPreviewImage(): void
+  onPreviewImage(event?: WechatMiniprogram.BaseEvent): void
   onPhotoError(event: WechatMiniprogram.BaseEvent): void
+  onSwiperChange(event: WechatMiniprogram.CustomEvent): void
   onNavBack(): void
-  onTouchStart(event: WechatMiniprogram.TouchEvent): void
-  onTouchEnd(event: WechatMiniprogram.TouchEvent): void
 }
 
 interface PhotoCustom {
   requestSeq?: number
   disposed?: boolean
-  touchStartX?: number
-  touchStartY?: number
   /** 本页所在的页面栈深度：用于区分“从公开空间进来”与“分享 / 扫码直达”。 */
   pageDepth?: number
 }
 
 const ID_PATTERN = /^\d{1,18}$/
-const SWIPE_THRESHOLD = 48
 
 Page<PhotoPageData, PhotoCustom & PhotoMethods>(withPageViewTracking<PhotoPageData, PhotoCustom & PhotoMethods>({
   data: {
@@ -73,7 +69,7 @@ Page<PhotoPageData, PhotoCustom & PhotoMethods>(withPageViewTracking<PhotoPageDa
     index: 0,
     imageUrls: [],
     imageIndex: 0,
-    imageFailed: false,
+    failedMap: {},
     formattedDateTime: '',
     error: '',
     unavailable: false,
@@ -111,8 +107,6 @@ Page<PhotoPageData, PhotoCustom & PhotoMethods>(withPageViewTracking<PhotoPageDa
   onUnload() {
     this.disposed = true
     this.requestSeq = (this.requestSeq || 0) + 1
-    this.touchStartX = undefined
-    this.touchStartY = undefined
   },
 
   /**
@@ -139,7 +133,7 @@ Page<PhotoPageData, PhotoCustom & PhotoMethods>(withPageViewTracking<PhotoPageDa
           photos: [],
           imageUrls: [],
           imageIndex: 0,
-          imageFailed: false,
+          failedMap: {},
           error: '这张照片暂时无法查看，可能已被删除或不再公开',
           unavailable: true,
         })
@@ -155,7 +149,7 @@ Page<PhotoPageData, PhotoCustom & PhotoMethods>(withPageViewTracking<PhotoPageDa
         photos: [],
         imageUrls: [],
         imageIndex: 0,
-        imageFailed: false,
+        failedMap: {},
         error: plazaError && plazaError.message
           ? plazaError.message
           : '这张公开照片加载失败了，请稍后重试',
@@ -181,20 +175,12 @@ Page<PhotoPageData, PhotoCustom & PhotoMethods>(withPageViewTracking<PhotoPageDa
       index: safeIndex,
       imageUrls,
       imageIndex: 0,
-      imageFailed: false,
+      failedMap: {},
       photoId: photo.photoId,
       formattedDateTime: formatPhotoDateTime(photo.takenTime),
       error: '',
       unavailable: false,
     })
-  },
-
-  /** 只切换笔记内图片下标，不动 photos / photo 整份数据（省 setData 体积）。 */
-  applyImage(imageIndex: number) {
-    const total = (this.data.imageUrls || []).length
-    if (total === 0) return
-    const safeIndex = Math.min(Math.max(0, Number(imageIndex) || 0), total - 1)
-    this.setData({ imageIndex: safeIndex, imageFailed: false })
   },
 
   onPrimaryAction() {
@@ -205,12 +191,31 @@ Page<PhotoPageData, PhotoCustom & PhotoMethods>(withPageViewTracking<PhotoPageDa
     this.loadPhoto()
   },
 
+  /**
+   * swiper 翻到新的一页：只更新当前下标，「第几张/总数」随之刷新。
+   *
+   * 不重设 photo / photos / imageUrls，也不触发页面滚动，
+   * 因此标题与描述区域在滑动过程中保持完全静止。
+   */
+  onSwiperChange(event: WechatMiniprogram.CustomEvent) {
+    if (this.disposed) return
+    const total = (this.data.imageUrls || []).length
+    if (!total) return
+    const raw = event && event.detail ? Number(event.detail.current) : 0
+    const safeIndex = Math.min(Math.max(0, Number.isFinite(raw) ? raw : 0), total - 1)
+    if (safeIndex === this.data.imageIndex) return
+    this.setData({ imageIndex: safeIndex })
+  },
+
   /** 预览原图：先看当前笔记的全部图片，再补上其它笔记的封面，仍是公开数据。 */
-  onPreviewImage() {
+  onPreviewImage(event?: WechatMiniprogram.BaseEvent) {
     const photo = this.data.photo
     if (!photo) return
     const own = (this.data.imageUrls || []).filter(Boolean)
-    const current = own[this.data.imageIndex] || own[0] || photo.url
+    const dataset = event && event.currentTarget ? event.currentTarget.dataset : undefined
+    const tapped = Number(dataset && dataset.index !== undefined ? dataset.index : this.data.imageIndex)
+    const startIndex = Number.isInteger(tapped) && tapped >= 0 && tapped < own.length ? tapped : this.data.imageIndex
+    const current = own[startIndex] || own[0] || photo.url
     if (!current) return
     const urls = own.slice()
     ;(this.data.photos || []).forEach((item) => {
@@ -221,15 +226,13 @@ Page<PhotoPageData, PhotoCustom & PhotoMethods>(withPageViewTracking<PhotoPageDa
     wx.previewImage({ current, urls: urls.length ? urls : [current] })
   },
 
-  /** 单张图片加载失败只标记当前图片，不阻塞文字信息。 */
+  /** 单张图片加载失败：只标记该下标，其它图片仍可正常浏览，文字信息照常展示。 */
   onPhotoError(event: WechatMiniprogram.BaseEvent) {
     const dataset = event && event.currentTarget ? event.currentTarget.dataset : undefined
     const index = Number(dataset && dataset.index !== undefined ? dataset.index : -1)
-    const patch: Record<string, unknown> = { imageFailed: true, 'photo.failed': true }
-    if (Number.isInteger(index) && index >= 0 && index < this.data.photos.length) {
-      patch[`photos[${index}].failed`] = true
-    }
-    this.setData(patch)
+    if (!Number.isInteger(index) || index < 0 || index >= this.data.imageUrls.length) return
+    if (this.data.failedMap[index]) return
+    this.setData({ failedMap: { ...this.data.failedMap, [index]: true } })
   },
 
   /**
@@ -238,50 +241,6 @@ Page<PhotoPageData, PhotoCustom & PhotoMethods>(withPageViewTracking<PhotoPageDa
   onNavBack() {
     if ((this.pageDepth || 1) > 1) return
     this.backToSpace()
-  },
-
-  onTouchStart(event: WechatMiniprogram.TouchEvent) {
-    const touch = event.touches && event.touches[0]
-    if (!touch) return
-    this.touchStartX = touch.clientX
-    this.touchStartY = touch.clientY
-  },
-
-  /**
-   * 左右轻扫：优先在笔记内多图间浏览，到笔记边界再切相邻笔记。
-   *
-   * 单图笔记（images 只有 1 张）时行为与改造前一致：直接切上一条 / 下一条笔记。
-   */
-  onTouchEnd(event: WechatMiniprogram.TouchEvent) {
-    const startX = this.touchStartX
-    const startY = this.touchStartY
-    this.touchStartX = undefined
-    this.touchStartY = undefined
-    const touch = event.changedTouches && event.changedTouches[0]
-    if (typeof startX !== 'number' || typeof startY !== 'number' || !touch) return
-
-    const offsetX = touch.clientX - startX
-    const offsetY = touch.clientY - startY
-    if (Math.abs(offsetX) < SWIPE_THRESHOLD || Math.abs(offsetX) <= Math.abs(offsetY)) return
-
-    const total = this.data.photos.length
-    if (total === 0) return
-    const forward = offsetX < 0
-    const imageTotal = (this.data.imageUrls || []).length
-    const nextImage = this.data.imageIndex + (forward ? 1 : -1)
-
-    // 笔记内还有图片：只翻图，不换笔记。
-    if (imageTotal > 1 && nextImage >= 0 && nextImage < imageTotal) {
-      this.applyImage(nextImage)
-      return
-    }
-
-    // 到笔记边界：切相邻笔记（前进落在首图，后退落在末图）。
-    const nextIndex = this.data.index + (forward ? 1 : -1)
-    if (nextIndex < 0 || nextIndex >= total) return
-    this.applyPhoto(this.data.photos, nextIndex)
-    const landed = forward ? 0 : Math.max(0, (this.data.imageUrls || []).length - 1)
-    if (landed > 0) this.applyImage(landed)
   },
 
   /**

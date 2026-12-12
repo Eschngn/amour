@@ -14,7 +14,9 @@ import assert from 'node:assert/strict'
  */
 
 const storage = new Map()
+/** 真实业务请求；开发版还会先发一次 /health 探活，单独记录避免干扰断言。 */
 const requests = []
+const probes = []
 let envVersion = 'develop'
 let requestHandler = null
 
@@ -25,6 +27,12 @@ function installWx() {
     setStorageSync: (key, value) => storage.set(key, value),
     removeStorageSync: key => storage.delete(key),
     request(options) {
+      if (String(options.url || '').endsWith('/health')) {
+        probes.push(options)
+        // 探活默认命中首个候选，让真实请求走最快路径。
+        options.success({ statusCode: 200, data: { success: true, data: null } })
+        return
+      }
       requests.push(options)
       if (requestHandler) requestHandler(options, requests.length)
     },
@@ -58,6 +66,7 @@ function fixedRandom(hex) {
 test.beforeEach(() => {
   storage.clear()
   requests.length = 0
+  probes.length = 0
   requestHandler = null
   envVersion = 'develop'
   installWx()

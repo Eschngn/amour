@@ -276,48 +276,42 @@ test('缺失或非法参数：不请求接口，直接给出可返回的错误�
   assert.equal(requests.length, 0)
 })
 
-// ============================ 交互 ============================
+// ============================ 交互：照片区域横滑 ============================
 
-test('左右滑动在同一空间的公开照片内切换，并同步 photoId', async () => {
+test('单图笔记：横滑被夹在 0，不换图也不切到相邻笔记', async () => {
   responseHandler = (options) => options.success(okBody(spaceDetail()))
   const page = createPage({ spaceId: '2001', photoId: '11001' })
   await flush()
   assert.equal(page.data.photo.photoId, '11001')
+  assert.equal(page.data.imageIndex, 0)
+  assert.deepEqual(page.data.imageUrls, ['https://cdn.example.com/p1.jpg'])
 
-  // 左滑 → 下一张
-  page.onTouchStart({ touches: [{ clientX: 300, clientY: 400 }] })
-  page.onTouchEnd({ changedTouches: [{ clientX: 150, clientY: 405 }] })
-  assert.equal(page.data.photo.photoId, '11002')
-  assert.equal(page.data.photoId, '11002')
-
-  // 右滑 → 上一张
-  page.onTouchStart({ touches: [{ clientX: 150, clientY: 400 }] })
-  page.onTouchEnd({ changedTouches: [{ clientX: 300, clientY: 400 }] })
-  assert.equal(page.data.photo.photoId, '11001')
-
-  // 到头后继续右滑不越界
-  page.onTouchStart({ touches: [{ clientX: 150, clientY: 400 }] })
-  page.onTouchEnd({ changedTouches: [{ clientX: 300, clientY: 400 }] })
-  assert.equal(page.data.photo.photoId, '11001')
+  // 单图笔记没有可翻的下一页：越界被夹回 0，笔记不变
+  page.onSwiperChange({ detail: { current: 1 } })
+  assert.equal(page.data.imageIndex, 0)
+  assert.equal(page.data.photo.photoId, '11001', '不跨到相邻笔记')
+  assert.deepEqual(page.data.imageUrls, ['https://cdn.example.com/p1.jpg'])
 })
 
-test('纵向滑动与过小位移不触发切换', async () => {
+test('越界 / 非法 current 被夹取，不崩也不换笔记', async () => {
   responseHandler = (options) => options.success(okBody(spaceDetail()))
   const page = createPage({ spaceId: '2001', photoId: '11001' })
   await flush()
 
-  page.onTouchStart({ touches: [{ clientX: 300, clientY: 100 }] })
-  page.onTouchEnd({ changedTouches: [{ clientX: 290, clientY: 400 }] })
-  assert.equal(page.data.photo.photoId, '11001')
-
-  page.onTouchStart({ touches: [{ clientX: 300, clientY: 400 }] })
-  page.onTouchEnd({ changedTouches: [{ clientX: 280, clientY: 400 }] })
+  page.onSwiperChange({ detail: { current: 99 } })
+  assert.equal(page.data.imageIndex, 0)
+  page.onSwiperChange({ detail: { current: -3 } })
+  assert.equal(page.data.imageIndex, 0)
+  page.onSwiperChange({})
+  assert.equal(page.data.imageIndex, 0)
+  page.onSwiperChange(undefined)
+  assert.equal(page.data.imageIndex, 0)
   assert.equal(page.data.photo.photoId, '11001')
 })
 
 // ============================ 多图笔记 ============================
 
-/** 一条 3 图笔记 + 一条单图笔记，用来验证「笔记内翻图」与「笔记间切换」的分层。 */
+/** 一条 3 图笔记 + 一条单图笔记，用来验证「笔记内翻图」与「笔记间隔离」。 */
 function multiImageSpaceDetail() {
   return spaceDetail({
     photos: [
@@ -365,75 +359,87 @@ test('多图笔记：打开时按 images 展开，封面取首图且展示图片
   assert.equal(page.data.index, 0)
 })
 
-test('多图笔记：先在同一笔记内翻图，到边界才切相邻笔记', async () => {
+test('多图笔记：在同一笔记内翻图，不跨到相邻笔记', async () => {
   responseHandler = (options) => options.success(okBody(multiImageSpaceDetail()))
   const page = createPage({ spaceId: '2001', photoId: '11001' })
   await flush()
 
-  // 左滑 → 笔记内第 2 张，笔记不变
-  page.onTouchStart({ touches: [{ clientX: 300, clientY: 400 }] })
-  page.onTouchEnd({ changedTouches: [{ clientX: 150, clientY: 405 }] })
+  // 左滑 → 第 2 张
+  page.onSwiperChange({ detail: { current: 1 } })
   assert.equal(page.data.imageIndex, 1)
   assert.equal(page.data.photo.photoId, '11001')
+  assert.equal(page.data.photoId, '11001', '翻图不改 photoId')
 
   // 再左滑 → 第 3 张
-  page.onTouchStart({ touches: [{ clientX: 300, clientY: 400 }] })
-  page.onTouchEnd({ changedTouches: [{ clientX: 150, clientY: 405 }] })
+  page.onSwiperChange({ detail: { current: 2 } })
   assert.equal(page.data.imageIndex, 2)
   assert.equal(page.data.photo.photoId, '11001')
 
-  // 已到笔记末图，再左滑 → 切到下一条笔记的首图
-  page.onTouchStart({ touches: [{ clientX: 300, clientY: 400 }] })
-  page.onTouchEnd({ changedTouches: [{ clientX: 150, clientY: 405 }] })
-  assert.equal(page.data.photo.photoId, '11002')
+  // 已到末图，再左滑不越界、也不切到别的笔记
+  page.onSwiperChange({ detail: { current: 3 } })
+  assert.equal(page.data.imageIndex, 2)
+  assert.equal(page.data.photo.photoId, '11001')
+  assert.deepEqual(page.data.imageUrls, [
+    'https://cdn.example.com/p1a.jpg',
+    'https://cdn.example.com/p1b.jpg',
+    'https://cdn.example.com/p1c.jpg',
+  ], '翻图不重设 imageUrls')
+
+  // 右滑逐张回看，首图再右滑不越界
+  page.onSwiperChange({ detail: { current: 1 } })
+  page.onSwiperChange({ detail: { current: 0 } })
+  page.onSwiperChange({ detail: { current: -1 } })
   assert.equal(page.data.imageIndex, 0)
-  assert.deepEqual(page.data.imageUrls, ['https://cdn.example.com/p2a.jpg'])
-
-  // 右滑回到上一条笔记：落在它的末图而不是首图
-  page.onTouchStart({ touches: [{ clientX: 150, clientY: 400 }] })
-  page.onTouchEnd({ changedTouches: [{ clientX: 300, clientY: 400 }] })
   assert.equal(page.data.photo.photoId, '11001')
-  assert.equal(page.data.imageIndex, 2)
 })
 
-test('多图笔记：右滑逐张回看，首图再右滑不越界', async () => {
+test('多图笔记：翻图只更新轻量标量，不整份重设 photos / photo', async () => {
   responseHandler = (options) => options.success(okBody(multiImageSpaceDetail()))
   const page = createPage({ spaceId: '2001', photoId: '11001' })
   await flush()
 
-  // 第一条笔记的第 1 张再右滑：没有上一条笔记，不越界也不切图
-  page.onTouchStart({ touches: [{ clientX: 150, clientY: 400 }] })
-  page.onTouchEnd({ changedTouches: [{ clientX: 300, clientY: 400 }] })
-  assert.equal(page.data.photo.photoId, '11001')
-  assert.equal(page.data.imageIndex, 0)
+  const patches = []
+  const originalSetData = page.setData
+  page.setData = (patch, callback) => {
+    patches.push(Object.keys(patch))
+    originalSetData(patch, callback)
+  }
+
+  page.onSwiperChange({ detail: { current: 1 } })
+  assert.equal(patches.length, 1)
+  assert.deepEqual(patches[0], ['imageIndex'])
+
+  // 同一页重复 change 不重复 setData
+  page.onSwiperChange({ detail: { current: 1 } })
+  assert.equal(patches.length, 1)
 })
 
-test('多图笔记：纵向滑动不误判为翻图', async () => {
-  responseHandler = (options) => options.success(okBody(multiImageSpaceDetail()))
-  const page = createPage({ spaceId: '2001', photoId: '11001' })
-  await flush()
-
-  page.onTouchStart({ touches: [{ clientX: 300, clientY: 100 }] })
-  page.onTouchEnd({ changedTouches: [{ clientX: 290, clientY: 400 }] })
-  assert.equal(page.data.imageIndex, 0)
-  assert.equal(page.data.photo.photoId, '11001')
-})
-
-test('多图笔记：图片加载失败只标记当前图片，可再浏览其它图片', async () => {
+test('多图笔记：图片加载失败逐张标记，其它图片照常浏览', async () => {
   responseHandler = (options) => options.success(okBody(multiImageSpaceDetail()))
   const page = createPage({ spaceId: '2001', photoId: '11001' })
   await flush()
 
   page.onPhotoError({ currentTarget: { dataset: { index: 0 } } })
-  assert.equal(page.data.imageFailed, true)
-  assert.equal(page.data.photos[0].failed, true)
-  assert.equal(page.data.photo.title, '周末早餐')
+  assert.equal(page.data.failedMap[0], true)
+  assert.equal(page.data.failedMap[1], undefined)
+  assert.equal(page.data.photo.title, '周末早餐', '文字信息照常展示')
 
-  // 翻到下一张时清掉失败标记，不会一直停在占位
-  page.onTouchStart({ touches: [{ clientX: 300, clientY: 400 }] })
-  page.onTouchEnd({ changedTouches: [{ clientX: 150, clientY: 405 }] })
+  // 其它图片仍可正常浏览，失败标记独立保留
+  page.onSwiperChange({ detail: { current: 1 } })
   assert.equal(page.data.imageIndex, 1)
-  assert.equal(page.data.imageFailed, false)
+  assert.equal(page.data.failedMap[0], true)
+  assert.equal(page.data.failedMap[1], undefined)
+
+  // 重复 error 只 setData 一次
+  const patches = []
+  const originalSetData = page.setData
+  page.setData = (patch, callback) => {
+    patches.push(Object.keys(patch))
+    originalSetData(patch, callback)
+  }
+  page.onPhotoError({ currentTarget: { dataset: { index: 1 } } })
+  page.onPhotoError({ currentTarget: { dataset: { index: 1 } } })
+  assert.equal(patches.length, 1)
 })
 
 test('多图笔记：预览原图先列本笔记全部图片，再补其它笔记封面', async () => {
@@ -452,45 +458,32 @@ test('多图笔记：预览原图先列本笔记全部图片，再补其它笔�
   ])
 
   // 翻到第 2 张后预览，current 跟着当前图片走
-  page.onTouchStart({ touches: [{ clientX: 300, clientY: 400 }] })
-  page.onTouchEnd({ changedTouches: [{ clientX: 150, clientY: 405 }] })
+  page.onSwiperChange({ detail: { current: 1 } })
   page.onPreviewImage()
   assert.equal(previewCalls[1].current, 'https://cdn.example.com/p1b.jpg')
 })
 
-test('多图笔记：翻图只更新轻量标量，不整份重设 photos', async () => {
+test('多图笔记：卸载后忽略在途 swiper change，且不残留上次的图片下标', async () => {
   responseHandler = (options) => options.success(okBody(multiImageSpaceDetail()))
   const page = createPage({ spaceId: '2001', photoId: '11001' })
   await flush()
-
-  const patches = []
-  const originalSetData = page.setData
-  page.setData = (patch, callback) => {
-    patches.push(Object.keys(patch))
-    originalSetData(patch, callback)
-  }
-
-  page.onTouchStart({ touches: [{ clientX: 300, clientY: 400 }] })
-  page.onTouchEnd({ changedTouches: [{ clientX: 150, clientY: 405 }] })
-  assert.equal(patches.length, 1)
-  assert.deepEqual(patches[0].sort(), ['imageFailed', 'imageIndex'])
-})
-
-test('多图笔记：卸载后忽略在途响应，且不残留上次的图片下标', async () => {
-  responseHandler = (options) => options.success(okBody(multiImageSpaceDetail()))
-  const page = createPage({ spaceId: '2001', photoId: '11001' })
-  await flush()
-  page.onTouchStart({ touches: [{ clientX: 300, clientY: 400 }] })
-  page.onTouchEnd({ changedTouches: [{ clientX: 150, clientY: 405 }] })
-  assert.equal(page.data.imageIndex, 1)
+  page.onSwiperChange({ detail: { current: 2 } })
+  assert.equal(page.data.imageIndex, 2)
 
   page.onUnload()
-  assert.equal(page.touchStartX, undefined)
-  assert.equal(page.touchStartY, undefined)
   // 卸载后再触发手势不会改数据
   const snapshot = JSON.parse(JSON.stringify(page.data))
-  page.onTouchEnd({ changedTouches: [{ clientX: 150, clientY: 405 }] })
+  page.onSwiperChange({ detail: { current: 0 } })
   assert.deepEqual(page.data, snapshot)
+})
+
+test('模板：只有照片区域可滑动，图片周围只保留 1/9 式计数', async () => {
+  const { readFileSync } = await import('node:fs')
+  const wxml = readFileSync(new URL('../miniprogram/pages/plaza-photo/plaza-photo.wxml', import.meta.url), 'utf8')
+  assert.ok(/<swiper[\s\S]*class="photo-swiper"[\s\S]*bindchange="onSwiperChange"/.test(wxml), '照片区域由 swiper 承载')
+  assert.match(wxml, /\{\{imageIndex \+ 1\}\}\/\{\{imageUrls\.length\}\}/, '计数为「当前/总数」')
+  assert.equal(/bindtouchstart|bindtouchmove|bindtouchend/.test(wxml), false, '页面级手势已移除')
+  assert.equal(/左右滑动换图|左右轻扫|点击查看原图/.test(wxml), false, '图片周围不再有文字提示')
 })
 
 test('预览原图使用公开照片地址，不包含私有相册数据', async () => {
@@ -514,8 +507,7 @@ test('照片加载失败标记当前照片但仍展示文字信息', async () =>
   await flush()
 
   page.onPhotoError({ currentTarget: { dataset: { index: 0 } } })
-  assert.equal(page.data.photos[0].failed, true)
-  assert.equal(page.data.photo.failed, true)
+  assert.equal(page.data.failedMap[0], true)
   assert.equal(page.data.photo.title, '周末早餐')
 })
 

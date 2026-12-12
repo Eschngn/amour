@@ -35,7 +35,15 @@ page {
   box-shadow: @shadow-card;
 }
 
+/* 左右滑动只发生在照片区内：swiper 自身承载翻页与动画，
+   外部容器尺寸固定，页面与文字区域不参与位移。 */
+.photo-swiper {
+  width: 100%;
+  height: 100%;
+}
+
 .photo-slide {
+  position: relative;
   width: 100%;
   height: 100%;
 }
@@ -71,18 +79,19 @@ page {
   font-size: @font-xs;
 }
 
-.image-toolbar {
+/* 只保留「第几张/总数」的数量指示，图片周围不再有任何文字说明。 */
+.image-indicator {
   position: absolute;
-  z-index: 2;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  display: flex;
-  justify-content: space-between;
-  padding: @space-2 @space-3;
-  background: rgba(255, 255, 255, 0.9);
-  color: @text-tertiary;
+  z-index: 3;
+  top: @space-2;
+  right: @space-2;
+  padding: 8rpx 18rpx;
+  border-radius: @radius-pill;
+  background: rgba(59, 44, 48, 0.62);
+  color: @text-inverse;
   font-size: @font-xs;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.5rpx;
   pointer-events: none;
 }
 
@@ -179,16 +188,6 @@ page {
 .photo-description.is-muted {
   color: @text-tertiary;
   font-size: @font-sm;
-}
-
-.switch-bar {
-  margin-top: @space-3;
-  text-align: center;
-}
-
-.switch-hint {
-  color: @text-tertiary;
-  font-size: @font-xs;
 }
 
 /* ============ 加载 / 空 / 失败 ============ */

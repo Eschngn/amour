@@ -59,7 +59,7 @@
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-100">
-            <tr v-for="config in configs" :key="config.id">
+            <tr v-for="config in configs" :key="config.id" title="双击查看配置详情" @dblclick="handleRowDoubleClick($event, () => openDetail(config))">
               <td class="px-6 py-4">
                 <div class="max-w-[180px]">
                   <p class="truncate font-medium text-slate-800" :title="config.configName">{{ config.configName }}</p>
@@ -77,6 +77,7 @@
                   :title="config.configValue"
                   loading="lazy"
                   class="config-table-image"
+                  data-no-row-dblclick
                   @click="openImagePreview(config.configValue, config.configName)"
                 />
                 <span v-else class="block truncate text-xs text-slate-500" :title="config.configValue">{{ config.configValue || '-' }}</span>
@@ -172,6 +173,55 @@
         <img :src="imagePreview.url" :alt="imagePreview.alt" class="image-preview-full" />
       </div>
     </Teleport>
+
+    <!-- 双击行只读详情：只回显列表已有字段，编辑仍走「编辑」按钮的弹窗。 -->
+    <el-drawer
+      v-model="detailVisible"
+      title="配置详情"
+      size="min(560px, calc(100vw - 24px))"
+      class="dict-detail-drawer admin-drawer admin-dialog-surface"
+      modal-class="admin-modal-overlay"
+      append-to-body
+      destroy-on-close
+    >
+      <div v-if="detail" class="space-y-5 text-sm">
+        <section class="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+          <p class="truncate text-base font-semibold text-slate-900">{{ detail.configName || '-' }}</p>
+          <code class="mt-2 inline-block max-w-full truncate rounded-lg bg-white px-2 py-1 font-mono text-xs text-slate-500">{{ detail.configKey || '-' }}</code>
+          <p v-if="detail.remark" class="mt-3 text-xs leading-5 text-slate-400">{{ detail.remark }}</p>
+        </section>
+
+        <section class="space-y-3">
+          <div class="grid gap-3 sm:grid-cols-2">
+            <div>
+              <p class="text-[11px] text-slate-400">记录 ID</p>
+              <p class="mt-1 font-mono text-xs text-slate-700">#{{ detail.id ?? '-' }}</p>
+            </div>
+            <div>
+              <p class="text-[11px] text-slate-400">值类型</p>
+              <p class="mt-1">
+                <span class="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-medium text-slate-600">{{ typeLabel(detail.valueType) }}</span>
+              </p>
+            </div>
+            <div>
+              <p class="text-[11px] text-slate-400">更新时间</p>
+              <p class="mt-1 text-slate-700">{{ detail.updateTime || '-' }}</p>
+            </div>
+          </div>
+          <div>
+            <p class="text-[11px] text-slate-400">配置值</p>
+            <div v-if="detail.valueType === 'image' && detail.configValue" class="mt-2 rounded-xl border border-slate-200 bg-white p-3">
+              <img :src="detail.configValue" :alt="detail.configName" class="max-h-56 max-w-full rounded-lg object-contain" />
+              <p class="mt-2 break-all font-mono text-[11px] text-slate-400">{{ detail.configValue }}</p>
+            </div>
+            <p v-else class="mt-1 whitespace-pre-wrap break-words rounded-xl border border-slate-200 bg-white p-3 text-xs leading-6 text-slate-700">{{ detail.configValue || '-' }}</p>
+          </div>
+        </section>
+
+        <p class="rounded-xl border border-slate-200 bg-white p-3 text-xs leading-5 text-slate-400">这是只读详情。需要修改配置值或上传图片，请使用行内「编辑」按钮。</p>
+      </div>
+      <div v-else class="py-16 text-center text-sm text-slate-400">暂无配置数据</div>
+    </el-drawer>
   </div>
 </template>
 
@@ -183,6 +233,7 @@ import 'element-plus/es/components/message/style/css'
 import 'element-plus/es/components/message-box/style/css'
 import AdminPagination from '@/components/admin/AdminPagination.vue'
 import { ADMIN_MESSAGE_BOX_CLASS } from '@/utils/adminRestore'
+import { handleRowDoubleClick } from '@/utils/adminRowDoubleClick'
 import api from '@/axios'
 
 const pageSize = ref(10)
@@ -198,6 +249,16 @@ const configs = computed(() => data.value.records || [])
 const total = computed(() => Number(data.value.total) || 0)
 const dialog = reactive({ visible: false, form: createForm() })
 const imagePreview = reactive({ visible: false, url: '', alt: '' })
+const detailVisible = ref(false)
+const detail = ref(null)
+function openDetail(config) {
+  if (!config) return
+  detail.value = config
+  detailVisible.value = true
+}
+function typeLabel(value) {
+  return typeOptions.find(option => option.value === value)?.label || value || '-'
+}
 const editableTypeOptions = [
   { value: 'text', label: '文本' },
   { value: 'datetime', label: '日期时间' },

@@ -201,3 +201,40 @@ test('故事与纪念日展示统一使用默认主题色，不保留分类或�
   assert.match(editor, /function tagStyle\(\) \{\s*const accent = DEFAULT_THEME_COLOR/)
   assert.doesNotMatch(editor, /tagStyle\([^)]/)
 })
+
+test('封面照片编辑位于空间编辑首页，且空间概况不再保留旧封面入口', () => {
+  const studio = readSource('pages/frontend/SpaceStudioPage.vue')
+  const home = readSource('components/frontend/space-studio/SpaceHomeEditor.vue')
+  const cover = readSource('components/frontend/space-studio/SpaceCoverEditor.vue')
+  const panel = readSource('components/frontend/SpaceSettingsPanel.vue')
+  const sections = readSource('utils/spaceSettingsSections.js')
+
+  // 全局只有一处封面编辑入口：空间编辑 → 首页里的 SpaceCoverEditor。
+  assert.ok(studio.includes('<SpaceHomeEditor'), '首页编辑器仍在空间编辑页内')
+  assert.match(home, /<SpaceCoverEditor/)
+  assert.match(cover, /saveSpaceCover\(\{ coverImage: nextCover \}\)/)
+  assert.match(cover, /begin\('space-cover'\)/)
+  assert.match(cover, /useSpaceSettingsWriteLock/)
+  assert.match(cover, /SpaceImageField/)
+
+  // 旧入口与深链映射必须清理干净。
+  assert.doesNotMatch(panel, /SpaceCoverSection|space-cover|id="space-cover"/)
+  assert.doesNotMatch(sections, /'space-cover'/)
+})
+
+test('封面草稿与首页表单共用一条未保存提示，但各自保存', () => {
+  const home = readSource('components/frontend/space-studio/SpaceHomeEditor.vue')
+  const cover = readSource('components/frontend/space-studio/SpaceCoverEditor.vue')
+
+  // 首页表单单表单化：保存按钮通过 form 属性提交，封面区块在其外部独立保存。
+  assert.match(home, /<form id="studio-home-form" @submit\.prevent="save">/)
+  assert.match(home, /form="studio-home-form"/)
+  assert.match(home, /const unsaved = computed\(\(\) => dirty\.value \|\| coverDirty\.value\)/)
+  assert.match(home, /emit\('update:dirty', unsaved\.value\)/)
+  assert.match(home, /dirtyAfterSave: dirty\.value \|\| coverDirty\.value/)
+
+  // 封面在无改动时不发请求，并支持取消回到已保存值。
+  assert.match(cover, /if \(nextCover === savedCover\.value\) \{/)
+  assert.match(cover, /function cancelEditing\(\)/)
+  assert.match(cover, /emit\('update:dirty', value\)/)
+})

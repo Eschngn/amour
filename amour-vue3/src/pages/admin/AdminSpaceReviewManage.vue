@@ -113,7 +113,13 @@
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-100">
-            <tr v-for="row in rows" :key="row.submissionId" class="align-top hover:bg-slate-50/70">
+            <tr
+              v-for="row in rows"
+              :key="row.submissionId"
+              class="align-top hover:bg-slate-50/70"
+              title="双击查看审核详情"
+              @dblclick="handleRowDoubleClick($event, () => openDetail(row))"
+            >
               <td class="max-w-[16rem] px-6 py-4">
                 <p class="truncate font-medium text-slate-800" :title="row.spaceName || '未知空间'">{{ row.spaceName || '未知空间' }}</p>
                 <p class="mt-1 truncate font-mono text-[11px] text-slate-400">ID {{ row.spaceId }} · {{ row.spaceCode || '-' }}</p>
@@ -547,6 +553,7 @@ import {
   validateAdminReason,
 } from '@/utils/adminPrompt'
 import { ADMIN_MESSAGE_BOX_CLASS } from '@/utils/adminRestore'
+import { handleRowDoubleClick } from '@/utils/adminRowDoubleClick'
 
 const pageSize = ref(10)
 

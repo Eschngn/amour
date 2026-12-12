@@ -2,8 +2,13 @@
 // 接口地址与超时策略集中在 utils/api-config.js，本文件只负责发请求。
 const {
   API_BASE_URL_STORAGE_KEY,
+  DEV_API_HOST_OVERRIDE_KEY,
+  DEV_PROBE_FAILED_TTL,
+  DEV_PROBE_PATH,
+  DEV_PROBE_TTL,
   PROD_API_BASE_URL,
   resolveBaseUrlCandidates,
+  resolveProbeTimeout,
   resolveRequestTimeout,
 } = require('./api-config')
 
@@ -18,15 +23,25 @@ function getWechatEnvVersion() {
   return 'release'
 }
 
-/** 开发版读取本地缓存的地址覆盖（设置后需要重新进入页面）。 */
+/**
+ * 开发版读取本地缓存的地址覆盖。
+ *
+ * 支持两个键，换网络时不用重新编译：
+ * - `__devApiHost`（推荐）：单个 http(s) 地址，立即生效；
+ * - `apiBaseUrl`（兼容旧文档）：同上，优先级低于 `__devApiHost`。
+ */
 function readBaseUrlOverride(envVersion) {
   if (envVersion !== 'develop') return ''
-  try {
-    const stored = wx.getStorageSync(API_BASE_URL_STORAGE_KEY)
-    return typeof stored === 'string' ? stored : ''
-  } catch (error) {
-    return ''
+  const keys = [DEV_API_HOST_OVERRIDE_KEY, API_BASE_URL_STORAGE_KEY]
+  for (let i = 0; i < keys.length; i += 1) {
+    try {
+      const stored = wx.getStorageSync(keys[i])
+      if (typeof stored === 'string' && stored.trim()) return stored
+    } catch (error) {
+      // 读取失败按「没有覆盖」处理，继续用候选列表。
+    }
   }
+  return ''
 }
 
 /** 本次请求可用的接口地址列表；第一个是首选地址。 */
@@ -38,7 +53,96 @@ function getApiBaseUrlCandidates() {
   })
 }
 
+/**
+ * 探活成功的地址缓存。
+ *
+ * 缓存是请求层的模块级状态：整个小程序生命周期只探一次，
+ * 换网络后由 TTL 兜底重新探测，用户也可以在开发者工具里清缓存手动触发。
+ */
+let probedBaseUrl = ''
+let probedAt = 0
+/**
+ * 全部候选都探活失败的时间戳。
+ *
+ * 后端没启动时，如果每次请求都先把候选轮流探一遍，用户要白等好几秒才看到错误。
+ * 这里做个短时负缓存：15 秒内不再重复探活，直接用默认项发真实请求，
+ * 让页面尽快展示错误提示（真实请求自身仍带候选回退）。
+ */
+let probeFailedAt = 0
+
+function resetProbedBaseUrl() {
+  probedBaseUrl = ''
+  probedAt = 0
+  probeFailedAt = 0
+}
+
+function isProbeCacheFresh() {
+  return Boolean(probedBaseUrl) && Date.now() - probedAt < DEV_PROBE_TTL
+}
+
+/**
+ * 短超时探活单个候选地址。
+ *
+ * 判定标准（宽松一点，避免把「后端活着但接口 404」误判为不可达）：
+ * 只要拿到任意 HTTP 响应就算可达；只有连接层失败 / 超时才继续试下一个。
+ * `/health` 不存在时后端会回 404，这同样说明「这个地址能连到后端」。
+ */
+function probeBaseUrl(baseUrl, timeout) {
+  return new Promise((resolve) => {
+    wx.request({
+      url: `${baseUrl}${DEV_PROBE_PATH}`,
+      method: 'GET',
+      timeout,
+      success: (response) => {
+        const statusCode = (response && response.statusCode) || 0
+        // 网关层 5xx 说明是代理挡在前面，真身没通，继续试下一个。
+        resolve(GATEWAY_STATUS_CODES.indexOf(statusCode) === -1 && statusCode > 0)
+      },
+      fail: () => resolve(false),
+    })
+  })
+}
+
+/**
+ * 首次请求前按顺序探活候选地址，命中后缓存复用。
+ *
+ * 返回 { baseUrl, probed }：
+ * - probed=true 表示探测命中了某个地址（后续请求直接用它发真实请求）；
+ * - probed=false 表示全部不可达，回退到候选列表的第一项（默认项），
+ *   由真实请求把更具体的失败原因暴露给页面。
+ */
+function resolveProbedBaseUrl(candidates, envVersion) {
+  if (envVersion !== 'develop' || candidates.length <= 1) {
+    return Promise.resolve({ baseUrl: candidates[0] || PROD_API_BASE_URL, probed: false })
+  }
+
+  const cached = isProbeCacheFresh() && candidates.indexOf(probedBaseUrl) !== -1
+  if (cached) return Promise.resolve({ baseUrl: probedBaseUrl, probed: true })
+
+  // 刚确认过全都不可达：别再探一遍，直接用默认项发请求，尽快暴露真实错误。
+  if (probeFailedAt && Date.now() - probeFailedAt < DEV_PROBE_FAILED_TTL) {
+    return Promise.resolve({ baseUrl: candidates[0], probed: false })
+  }
+
+  const probeTimeout = resolveProbeTimeout(envVersion)
+  const tryProbe = index => {
+    if (index >= candidates.length) {
+      probeFailedAt = Date.now()
+      return Promise.resolve({ baseUrl: candidates[0], probed: false })
+    }
+    const baseUrl = candidates[index]
+    return probeBaseUrl(baseUrl, probeTimeout).then((ok) => {
+      if (!ok) return tryProbe(index + 1)
+      probedBaseUrl = baseUrl
+      probedAt = Date.now()
+      return { baseUrl, probed: true }
+    })
+  }
+  return tryProbe(0)
+}
+
 function getApiBaseUrl() {
+  if (probedBaseUrl) return probedBaseUrl
   return getApiBaseUrlCandidates()[0] || PROD_API_BASE_URL
 }
 
@@ -116,6 +220,18 @@ function isGatewayErrorResponse(response) {
   return !(body && typeof body === 'object' && 'success' in body)
 }
 
+/**
+ * 开发版网络失败提示：告诉用户「打了哪些地址、该去改哪个文件」。
+ *
+ * 只在 develop 生效，正式/体验环境不会拼这段文字。
+ */
+function buildDevNetworkHint(attempts) {
+  if (!Array.isArray(attempts) || !attempts.length) return ''
+  return `已尝试接口地址：${attempts.join('、')}。请确认：① 后端已启动并监听 0.0.0.0:8080；`
+    + '② 开发者工具勾选了「不校验合法域名」；③ 手机与电脑在同一网段。'
+    + '换网络后可执行 wx.setStorageSync(\'__devApiHost\', \'http://你的IP:8080\') 临时切换。'
+}
+
 /** 把 wx.request 的 fail 统一成 Error，附带目标地址方便排查。 */
 function createTransportError(error, baseUrl) {
   const errMsg = (error && error.errMsg) || '网络请求失败'
@@ -147,10 +263,20 @@ function requestWithFallback(options) {
   const candidates = options.candidates
   const timeout = options.timeout
   const attempts = []
+  // 探活命中的地址是「当时」可达；请求过程中换网络（例如热点断开）会让它失效，
+  // 这时清掉缓存，下一次请求重新探测，而不是每次都先打一个必然失败的地址。
+  const rememberFailure = (baseUrl) => {
+    if (baseUrl && baseUrl === probedBaseUrl) resetProbedBaseUrl()
+  }
 
   return new Promise((resolve, reject) => {
     const rejectWithAttempts = (error) => {
       error.attempts = attempts.map(item => item.baseUrl)
+      // 开发版把「已尝试的地址」写进错误信息：真机连不上时，页面与 vConsole 里
+      // 能直接看到打了哪些地址，不用再猜是哪一层没通。
+      if (getWechatEnvVersion() === 'develop') {
+        error.devHint = buildDevNetworkHint(error.attempts)
+      }
       reject(error)
     }
     const tryAt = (index) => {
@@ -172,6 +298,7 @@ function requestWithFallback(options) {
             return
           }
           // 网关层 5xx：这个地址不可用，换下一个候选继续试。
+          rememberFailure(baseUrl)
           attempts.push({ baseUrl, error: createGatewayError(response, baseUrl) })
           if (index + 1 < candidates.length) {
             tryAt(index + 1)
@@ -182,6 +309,7 @@ function requestWithFallback(options) {
           rejectWithAttempts(attempts[attempts.length - 1].error)
         },
         fail(error) {
+          rememberFailure(baseUrl)
           attempts.push({ baseUrl, error: createTransportError(error, baseUrl) })
           if (isRetryableTransportError(error) && index + 1 < candidates.length) {
             tryAt(index + 1)
@@ -211,11 +339,45 @@ function handleResponse(response, baseUrl) {
   throw error
 }
 
+/**
+ * 探活后发出真实请求。
+ *
+ * 只有「开发版 + 多个候选 + 还没有可信结果」才需要真的探活；
+ * 其它情况（正式/体验环境、显式覆盖地址、已有缓存）必须**同步**直接发请求，
+ * 不能平白多一个微任务跳转：页面卸载判断、并发去重都依赖请求立刻发出。
+ *
+ * 探活命中时把它排在候选第一位，其余候选继续作为回退；
+ * 全部不可达时用默认项（候选第一项）发请求，让页面拿到可定位的错误。
+ */
+function requestWithProbe(options) {
+  const envVersion = getWechatEnvVersion()
+  const candidates = getApiBaseUrlCandidates()
+
+  if (envVersion !== 'develop' || candidates.length <= 1) {
+    return requestWithFallback(Object.assign({}, options, { candidates }))
+  }
+
+  const cached = isProbeCacheFresh() && candidates.indexOf(probedBaseUrl) !== -1
+  const recentlyFailed = probeFailedAt && Date.now() - probeFailedAt < DEV_PROBE_FAILED_TTL
+  if (cached || recentlyFailed) {
+    const ordered = cached
+      ? [probedBaseUrl].concat(candidates.filter(item => item !== probedBaseUrl))
+      : candidates
+    return requestWithFallback(Object.assign({}, options, { candidates: ordered }))
+  }
+
+  return resolveProbedBaseUrl(candidates, envVersion).then(({ baseUrl, probed }) => {
+    const ordered = probed
+      ? [baseUrl].concat(candidates.filter(item => item !== baseUrl))
+      : candidates
+    return requestWithFallback(Object.assign({}, options, { candidates: ordered }))
+  })
+}
+
 function post(path, data = {}) {
   const header = Object.assign({ 'content-type': 'application/json' }, buildAuthHeader())
   const envVersion = getWechatEnvVersion()
-  return requestWithFallback({
-    candidates: getApiBaseUrlCandidates(),
+  return requestWithProbe({
     path,
     method: 'POST',
     data,
@@ -233,8 +395,7 @@ function post(path, data = {}) {
 function get(path, data = {}) {
   const header = buildAuthHeader()
   const envVersion = getWechatEnvVersion()
-  return requestWithFallback({
-    candidates: getApiBaseUrlCandidates(),
+  return requestWithProbe({
     path,
     method: 'GET',
     data,
@@ -278,6 +439,7 @@ module.exports = {
   ApiError,
   getApiBaseUrl,
   getApiBaseUrlCandidates,
+  resetProbedBaseUrl,
   get,
   post,
   uploadFile,

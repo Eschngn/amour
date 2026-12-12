@@ -160,7 +160,48 @@
               </view>
             </view>
 
-            <!-- 分组三：首页照片 -->
+            <!-- 分组三：空间封面（覆盖空间首页头图，与恋爱广场封面无关） -->
+            <view class="form-section">
+              <text class="form-section-title">空间封面</text>
+              <view class="field">
+                <view class="field-label-row">
+                  <text class="field-label">封面照片</text>
+                  <text class="image-count-note">{{homeForm.coverImage ? '已设置' : '未设置'}}</text>
+                </view>
+                <view class="image-field image-field--cover">
+                  <image wx:if="{{homeForm.coverImage}}" class="image-preview" src="{{homeForm.coverImage}}" mode="aspectFill"></image>
+                  <view wx:else class="image-placeholder"><text>尚未设置封面</text></view>
+                  <view class="image-actions">
+                    <button
+                      class="secondary-button small"
+                      data-form="homeForm"
+                      data-field="coverImage"
+                      data-uploading="homeUploadingField"
+                      bindtap="onChooseImage"
+                      loading="{{homeUploadingField === 'coverImage'}}"
+                      disabled="{{homeUploadingField === 'coverImage' || coverSaving}}"
+                      hover-class="button-hover"
+                    >{{homeUploadingField === 'coverImage' ? '上传中…' : (homeForm.coverImage ? '更换封面照片' : '设置封面照片')}}</button>
+                    <button wx:if="{{homeForm.coverImage}}" class="text-button" data-form="homeForm" data-field="coverImage" bindtap="onClearImage" disabled="{{coverSaving}}">清除</button>
+                  </view>
+                </view>
+                <!-- 封面单独保存：只写 couple_space.cover_image，不影响下方的空间名称 / 简介 / 首页照片 -->
+                <view class="cover-actions">
+                  <button
+                    class="primary-button small"
+                    bindtap="onSaveCover"
+                    loading="{{coverSaving}}"
+                    disabled="{{coverSaving || homeUploadingField === 'coverImage' || !coverDirty}}"
+                    hover-class="button-hover"
+                  >{{coverSaving ? '保存中…' : '保存封面'}}</button>
+                  <text wx:if="{{coverDirty}}" class="image-hint">封面已修改，点「保存封面」后生效。</text>
+                  <text wx:else class="image-hint">封面会显示在空间首页的头图位置。</text>
+                </view>
+                <text wx:if="{{coverError}}" class="inline-error">{{coverError}}</text>
+              </view>
+            </view>
+
+            <!-- 分组四：首页照片 -->
             <view class="form-section">
               <text class="form-section-title">首页照片</text>
               <view class="field">
@@ -249,7 +290,8 @@
                 <view
                   wx:for="{{chapters}}"
                   wx:key="id"
-                  class="swipe-row {{swipeKey === 'chapter:' + item.id ? 'is-open' : ''}}"
+                  class="swipe-row {{swipeKey === 'chapter:' + item.id ? 'is-open' : ''}} {{dragKind === 'chapter' ? (dragRowClasses[index] || '') : ''}}"
+                  style="{{dragKind === 'chapter' ? dragRowStyles[index] : ''}}"
                 >
                   <view
                     class="swipe-content drag-item drag-item-chapter {{dragging && dragKind === 'chapter' && dragItemId === item.id ? 'is-dragging' : ''}}"
@@ -303,7 +345,8 @@
                 <view
                   wx:for="{{visibleNodes}}"
                   wx:key="id"
-                  class="swipe-row {{swipeKey === 'story:' + item.id ? 'is-open' : ''}}"
+                  class="swipe-row {{swipeKey === 'story:' + item.id ? 'is-open' : ''}} {{dragKind === 'story' ? (dragRowClasses[index] || '') : ''}}"
+                  style="{{dragKind === 'story' ? dragRowStyles[index] : ''}}"
                 >
                   <view
                     class="swipe-content drag-item drag-item-story {{dragging && dragKind === 'story' && dragItemId === item.id ? 'is-dragging' : ''}}"
@@ -377,7 +420,8 @@
                 <view
                   wx:for="{{photoCategories}}"
                   wx:key="id"
-                  class="swipe-row {{swipeKey === 'category:' + item.id ? 'is-open' : ''}}"
+                  class="swipe-row {{swipeKey === 'category:' + item.id ? 'is-open' : ''}} {{dragKind === 'category' ? (dragRowClasses[index] || '') : ''}}"
+                  style="{{dragKind === 'category' ? dragRowStyles[index] : ''}}"
                 >
                   <view
                     class="swipe-content drag-item drag-item-category {{dragging && dragKind === 'category' && dragItemId === item.id ? 'is-dragging' : ''}}"
@@ -425,7 +469,8 @@
                     <view
                       wx:for="{{photos}}"
                       wx:key="id"
-                      class="swipe-row photo-swipe-row {{swipeKey === 'photo:' + item.id ? 'is-open' : ''}}"
+                      class="swipe-row photo-swipe-row {{swipeKey === 'photo:' + item.id ? 'is-open' : ''}} {{dragKind === 'photo' ? (dragRowClasses[index] || '') : ''}}"
+                      style="{{dragKind === 'photo' ? dragRowStyles[index] : ''}}"
                     >
                       <view
                         class="swipe-content photo-card drag-item drag-item-photo {{dragging && dragKind === 'photo' && dragItemId === item.id ? 'is-dragging' : ''}}"
@@ -510,7 +555,8 @@
               <view
                 wx:for="{{anniversaries}}"
                 wx:key="id"
-                class="swipe-row {{swipeKey === 'anniversary:' + item.id ? 'is-open' : ''}}"
+                class="swipe-row {{swipeKey === 'anniversary:' + item.id ? 'is-open' : ''}} {{dragKind === 'anniversary' ? (dragRowClasses[index] || '') : ''}}"
+                style="{{dragKind === 'anniversary' ? dragRowStyles[index] : ''}}"
               >
                 <view
                   class="swipe-content drag-item drag-item-anniversary {{dragging && dragKind === 'anniversary' && dragItemId === item.id ? 'is-dragging' : ''}}"

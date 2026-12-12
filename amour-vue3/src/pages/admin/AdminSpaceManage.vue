@@ -120,7 +120,13 @@
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-100">
-            <tr v-for="row in rows" :key="row.spaceId" class="align-top hover:bg-slate-50/70">
+            <tr
+              v-for="row in rows"
+              :key="row.spaceId"
+              class="align-top hover:bg-slate-50/70"
+              title="双击查看空间详情"
+              @dblclick="handleRowDoubleClick($event, () => openDetail(row))"
+            >
               <td class="max-w-[18rem] px-6 py-4">
                 <p class="truncate font-medium text-slate-800" :title="row.spaceName || '未命名空间'">{{ row.spaceName || '未命名空间' }}</p>
                 <p class="mt-1 truncate font-mono text-[11px] text-slate-400" :title="`空间 ID ${row.spaceId}`">ID {{ row.spaceId }} · {{ row.spaceCode || '-' }}</p>
@@ -259,7 +265,13 @@
               </tr>
             </thead>
             <tbody class="divide-y divide-slate-100">
-              <tr v-for="row in plazaRows" :key="row.spaceId" class="hover:bg-slate-50/70">
+              <tr
+                v-for="row in plazaRows"
+                :key="row.spaceId"
+                class="hover:bg-slate-50/70"
+                title="双击查看空间详情"
+                @dblclick="handleRowDoubleClick($event, () => openDetail(row))"
+              >
                 <td class="max-w-[18rem] px-6 py-4">
                   <p class="truncate font-medium text-slate-800" :title="row.spaceName || '未命名空间'">{{ row.spaceName || '未命名空间' }}</p>
                   <p class="mt-1 truncate font-mono text-[11px] text-slate-400">{{ row.spaceCode || '-' }}</p>
@@ -377,7 +389,13 @@
               </tr>
             </thead>
             <tbody class="divide-y divide-slate-100">
-              <tr v-for="row in archiveRows" :key="row.archiveId" class="align-top hover:bg-slate-50/70">
+              <tr
+                v-for="row in archiveRows"
+                :key="row.archiveId"
+                class="align-top hover:bg-slate-50/70"
+                title="双击查看销毁留档详情"
+                @dblclick="handleRowDoubleClick($event, () => openArchiveDetail(row))"
+              >
                 <td class="max-w-[18rem] px-6 py-4">
                   <p class="truncate font-medium text-slate-800" :title="row.spaceName || '未命名空间'">{{ row.spaceName || '未命名空间' }}</p>
                   <p class="mt-1 truncate font-mono text-[11px] text-slate-400" :title="`空间 ID ${row.spaceId}`">ID {{ row.spaceId }} · {{ row.spaceCode || '-' }}</p>
@@ -755,6 +773,7 @@ import {
   createAdminRestoreFailureError,
 } from '@/utils/adminRestore'
 import { ADMIN_PERMISSIONS, hasAdminPermission } from '@/utils/adminAuth'
+import { handleRowDoubleClick } from '@/utils/adminRowDoubleClick'
 
 /** 当前视图：spaces-正式空间列表；archives-已销毁空间留档。 */
 const view = ref('spaces')

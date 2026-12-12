@@ -108,7 +108,13 @@
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-100">
-            <tr v-for="row in rows" :key="`${row.contentType}-${row.contentId}`" class="align-top hover:bg-slate-50/70">
+            <tr
+              v-for="row in rows"
+              :key="`${row.contentType}-${row.contentId}`"
+              class="align-top hover:bg-slate-50/70"
+              title="双击查看内容详情"
+              @dblclick="handleRowDoubleClick($event, () => openDetail(row))"
+            >
               <td class="max-w-[20rem] px-5 py-4">
                 <div class="flex items-start gap-3">
                   <img
@@ -244,6 +250,7 @@ import {
   validateAdminReason,
 } from '@/utils/adminPrompt'
 import { ADMIN_MESSAGE_BOX_CLASS } from '@/utils/adminRestore'
+import { handleRowDoubleClick } from '@/utils/adminRowDoubleClick'
 
 const route = useRoute()
 const router = useRouter()

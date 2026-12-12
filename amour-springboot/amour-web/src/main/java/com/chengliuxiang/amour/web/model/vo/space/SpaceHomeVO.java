@@ -44,6 +44,12 @@ public class SpaceHomeVO {
     private String heroPhoto2;
 
     /**
+     * 空间封面照片：设置后显示在空间首页头图与恋爱广场卡片上，
+     * 为空表示尚未设置，前端回退到默认封面样式。
+     */
+    private String coverImage;
+
+    /**
      * 服务端解析出的实际展示值来源：
      * 头像来源固定为 member-成员资料 / placeholder-前端占位样式。
      * 前端据此区分真实上传内容与默认占位，避免把示例图误认为用户内容。

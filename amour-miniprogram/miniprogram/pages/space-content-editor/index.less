@@ -113,23 +113,37 @@ page {
 .field { margin-top: @space-3; }
 .field:first-child { margin-top: 0; }
 
+/*
+ * 并排字段容器（「重复方式 / 分类」）。
+ *
+ * 上间距从内层 `.field` 上移到容器：内层 margin-top 归零后，若容器不接管，
+ * 整块会紧贴上一个字段，形成新的错位。左右两列靠 `flex: 1 1 0` 等宽、`align-items: stretch`
+ * 等高，不允许换行（`nowrap`），否则两列会掉成上下两行。
+ */
 .field-grid {
   display: flex;
+  align-items: stretch;
   gap: @space-3;
-  flex-wrap: wrap;
+  margin-top: @space-3;
+  flex-wrap: nowrap;
 }
 
 .field-grid .field {
-  min-width: 260rpx;
-  flex: 1;
+  min-width: 0;
+  margin-top: 0;
+  flex: 1 1 0;
 }
 
 .field-label {
   display: block;
+  overflow: hidden;
   margin-bottom: 10rpx;
   color: @text-secondary;
   font-size: @font-sm;
   font-weight: 600;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .required { color: @danger; }
@@ -161,8 +175,18 @@ page {
 
 .field-placeholder { color: @rose-faint; }
 
+/*
+ * 选择器：与 `.field-input` 同高（88rpx）同内边距，内部值垂直居中。
+ *
+ * `.field-grid` 里的「重复方式 / 分类」并排时，两侧靠这里显式定高而不是靠 `.picker-value`
+ * 的行高撑开，避免两侧控件高度不一致；`.picker-value` 不再设 `line-height: 88rpx`，
+ * 否则文本基线会被行高顶偏、与单行输入框产生垂直错位。
+ */
 .picker-cell {
+  display: flex;
+  align-items: center;
   min-width: 0;
+  height: 88rpx;
   flex: 1;
   padding: 0 20rpx;
   border: 1rpx solid @rose-line-strong;
@@ -174,10 +198,11 @@ page {
 .picker-cell.full { width: 100%; flex: none; }
 
 .picker-value {
+  width: 100%;
   overflow: hidden;
   color: @text-primary;
   font-size: @font-md;
-  line-height: 88rpx;
+  line-height: 1.4;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -335,6 +360,18 @@ page {
   gap: @space-1;
 }
 
+/*
+ * 相册分支（kind=photo）的按钮区：照片网格 / 空占位在上方，按钮在下方纵向排列，
+ * 需要一个明确的垂直间距把它们分开。
+ *
+ * 只挂在相册分支上，不能用无条件 `.image-actions` 规则：故事封面（kind=story）
+ * 的 `.image-field` 是「预览在左、按钮在右」的横向 flex，间距由父级 `gap:@space-3` 提供，
+ * 给 `.image-actions` 加 margin-top 会把故事块整体压歪。
+ */
+.image-actions--album {
+  margin-top: @space-4;
+}
+
 .field-label-row {
   display: flex;
   align-items: baseline;
@@ -365,11 +402,14 @@ page {
   box-sizing: border-box;
 }
 
-.image-cell.is-dragging {
-  border-color: @rose-primary;
-  box-shadow: 0 8rpx 20rpx fade(@rose-primary-dark, 18%);
-  transform: scale(1.03);
+.image-cell.is-placeholder {
+  border-style: dashed;
+  border-color: @rose-line-strong;
+  background: @bg-rose-soft;
 }
+
+.image-cell.is-placeholder .image-thumb,
+.image-cell.is-placeholder .image-cover-tag { opacity: .18; }
 
 .image-thumb {
   display: block;
@@ -392,35 +432,6 @@ page {
 
 .image-cover-tag { left: 8rpx; }
 .image-order-tag { right: 8rpx; font-variant-numeric: tabular-nums; }
-
-.image-cell-actions {
-  position: absolute;
-  right: 6rpx;
-  bottom: 6rpx;
-  left: 6rpx;
-  display: flex;
-  justify-content: space-between;
-  gap: 6rpx;
-}
-
-.image-mini-button {
-  display: inline-flex;
-  width: 52rpx;
-  height: 44rpx;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  border: 0;
-  border-radius: @radius-sm;
-  background: rgba(255, 255, 255, .88);
-  color: @text-secondary;
-  font-size: 22rpx;
-  line-height: 1;
-}
-
-.image-mini-button.danger { color: @danger; }
-.image-mini-button[disabled] { opacity: .4; }
-.image-mini-button::after { border: 0; }
 
 .image-empty {
   width: 100%;
@@ -519,3 +530,106 @@ page {
 .action-bar .save-button { flex: 1; }
 
 .safe-bottom { height: calc(env(safe-area-inset-bottom) + @space-4); }
+
+/* 长按拖动浮层：遮罩压暗页面、浮起照片跟手、屏幕下方垃圾桶 */
+.image-drag-mask {
+  position: fixed;
+  z-index: 200;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  background: rgba(59, 44, 48, .12);
+  pointer-events: none;
+}
+
+.image-drag-ghost {
+  position: fixed;
+  z-index: 202;
+  margin: 0;
+  border: 2rpx solid @rose-primary;
+  border-radius: @radius-md;
+  box-shadow: 0 16rpx 36rpx fade(@rose-primary-dark, 32%);
+  background: @bg-card;
+  opacity: .92;
+  transform: translate(-50%, -50%) scale(1.06);
+  pointer-events: none;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+.image-drag-ghost-thumb {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.image-trash {
+  position: fixed;
+  z-index: 201;
+  right: 0;
+  bottom: calc(env(safe-area-inset-bottom) + @space-4);
+  left: 0;
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  gap: @space-1;
+  margin: 0 auto;
+  width: 300rpx;
+  padding: @space-3 @space-4;
+  border: 2rpx dashed @rose-line-strong;
+  border-radius: @radius-lg;
+  background: fade(@bg-card, 96%);
+  box-shadow: @shadow-card;
+  color: @text-tertiary;
+  transition: transform .16s ease, background-color .16s ease, border-color .16s ease;
+  pointer-events: none;
+  box-sizing: border-box;
+}
+
+.image-trash.is-active {
+  transform: scale(1.08);
+  border-color: @danger;
+  background: @danger-soft;
+  color: @danger;
+}
+
+.image-trash-icon {
+  position: relative;
+  width: 40rpx;
+  height: 44rpx;
+  border: 3rpx solid currentColor;
+  border-top: 0;
+  border-radius: 0 0 @radius-sm @radius-sm;
+  box-sizing: border-box;
+}
+
+.image-trash-icon::before {
+  content: "";
+  position: absolute;
+  top: -8rpx;
+  left: -8rpx;
+  width: 52rpx;
+  height: 4rpx;
+  border-radius: @radius-pill;
+  background: currentColor;
+}
+
+.image-trash-icon::after {
+  content: "";
+  position: absolute;
+  top: -16rpx;
+  left: 10rpx;
+  width: 18rpx;
+  height: 8rpx;
+  border: 3rpx solid currentColor;
+  border-bottom: 0;
+  border-radius: @radius-pill @radius-pill 0 0;
+  box-sizing: border-box;
+}
+
+.image-trash-label {
+  font-size: @font-xs;
+  line-height: 1.4;
+}
+

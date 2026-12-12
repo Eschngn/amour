@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 
 /**
  * 相册笔记多图编辑（space-content-editor kind=photo）与详情手势分层的页面级测试。
@@ -7,7 +8,7 @@ import assert from 'node:assert/strict'
  * 用最小运行时桩加载真实页面定义，覆盖：
  * - 多选上传：一次补满剩余额度（上限 9），逐张上传、逐项失败提示、已成功的不丢失；
  * - 编辑回填 images；旧数据只有 url 时回退为 [url]；
- * - 单张删除、上移 / 下移排序、长按拖动排序（复用既有拖动结构）；
+ * - 长按拖动换序、拖到下方垃圾桶删除、桶外松手只保留排序；
  * - 保存提交 images 且 url 由首图派生；
  * - photo-detail：笔记内图片左右浏览（跟手位移 / 张数指示 / 边界回弹）、
  *   左边缘右滑返回优先、纵向滚动不误判、横向滑动时页面滚动锁定、
@@ -297,19 +298,75 @@ test('已达 9 张时不再发起选择', async () => {
   assert.ok(toasts.some(title => /最多上传 9 张/.test(String(title))))
 })
 
-test('单张删除与上移 / 下移排序保持首图为封面', async () => {
+test('拖动松手按落点换序，封面跟随新的首图', async () => {
   const page = await openPhotoEditor(photoRecord())
-  page.onRemoveImage({ currentTarget: { dataset: { index: 0 } } })
-  assert.deepEqual(page.data.form.images, ['https://cdn.example.com/b.jpg'], '删除首图后次图成为封面')
-  assert.equal(page.data.form.url, 'https://cdn.example.com/b.jpg')
-
   page.setData({ 'form.images': ['/upload/a.jpg', '/upload/b.jpg', '/upload/c.jpg'], 'form.url': '/upload/a.jpg' })
-  page.onMoveImage({ currentTarget: { dataset: { index: 2, direction: 'up' } } })
-  assert.deepEqual(page.data.form.images, ['/upload/a.jpg', '/upload/c.jpg', '/upload/b.jpg'])
+  page.onImageLongPress({ currentTarget: { dataset: { index: 0 } } })
+  // 桩里没有 createSelectorQuery，量矩形这步手动注入：每格 100×100，纵向排开。
+  page.imageDragRects = [
+    { left: 0, top: 0, width: 100, height: 100 },
+    { left: 0, top: 100, width: 100, height: 100 },
+    { left: 0, top: 200, width: 100, height: 100 },
+  ]
+  page.onImageDragMove({ touches: [{ clientX: 50, clientY: 250 }] })
+  assert.deepEqual(page.data.form.images, ['/upload/b.jpg', '/upload/c.jpg', '/upload/a.jpg'], '拖动中实时换序')
+  assert.equal(page.data.imageDragTo, 2)
+  page.onImageDragEnd({ changedTouches: [{ clientX: 50, clientY: 250 }] })
+  assert.equal(page.data.imageDragging, false, '松手后退出拖动态')
+  assert.deepEqual(page.data.form.images, ['/upload/b.jpg', '/upload/c.jpg', '/upload/a.jpg'], '松手后顺序落定')
+  assert.equal(page.data.form.url, '/upload/b.jpg', '排序后 url 跟随首图')
+})
 
-  page.onMoveImage({ currentTarget: { dataset: { index: 0, direction: 'down' } } })
-  assert.deepEqual(page.data.form.images, ['/upload/c.jpg', '/upload/a.jpg', '/upload/b.jpg'])
-  assert.equal(page.data.form.url, '/upload/c.jpg', '排序后 url 跟随首图')
+test('拖到垃圾桶上松手删除这张，桶外松手只保留排序结果', async () => {
+  const page = await openPhotoEditor(photoRecord())
+  page.onImageLongPress({ currentTarget: { dataset: { index: 1 } } })
+  page.imageDragRects = [
+    { left: 0, top: 0, width: 100, height: 100 },
+    { left: 0, top: 100, width: 100, height: 100 },
+  ]
+  page.imageTrashRect = { left: 0, top: 600, width: 300, height: 120 }
+  page.onImageDragMove({ touches: [{ clientX: 150, clientY: 650 }] })
+  assert.equal(page.data.imageDragOverTrash, true, '进入垃圾桶区域时高亮')
+  page.onImageDragEnd({ changedTouches: [{ clientX: 150, clientY: 650 }] })
+  assert.deepEqual(page.data.form.images, ['https://cdn.example.com/a.jpg'], '拖进垃圾桶的那张被删除')
+  assert.equal(page.data.form.url, 'https://cdn.example.com/a.jpg')
+  assert.equal(page.data.photoImageCount, 1)
+  assert.ok(toasts.some(title => /已删除 1 张照片/.test(String(title))))
+
+  // 桶外松手：照片必须保留，只落定排序（这里拖动没换位，顺序不变）。
+  const kept = await openPhotoEditor(photoRecord())
+  kept.onImageLongPress({ currentTarget: { dataset: { index: 0 } } })
+  kept.imageDragRects = [
+    { left: 0, top: 0, width: 100, height: 100 },
+    { left: 0, top: 100, width: 100, height: 100 },
+  ]
+  kept.imageTrashRect = { left: 0, top: 600, width: 300, height: 120 }
+  kept.onImageDragMove({ touches: [{ clientX: 50, clientY: 40 }] })
+  assert.equal(kept.data.imageDragOverTrash, false)
+  kept.onImageDragEnd({ changedTouches: [{ clientX: 50, clientY: 40 }] })
+  assert.deepEqual(kept.data.form.images, ['https://cdn.example.com/a.jpg', 'https://cdn.example.com/b.jpg'], '桶外松手不删除')
+  assert.equal(kept.data.imageDragging, false)
+})
+
+test('拖动结束后短时间内不误触发预览', async () => {
+  const page = await openPhotoEditor(photoRecord())
+  page.onImageLongPress({ currentTarget: { dataset: { index: 0 } } })
+  page.onImageDragEnd({ changedTouches: [{ clientX: 10, clientY: 10 }] })
+  const before = previews.length
+  page.onPreviewImage({ currentTarget: { dataset: { index: 0 } } })
+  assert.equal(previews.length, before, '松手后补发的 tap 不应打开预览')
+})
+
+test('照片下方的上移 / 下移与删除按钮已从模板移除', () => {
+  const wxml = readFileSync(new URL('../miniprogram/pages/space-content-editor/index.wxml', import.meta.url), 'utf8')
+  const source = readFileSync(new URL('../miniprogram/pages/space-content-editor/index.js', import.meta.url), 'utf8')
+  assert.doesNotMatch(wxml, /image-cell-actions/, '图片下方按钮容器应删除')
+  assert.doesNotMatch(wxml, /image-mini-button/, '图标按钮应删除')
+  assert.doesNotMatch(wxml, /onMoveImage|onRemoveImage/, '按钮上的点击事件应删除')
+  assert.doesNotMatch(source, /onMoveImage|onRemoveImage/)
+  assert.doesNotMatch(readFileSync(new URL('../miniprogram/pages/space-content-editor/index.less', import.meta.url), 'utf8'), /image-mini-button|image-cell-actions/)
+  // 拖动态必须渲染屏幕下方的垃圾桶节点，JS 靠它的矩形判断是否删除。
+  assert.match(wxml, /class="image-trash \{\{imageDragOverTrash \? 'is-active' : ''\}\}"/)
 })
 
 test('长按拖动排序复用既有结构，仅一张时拒绝进入拖动', async () => {
@@ -347,24 +404,19 @@ test('预览图片使用整条笔记的 images 列表', async () => {
   assert.equal(previews[0].current, 'https://cdn.example.com/b.jpg')
 })
 
-/* -------------------- 详情：手势分层 -------------------- */
+/* -------------------- 详情：照片区域横滑（swiper） -------------------- */
 
 function createDetailPage(storedPhotos, index = 0) {
   currentPages = [{ route: 'pages/photo/photo' }, { route: 'pages/photo-detail/photo-detail' }]
   storage.set('photoDetailCollection', storedPhotos)
   const page = createInstance(detailOptions)
   page.pageUnloaded = false
-  page.scrollOffsetPx = 0
   page.applyCollection(storedPhotos, index)
   return page
 }
 
-function touchEvent(x, y) {
-  return { touches: [{ clientX: x, clientY: y }], changedTouches: [{ clientX: x, clientY: y }] }
-}
-
-function endEvent(x, y) {
-  return { touches: [], changedTouches: [{ clientX: x, clientY: y }] }
+function swipeEvent(current) {
+  return { detail: { current } }
 }
 
 const NOTE = {
@@ -381,136 +433,43 @@ const NOTE = {
 test('详情：一条笔记展示 images 全部图片与文字信息', () => {
   const page = createDetailPage([NOTE], 0)
   assert.deepEqual(page.data.images, NOTE.images)
-  assert.equal(page.data.currentImageUrl, NOTE.images[0])
-  assert.equal(page.data.imageIndicator, '1 / 3')
+  assert.equal(page.data.imageIndex, 0)
   assert.equal(page.data.photo.title, '春游')
   assert.equal(page.data.photos.length, 1, '仍是「多条笔记」集合结构')
-  assert.equal(page.data.preloadNextUrl, NOTE.images[1], '预加载笔记内相邻图片')
 })
 
 test('详情：旧单图记录回退为 [url]', () => {
   const legacy = { ...NOTE, images: undefined, imagesAbsent: true }
   const page = createDetailPage([legacy], 0)
   assert.deepEqual(page.data.images, ['https://cdn.example.com/a.jpg'])
-  assert.equal(page.data.imageIndicator, '1 / 1')
 })
 
-test('详情：横向拖动跟手位移 + 相邻图片跟手 + 页面滚动锁定', () => {
+test('详情：swiper 翻图只回写下标，照片列表与笔记不变', () => {
   const page = createDetailPage([NOTE], 0)
-  page.onDetailTouchStart(touchEvent(200, 400))
-  page.onDetailTouchMove(touchEvent(200 - 10, 402))
-  assert.equal(page.data.pageScrollEnabled, false, '判定为横向后锁定页面纵向滚动')
-
-  page.onDetailTouchMove(touchEvent(140, 404))
-  assert.equal(page.data.detailOffset, -60)
-  assert.equal(page.data.adjacentImageUrl, NOTE.images[1])
-  assert.equal(page.data.adjacentImageNumber, '2 / 3')
-  assert.equal(page.data.adjacentOffset, -60 + 375)
-  assert.equal(page.data.imageIndicator, '1 / 3', '未提交前张数指示不变')
-})
-
-test('详情：超过阈值切换下一张，settle 后更新张数指示并回顶', async () => {
-  const page = createDetailPage([NOTE], 0)
-  page.onDetailTouchStart(touchEvent(300, 400))
-  page.onDetailTouchMove(touchEvent(280, 400))
-  page.onDetailTouchMove(touchEvent(150, 400))
-  page.onDetailTouchEnd(endEvent(150, 400))
-  assert.equal(page.data.detailTransition, true)
-  await wait(320)
+  const photosBefore = page.data.photos
+  const photoBefore = page.data.photo
+  page.onImageChange(swipeEvent(1))
   assert.equal(page.data.imageIndex, 1)
-  assert.equal(page.data.imageIndicator, '2 / 3')
-  assert.equal(page.data.currentImageUrl, NOTE.images[1])
-  assert.equal(page.data.scrollTop, 0)
-  assert.equal(page.data.detailOffset, 0)
-  assert.equal(page.data.detailTransition, false)
+  assert.equal(page.data.photos, photosBefore, '翻图不重设 photos')
+  assert.equal(page.data.photo, photoBefore, '翻图不重设 photo')
+  page.onImageChange(swipeEvent(2))
+  assert.equal(page.data.imageIndex, 2)
 })
 
-test('详情：首尾边界按衰减位移回弹，不切到别的笔记', async () => {
+test('详情：越界 / 非法 current 被夹取，不崩也不串页', () => {
   const page = createDetailPage([NOTE], 0)
-  page.onDetailTouchStart(touchEvent(300, 400))
-  page.onDetailTouchMove(touchEvent(290, 400))
-  page.onDetailTouchMove(touchEvent(320, 400))
-  assert.equal(page.data.detailOffset, 20 * 0.28, '第一张右滑按 0.28 衰减')
-  assert.equal(page.data.adjacentImageUrl, '', '边界不预加载相邻笔记')
-  page.onDetailTouchEnd(endEvent(320, 400))
-  await wait(320)
+  page.onImageChange(swipeEvent(99))
+  assert.equal(page.data.imageIndex, 2)
+  page.onImageChange(swipeEvent(-5))
   assert.equal(page.data.imageIndex, 0)
-  assert.equal(page.data.detailOffset, 0)
-  assert.equal(page.data.photo.id, 9, '始终停留在同一笔记')
+  page.onImageChange({})
+  assert.equal(page.data.imageIndex, 0)
+  page.onImageChange(undefined)
+  assert.equal(page.data.imageIndex, 0)
+  assert.equal(page.data.photos.length, 1, '始终停留在同一笔记')
 })
 
-test('详情：左边缘右滑优先返回，行为保持（阈值内回弹、超过则返回相册）', async () => {
-  const page = createDetailPage([NOTE], 0)
-  page.onDetailTouchStart(touchEvent(4, 400))
-  page.onDetailTouchMove(touchEvent(40, 402))
-  assert.equal(page.data.backReveal, true, '边缘右滑判定为返回手势')
-  assert.equal(page.data.backDragging, true)
-  assert.equal(page.data.detailOffset, 36)
-  assert.equal(page.data.adjacentImageUrl, '', '返回手势不预加载下一张图片')
-  page.onDetailTouchEnd(endEvent(40, 402))
-  await wait(320)
-  assert.equal(page.data.backReveal, false, '未过阈值回弹复位')
-  assert.equal(page.data.detailOffset, 0)
-
-  const page2 = createDetailPage([NOTE], 0)
-  page2.onDetailTouchStart(touchEvent(4, 400))
-  page2.onDetailTouchMove(touchEvent(200, 400))
-  page2.onDetailTouchEnd(endEvent(200, 400))
-  await wait(320)
-  assert.ok(navigations.some(item => item.type === 'navigateBack'), '超过 30% 屏宽返回相册')
-})
-
-test('详情：纵向滚动阅读描述不触发横向切换', async () => {
-  const page = createDetailPage([NOTE], 1)
-  const before = { ...page.data }
-  page.onDetailTouchStart(touchEvent(300, 400))
-  page.onDetailTouchMove(touchEvent(304, 340))
-  assert.equal(page.data.pageScrollEnabled, true, '纵向手势不锁定滚动')
-  assert.equal(page.data.detailOffset, 0)
-  page.onDetailTouchEnd(endEvent(304, 340))
-  await wait(320)
-  assert.equal(page.data.imageIndex, before.imageIndex)
-  assert.equal(page.data.detailOffset, 0)
-})
-
-test('详情：touchcancel（无 changedTouches）只恢复滚动，不切换', () => {
-  const page = createDetailPage([NOTE], 0)
-  page.onDetailTouchStart(touchEvent(300, 400))
-  page.onDetailTouchMove(touchEvent(150, 400))
-  page.onDetailTouchEnd({ touches: [], changedTouches: [] })
-  assert.equal(page.data.pageScrollEnabled, true, 'touchcancel 必须恢复滚动')
-  assert.equal(page.data.currentIndex, 0, '不切到别的笔记')
-  assert.equal(page.data.imageIndex, 0, '笔记内图片不切换')
-  assert.equal(page.data.detailOffset, 0, '被打断的横向拖动必须复位，不能停在半滑状态')
-  assert.equal(page.data.adjacentImageUrl, '', '被打断后不再保留相邻图片')
-})
-
-test('详情：快速连续滑动忽略过期手势，定时器只有一个', async () => {
-  const page = createDetailPage([NOTE], 0)
-  page.onDetailTouchStart(touchEvent(300, 400))
-  page.onDetailTouchMove(touchEvent(150, 400))
-  page.onDetailTouchEnd(endEvent(150, 400))
-  const firstTimer = page.detailSwitchTimer
-  assert.ok(firstTimer, '第一次切换已进入动画')
-
-  // 动画期间的第二次手势必须被忽略
-  page.onDetailTouchStart(touchEvent(300, 400))
-  assert.equal(page.detailTouchStart, null, '未开始新手势，不覆盖进行中的切换')
-  await wait(320)
-  assert.equal(page.data.imageIndex, 1)
-  assert.equal(page.detailSwitchTimer, null)
-
-  // 复位未完成时的第三次手势同样被忽略
-  page.onDetailTouchStart(touchEvent(200, 400))
-  page.onDetailTouchMove(touchEvent(196, 400))
-  page.onDetailTouchEnd(endEvent(196, 400))
-  page.onDetailTouchStart(touchEvent(300, 400))
-  page.onDetailTouchMove(touchEvent(150, 400))
-  page.onDetailTouchEnd(endEvent(150, 400))
-  assert.ok(page.detailResetTimer || page.detailTouchStart === null, '复位期间不叠加新手势')
-})
-
-test('详情：touchmove 只更新轻量标量，不重设 photo / photos', () => {
+test('详情：同一页重复 change 不重复 setData', () => {
   const page = createDetailPage([NOTE], 0)
   const patches = []
   const original = page.setData
@@ -518,102 +477,93 @@ test('详情：touchmove 只更新轻量标量，不重设 photo / photos', () =
     patches.push(Object.keys(patch))
     original.call(page, patch, callback)
   }
-  page.onDetailTouchStart(touchEvent(300, 400))
-  page.onDetailTouchMove(touchEvent(285, 400))
-  page.onDetailTouchMove(touchEvent(240, 401))
-
-  assert.equal(patches.length >= 3, true)
-  const movePatches = patches.slice(1)
-  movePatches.forEach((keys, index) => {
-    assert.equal(keys.includes('photo'), false, `第 ${index + 1} 次 touchmove 不应重设 photo`)
-    assert.equal(keys.includes('photos'), false, `第 ${index + 1} 次 touchmove 不应重设 photos`)
-    assert.equal(keys.includes('images'), false, `第 ${index + 1} 次 touchmove 不应重设 images`)
-  })
-  // 方向判定的那次只翻转滚动锁，位移更新只带位移与相邻面板字段
-  assert.equal(movePatches[0].includes('pageScrollEnabled'), true, '方向判定那次只翻转滚动锁')
+  page.onImageChange(swipeEvent(1))
+  page.onImageChange(swipeEvent(1))
+  assert.equal(patches.length, 1)
 })
 
-test('详情：页面隐藏 / 卸载清理定时器与手势残留', async () => {
+test('详情：切页只更新轻量标量，不重设 photo / photos / images', () => {
   const page = createDetailPage([NOTE], 0)
-  page.onDetailTouchStart(touchEvent(4, 400))
-  page.onDetailTouchMove(touchEvent(200, 400))
-  page.onHide()
-  assert.equal(page.data.detailOffset, 0)
-  assert.equal(page.data.backReveal, false)
-  assert.equal(page.data.backDragging, false)
-  assert.equal(page.data.pageScrollEnabled, true)
-  assert.equal(page.data.detailTransition, false)
-  assert.equal(page.detailTouchStart, null)
+  const patches = []
+  const original = page.setData
+  page.setData = (patch, callback) => {
+    patches.push(Object.keys(patch))
+    original.call(page, patch, callback)
+  }
+  page.onImageChange(swipeEvent(1))
+  assert.equal(patches.length, 1)
+  assert.equal(patches[0].includes('photo'), false)
+  assert.equal(patches[0].includes('photos'), false)
+  assert.equal(patches[0].includes('images'), false)
+  assert.equal(patches[0].includes('imageIndex'), true)
+})
 
-  page.onDetailTouchStart(touchEvent(300, 400))
-  page.onDetailTouchMove(touchEvent(150, 400))
-  page.onDetailTouchEnd(endEvent(150, 400))
-  assert.ok(page.detailSwitchTimer)
+test('详情：卸载后忽略在途 swiper change', () => {
+  const page = createDetailPage([NOTE], 0)
+  page.onImageChange(swipeEvent(1))
+  assert.equal(page.data.imageIndex, 1)
   page.onUnload()
-  assert.equal(page.pageUnloaded, true)
-  assert.equal(page.detailSwitchTimer, null)
-  assert.equal(page.detailResetTimer, null)
-  await wait(320)
-  assert.equal(page.data.imageIndex, 0, '卸载后不再提交过期的图片切换')
+  page.onImageChange(swipeEvent(2))
+  assert.equal(page.data.imageIndex, 1, '卸载后不再提交翻图')
 })
 
-test('详情：返回手势提交后页面被隐藏，手势守卫不会残留锁死', async () => {
+test('详情：图片加载失败逐张标记，其它图片照常浏览', () => {
   const page = createDetailPage([NOTE], 0)
-  page.onDetailTouchStart(touchEvent(4, 400))
-  page.onDetailTouchMove(touchEvent(200, 400))
-  page.onDetailTouchEnd(endEvent(200, 400))
-  assert.equal(page.detailBackCommitting, true, '提交返回')
-  // 模拟 navigateBack 失败 / 页面只是隐藏而没有销毁
-  page.onHide()
-  assert.equal(page.detailBackCommitting, false, 'onHide 必须清掉返回提交标记')
-  page.onDetailTouchStart(touchEvent(300, 400))
-  assert.deepEqual(page.detailTouchStart, { x: 300, y: 400 }, '隐藏后重新进入仍可正常开始手势')
+  page.onImageError({ currentTarget: { dataset: { index: 1 } } })
+  assert.equal(page.data.failedMap[1], true)
+  assert.equal(page.data.failedMap[0], undefined)
+  assert.equal(page.data.imageError, false, '失败的不是当前这张')
+  page.onImageChange(swipeEvent(1))
+  assert.equal(page.data.imageError, true, '切到失败的那张才置占位')
+  page.onImageChange(swipeEvent(2))
+  assert.equal(page.data.imageError, false, '切走后复位')
+  assert.equal(page.data.failedMap[1], true, '失败标记保留')
 })
 
-test('详情：重新进入页面（onShow）复位残留位移并释放手势锁', async () => {
+test('详情：重复的 error 事件只 setData 一次', () => {
   const page = createDetailPage([NOTE], 0)
-  // 模拟「隐藏时正处在回弹过渡中」的残影：位移非 0、过渡开启、返回遮罩露出
-  page.detailOffsetCommitted = 999
-  page.detailBackCommitting = true
-  page.detailSwitchTimer = setTimeout(() => {}, 5000)
-  page.setData({
-    detailOffset: 88,
-    adjacentOffset: 120,
-    adjacentImageUrl: 'https://cdn.example.com/stale.jpg',
-    adjacentImageNumber: '9 / 9',
-    detailTransition: true,
-    backReveal: true,
-    backDragging: true,
-    pageScrollEnabled: false,
-  })
-  const staleTimer = page.detailSwitchTimer
-  page.onShow()
-
-  assert.equal(page.data.detailOffset, 0, '位移必须归零')
-  assert.equal(page.data.adjacentOffset, 0)
-  assert.equal(page.data.adjacentImageUrl, '')
-  assert.equal(page.data.adjacentImageNumber, '')
-  assert.equal(page.data.detailTransition, false)
-  assert.equal(page.data.backReveal, false)
-  assert.equal(page.data.backDragging, false)
-  assert.equal(page.data.pageScrollEnabled, true, '纵向滚动必须恢复')
-  assert.equal(page.detailSwitchTimer, null, '过期定时器被清掉')
-  assert.equal(page.detailBackCommitting, false)
-  assert.equal(page.detailOffsetCommitted, 0)
-  // 短定时器已被清除，不会再触发未清理的回调
-  await wait(30)
-  assert.equal(page.data.imageIndex, 0)
-  clearTimeout(staleTimer)
-
-  page.onDetailTouchStart(touchEvent(300, 400))
-  assert.deepEqual(page.detailTouchStart, { x: 300, y: 400 }, '回来后仍能正常开始新手势')
+  const patches = []
+  const original = page.setData
+  page.setData = (patch, callback) => {
+    patches.push(Object.keys(patch))
+    original.call(page, patch, callback)
+  }
+  page.onImageError({ currentTarget: { dataset: { index: 0 } } })
+  page.onImageError({ currentTarget: { dataset: { index: 0 } } })
+  assert.equal(patches.length, 1)
 })
 
-test('详情：图片加载失败置占位标记，切换后自动复位', () => {
+test('详情：预览原图从当前笔记的 images 列表开始', () => {
   const page = createDetailPage([NOTE], 0)
-  page.onImageError()
-  assert.equal(page.data.imageError, true)
-  page.applyImage(1, false)
-  assert.equal(page.data.imageError, false)
-  assert.equal(page.data.currentImageUrl, NOTE.images[1])
+  page.onImageChange(swipeEvent(1))
+  page.previewImage({ currentTarget: { dataset: { index: 1 } } })
+  assert.equal(previews.length, 1)
+  assert.deepEqual(previews[0].urls, NOTE.images)
+  assert.equal(previews[0].current, NOTE.images[1])
+
+  page.previewImage({})
+  assert.equal(previews[1].current, NOTE.images[1], '无 dataset 时用当前下标')
+})
+
+test('详情：模板只有照片区域可滑动，且只保留 1/9 式计数', async () => {
+  const { readFileSync } = await import('node:fs')
+  const wxml = readFileSync(new URL('../miniprogram/pages/photo-detail/photo-detail.wxml', import.meta.url), 'utf8')
+  assert.ok(/<swiper[\s\S]*class="photo-swiper"[\s\S]*bindchange="onImageChange"/.test(wxml), '照片区域由 swiper 承载')
+  assert.match(wxml, /\{\{imageIndex \+ 1\}\}\/\{\{images\.length\}\}/, '计数为「当前/总数」')
+  assert.equal(/bindtouchstart|bindtouchmove|bindtouchend/.test(wxml), false, '页面级手势已移除')
+  assert.equal(/scroll-top="\{\{scrollTop\}\}"/.test(wxml), false, '页面级位移动画已移除')
+  assert.equal(/左右滑动换图|点击查看原图|照片\s*\{\{/.test(wxml), false, '图片周围不再有文字提示')
+})
+
+/* -------------------- 详情：返回与卸载 -------------------- */
+
+test('详情：返回相册优先 navigateBack，栈底按相册页重建', () => {
+  const page = createDetailPage([NOTE], 0)
+  navigations.length = 0
+  page.backToAlbum()
+  assert.ok(navigations.some(item => item.type === 'navigateBack'))
+
+  currentPages = [{ route: 'pages/photo-detail/photo-detail' }]
+  page.backToAlbum()
+  assert.ok(navigations.some(item => item.type === 'reLaunch' && item.url === '/pages/photo/photo'))
 })

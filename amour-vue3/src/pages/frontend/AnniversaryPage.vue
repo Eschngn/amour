@@ -18,8 +18,30 @@
 
             <div class="mt-7 flex items-center gap-4">
               <div class="flex -space-x-2" aria-label="我们的头像">
-                <CoupleAvatar name="HE" fallback="HE" label="发起人的头像" class="h-10 w-10 border-2 border-white text-[11px] shadow-sm" />
-                <CoupleAvatar name="SHE" fallback="SHE" label="另一半的头像" class="h-10 w-10 border-2 border-white text-[11px] shadow-sm" />
+                <CoupleAvatar
+                  :src="creatorMember?.avatar || ''"
+                  :name="creatorName"
+                  fallback="HE"
+                  :label="`${creatorName}的头像`"
+                  class="h-10 w-10 border-2 border-white text-[11px] shadow-sm"
+                />
+                <button
+                  v-if="isSpaceWaiting"
+                  type="button"
+                  class="flex h-10 w-10 items-center justify-center rounded-full border-2 border-dashed border-[#d8a1aa] bg-[#fff9f8] text-lg font-semibold leading-none text-rose-500 shadow-sm transition hover:bg-rose-50 hover:text-rose-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 focus-visible:ring-offset-2"
+                  aria-label="邀请另一半加入"
+                  @click="goToInvitePartner"
+                >
+                  +
+                </button>
+                <CoupleAvatar
+                  v-else
+                  :src="partnerMember?.avatar || ''"
+                  :name="partnerName"
+                  fallback="SHE"
+                  :label="`${partnerName}的头像`"
+                  class="h-10 w-10 border-2 border-white text-[11px] shadow-sm"
+                />
               </div>
               <div class="min-w-0 text-sm">
                 <p class="font-semibold text-rose-900">相伴第 {{ togetherDays }} 天</p>
@@ -197,6 +219,7 @@
 
 <script setup>
 import { computed, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import {
   ArrowLeft,
   ArrowRight,
@@ -214,7 +237,28 @@ import {
   softenHexColor,
   themeBorderColor,
 } from '@/utils/themeColor'
+import { useFrontendSpace } from '@/composables/useFrontendSpace'
 import api from '@/axios'
+
+const router = useRouter()
+const { spaceStatus, isSpaceWaiting } = useFrontendSpace()
+
+const spaceMembers = computed(() => (
+  Array.isArray(spaceStatus.value?.members) ? spaceStatus.value.members : []
+))
+const creatorMember = computed(() => (
+  spaceMembers.value.find(member => Number(member.memberRole) === 1) || spaceMembers.value[0] || null
+))
+const partnerMember = computed(() => (
+  spaceMembers.value.find(member => Number(member.memberRole) === 2) || spaceMembers.value[1] || null
+))
+const creatorName = computed(() => creatorMember.value?.displayName?.trim() || 'HE')
+const partnerName = computed(() => partnerMember.value?.displayName?.trim() || 'SHE')
+
+/** 与“我的情侣空间”首页一致：另一半未绑定时点击加号进入邀请区。 */
+function goToInvitePartner() {
+  router.push({ name: 'space-setup', hash: '#space-invite-partner' })
+}
 
 const DAY_MS = 86_400_000
 const today = startOfDay(new Date())

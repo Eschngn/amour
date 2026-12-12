@@ -235,6 +235,8 @@ function buildHomeForm(home) {
     // 平台默认图只用于展示，不写回空间配置；否则一次无关保存会把默认图固化进用户空间。
     heroPhoto1: source.heroPhoto1Source === 'config' ? (source.heroPhoto1 || '') : '',
     heroPhoto2: source.heroPhoto2Source === 'config' ? (source.heroPhoto2 || '') : '',
+    // 空间封面直接来自 couple_space.cover_image，不参与平台默认图回退。
+    coverImage: trimText(source.coverImage),
   }
 }
 

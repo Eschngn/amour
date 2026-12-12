@@ -19,6 +19,16 @@ function saveSpaceHome(payload) {
   return post('/space/home/save', payload || {})
 }
 
+/**
+ * 设置 / 更换空间封面照片。
+ *
+ * 只写 couple_space.cover_image，不会像 saveSpaceHome 那样一起覆盖
+ * 空间名称、简介与恋爱开始时间；传空字符串表示清除封面。
+ */
+function saveSpaceCover(payload) {
+  return post('/space/home/cover/save', payload || {})
+}
+
 /* -------------------- 图片上传 -------------------- */
 
 /** 返回后端 UploadImageRspVO（{ url }）。 */
@@ -197,6 +207,7 @@ function resubmitSpaceReview() {
 module.exports = {
   querySpaceHome,
   saveSpaceHome,
+  saveSpaceCover,
   uploadSpaceImage,
   fetchStoryChapters,
   saveStoryChapter,

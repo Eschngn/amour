@@ -125,6 +125,9 @@ function selectedIndex(options, value, key) {
 
 const MAX_PHOTO_IMAGES = rules.MAX_PHOTO_IMAGES || 9
 
+/** 垃圾桶命中区域外扩的像素：拖到边缘也算落进桶里，避免必须精确到桶中心。 */
+const TRASH_HIT_PADDING = 16
+
 /** 多选图片：优先 chooseMedia，降级 chooseImage；失败 / 取消都解析为空数组。 */
 function pickImagePaths(count) {
   const limit = Math.max(1, Number(count) || 1)
@@ -185,6 +188,23 @@ function resolveRectIndex(rects, x, y) {
   return nearest
 }
 
+/** 判断触点是否落在矩形内；padding 为向外放宽的像素，垃圾桶需要在边缘也好命中。 */
+function isPointInRect(rect, x, y, padding) {
+  if (!rect) return false
+  const left = Number(rect.left)
+  const top = Number(rect.top)
+  const width = Number(rect.width)
+  const height = Number(rect.height)
+  const pointX = Number(x)
+  const pointY = Number(y)
+  if (![left, top, width, height, pointX, pointY].every(Number.isFinite)) return false
+  const pad = Number.isFinite(Number(padding)) ? Number(padding) : 0
+  return pointX >= left - pad
+    && pointX <= left + width + pad
+    && pointY >= top - pad
+    && pointY <= top + height + pad
+}
+
 function reorderImages(list, from, to) {
   const source = Array.isArray(list) ? list.slice() : []
   const start = Number(from)
@@ -224,6 +244,10 @@ Page({
     imageDragging: false,
     imageDragFrom: -1,
     imageDragTo: -1,
+    // 浮起那张照片跟手的位移样式，以及拖动中是否已落到垃圾桶上（高亮提示）
+    imageDragGhostStyle: '',
+    imageDragGhostUrl: '',
+    imageDragOverTrash: false,
     formError: '',
     blockedReason: '',
     chapterOptions: [],
@@ -269,10 +293,19 @@ Page({
 
   /** 清空拖动排序的临时状态，并把 imageDragging 复位为 false。 */
   resetImageDragState() {
+    this.imageDragEndedAt = Date.now()
     this.imageDragRects = []
     this.imageDragSnapshot = null
+    this.imageTrashRect = null
     if (!this.data.imageDragging) return
-    this.setData({ imageDragging: false, imageDragFrom: -1, imageDragTo: -1 })
+    this.setData({
+      imageDragging: false,
+      imageDragFrom: -1,
+      imageDragTo: -1,
+      imageDragGhostStyle: '',
+      imageDragGhostUrl: '',
+      imageDragOverTrash: false,
+    })
   },
 
   async bootstrap() {
@@ -714,14 +747,10 @@ Page({
     this.markDirty()
   },
 
-  onRemoveImage(event) {
-    if (this.data.uploading) return
-    const index = Number(event.currentTarget.dataset.index)
-    if (!Number.isInteger(index) || index < 0) return
-    this.removePhotoImage(index, false)
-  },
-
   onPreviewImage(event) {
+    // 拖动刚结束时浏览器仍可能补一个 tap，这里挡掉，避免误开预览。
+    if (this.data.imageDragging) return
+    if (Date.now() - (this.imageDragEndedAt || 0) < 400) return
     const images = Array.isArray(this.data.form.images) ? this.data.form.images : []
     if (!images.length) return
     const index = Number(event.currentTarget.dataset.index) || 0
@@ -729,19 +758,8 @@ Page({
     wx.previewImage({ current, urls: images.slice() })
   },
 
-  /** 备用排序入口：长按拖动之外，上移 / 下移按钮同样可以调整顺序（触控无障碍）。 */
-  onMoveImage(event) {
-    if (this.data.uploading || this.data.imageDragging) return
-    const index = Number(event.currentTarget.dataset.index)
-    const direction = String(event.currentTarget.dataset.direction || '')
-    const images = Array.isArray(this.data.form.images) ? this.data.form.images : []
-    if (!Number.isInteger(index) || index < 0 || index >= images.length) return
-    const target = direction === 'up' ? index - 1 : index + 1
-    if (target < 0 || target >= images.length) return
-    this.applyImageOrder(reorderImages(images, index, target))
-  },
-
   applyImageOrder(list) {
+    this.imageDragEndedAt = Date.now()
     const images = Array.isArray(list) ? list.slice() : []
     this.setData({
       'form.images': images,
@@ -749,11 +767,14 @@ Page({
       imageDragging: false,
       imageDragFrom: -1,
       imageDragTo: -1,
+      imageDragGhostStyle: '',
+      imageDragGhostUrl: '',
+      imageDragOverTrash: false,
     })
     this.markDirty()
   },
 
-  /** 长按缩略图进入拖动排序；只拖动本笔记内的图片顺序，不影响其他字段。 */
+  /** 长按缩略图进入拖动排序 / 拖入垃圾桶删除；只影响本笔记的图片数组，不动其他字段。 */
   onImageLongPress(event) {
     if (this.data.imageDragging || this.data.uploading) return
     const images = Array.isArray(this.data.form.images) ? this.data.form.images : []
@@ -765,8 +786,19 @@ Page({
     if (!Number.isInteger(index) || index < 0 || index >= images.length) return
     this.imageDragSnapshot = images.slice()
     this.imageDragRects = []
-    this.setData({ imageDragging: true, imageDragFrom: index, imageDragTo: index })
-    this.measureImageRects()
+    this.imageTrashRect = null
+    // 先渲染出垃圾桶与浮起态，再在回调里量尺寸：垃圾桶是随拖动态才出现的节点。
+    this.setData({
+      imageDragging: true,
+      imageDragFrom: index,
+      imageDragTo: index,
+      imageDragGhostStyle: '',
+      imageDragGhostUrl: images[index] || '',
+      imageDragOverTrash: false,
+    }, () => {
+      if (this.pageDisposed || !this.data.imageDragging) return
+      this.measureImageRects()
+    })
     if (typeof wx.vibrateShort === 'function') {
       try {
         wx.vibrateShort({ type: 'light' })
@@ -776,52 +808,141 @@ Page({
     }
   },
 
+  /** 量缩略图槽位与垃圾桶矩形：槽位用于换算落点下标，垃圾桶用于判定是否删除。 */
   measureImageRects() {
     if (typeof wx === 'undefined' || typeof wx.createSelectorQuery !== 'function') return
     try {
       const query = wx.createSelectorQuery().in(this)
       if (!query || typeof query.selectAll !== 'function') return
-      const selector = query.selectAll('.image-cell')
-      if (!selector || typeof selector.boundingClientRect !== 'function') return
-      selector.boundingClientRect((rects) => {
-        if (!this.data.imageDragging || !Array.isArray(rects)) return
-        this.imageDragRects = rects
-      })
+      const cells = query.selectAll('.image-cell')
+      if (cells && typeof cells.boundingClientRect === 'function') {
+        cells.boundingClientRect((rects) => {
+          if (this.pageDisposed || !this.data.imageDragging || !Array.isArray(rects)) return
+          this.imageDragRects = rects
+          // 量到尺寸后先把浮起照片摆到原槽位，避免长按刚触发时它出现在屏幕左上角。
+          if (!this.data.imageDragGhostStyle) {
+            const rect = rects[Number(this.data.imageDragFrom)]
+            if (rect) {
+              const centerX = Number(rect.left) + Number(rect.width) / 2
+              const centerY = Number(rect.top) + Number(rect.height) / 2
+              const style = this.buildImageGhostStyle(centerX, centerY)
+              if (style) this.setData({ imageDragGhostStyle: style })
+            }
+          }
+        })
+      }
+      if (typeof query.select === 'function') {
+        const trash = query.select('.image-trash')
+        if (trash && typeof trash.boundingClientRect === 'function') {
+          trash.boundingClientRect((rect) => {
+            if (!this.data.imageDragging) return
+            this.imageTrashRect = rect || null
+          })
+        }
+      }
       query.exec()
     } catch (error) {
       this.imageDragRects = []
+      this.imageTrashRect = null
     }
+  },
+
+  /** 触点是否落在垃圾桶上；外扩 TRASH_HIT_PADDING 像素，边缘也容易命中。 */
+  isOverTrash(x, y) {
+    if (!this.imageTrashRect) return false
+    return isPointInRect(this.imageTrashRect, x, y, TRASH_HIT_PADDING)
+  },
+
+  /**
+   * 浮起照片的跟手定位：拖动层是 position: fixed 的独立节点，直接用触点的视口坐标
+   * 定位并把中心对齐手指，所以移到列表外（垃圾桶方向）也不会被 scroll-view 裁掉。
+   */
+  buildImageGhostStyle(x, y) {
+    const rects = Array.isArray(this.imageDragRects) ? this.imageDragRects : []
+    const rect = rects[0]
+    const width = rect ? Number(rect.width) : 0
+    const height = rect ? Number(rect.height) : 0
+    if (!(width > 0) || !(height > 0)) return ''
+    const left = Math.round(Number(x) * 100) / 100
+    const top = Math.round(Number(y) * 100) / 100
+    if (!Number.isFinite(left) || !Number.isFinite(top)) return ''
+    return `left: ${left}px; top: ${top}px; width: ${width}px; height: ${height}px;`
   },
 
   onImageDragMove(event) {
     if (!this.data.imageDragging) return
     const touch = event.touches && event.touches[0]
     if (!touch) return
-    const target = resolveRectIndex(this.imageDragRects, touch.clientX, touch.clientY)
-    if (target < 0 || target === Number(this.data.imageDragTo)) return
-    const snapshot = this.imageDragSnapshot || []
-    const next = reorderImages(snapshot, Number(this.data.imageDragFrom), target)
-    this.setData({
-      'form.images': next,
-      imageDragTo: target,
-      'form.url': next[0] || '',
-    })
+    const x = Number(touch.clientX)
+    const y = Number(touch.clientY)
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return
+    const patch = { imageDragOverTrash: this.isOverTrash(x, y) }
+    const target = resolveRectIndex(this.imageDragRects, x, y)
+    const currentTo = Number(this.data.imageDragTo)
+    if (target >= 0 && target !== currentTo) {
+      const snapshot = this.imageDragSnapshot || []
+      const next = reorderImages(snapshot, Number(this.data.imageDragFrom), target)
+      patch['form.images'] = next
+      patch['form.url'] = next[0] || ''
+      patch.imageDragTo = target
+    }
+    patch.imageDragGhostStyle = this.buildImageGhostStyle(x, y)
+    this.setData(patch)
   },
 
+  /** 松手：落在垃圾桶上删除这张，否则只落定排序。 */
   onImageDragEnd(event) {
     if (!this.data.imageDragging) return
     const snapshot = this.imageDragSnapshot || []
-    const touch = event && event.changedTouches && event.changedTouches[0]
-    const fallback = Number(this.data.imageDragTo)
-    const target = touch
-      ? resolveRectIndex(this.imageDragRects, touch.clientX, touch.clientY)
-      : fallback
     const from = Number(this.data.imageDragFrom)
+    const touch = event && event.changedTouches && event.changedTouches[0]
+    const x = touch ? Number(touch.clientX) : NaN
+    const y = touch ? Number(touch.clientY) : NaN
+    const droppedOnTrash = touch && Number.isFinite(x) && Number.isFinite(y)
+      ? this.isOverTrash(x, y)
+      : Boolean(this.data.imageDragOverTrash)
+    const fallback = Number(this.data.imageDragTo)
+    const target = touch && Number.isFinite(x) && Number.isFinite(y)
+      ? resolveRectIndex(this.imageDragRects, x, y)
+      : fallback
     const resolved = target < 0 ? fallback : target
-    const next = reorderImages(snapshot, from, resolved)
     this.imageDragSnapshot = null
     this.imageDragRects = []
+    this.imageTrashRect = null
+    if (droppedOnTrash) {
+      this.dropImageToTrash(snapshot, from)
+      return
+    }
+    const next = reorderImages(snapshot, from, resolved)
+    const unchanged = next.length === snapshot.length
+      && next.every((item, position) => item === snapshot[position])
+    if (unchanged) {
+      // 只是长按没拖动：复位即可，不该把页面标记成脏数据。
+      this.resetImageDragState()
+      return
+    }
     this.applyImageOrder(next)
+  },
+
+  /** 从快照里移除被拖进垃圾桶的那张，顺序与封面随之更新。 */
+  dropImageToTrash(snapshot, from) {
+    this.imageDragEndedAt = Date.now()
+    const images = (Array.isArray(snapshot) ? snapshot : [])
+      .filter((item, position) => position !== Number(from))
+    this.setData({
+      'form.images': images,
+      'form.url': images[0] || '',
+      photoImageCount: images.length,
+      photoCanAdd: Math.max(0, MAX_PHOTO_IMAGES - images.length),
+      imageDragging: false,
+      imageDragFrom: -1,
+      imageDragTo: -1,
+      imageDragGhostStyle: '',
+      imageDragGhostUrl: '',
+      imageDragOverTrash: false,
+    })
+    this.markDirty()
+    wx.showToast({ title: '已删除 1 张照片', icon: 'none' })
   },
 
   onImageTouchEnd(event) {

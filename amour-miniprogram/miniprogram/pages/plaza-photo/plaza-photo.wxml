@@ -43,33 +43,38 @@
     </view>
 
     <block wx:elif="{{photo}}">
-      <view class="photo-stage" bindtouchstart="onTouchStart" bindtouchend="onTouchEnd">
-        <view
-          class="photo-slide"
-          bindtap="onPreviewImage"
-          hover-class="stage-hover"
-          aria-role="button"
-          aria-label="预览原图 {{photo.title}}"
+      <!-- 只有照片区域响应左右滑动：swiper 自身承载翻图与滑动动画，
+           页面、标题与文字区域保持不动，不参与任何位移。 -->
+      <view class="photo-stage">
+        <swiper
+          class="photo-swiper"
+          current="{{imageIndex}}"
+          bindchange="onSwiperChange"
+          duration="240"
+          easing-function="easeOut"
+          circular="{{false}}"
         >
-          <image
-            wx:if="{{!imageFailed}}"
-            class="detail-image"
-            src="{{imageUrls[imageIndex] || photo.url}}"
-            mode="aspectFit"
-            data-index="{{index}}"
-            binderror="onPhotoError"
-          ></image>
-          <view wx:else class="image-fallback">
-            <text class="image-fallback-mark">♡</text>
-            <text class="image-fallback-text">图片加载失败</text>
-          </view>
-        </view>
-        <view class="image-toolbar">
-          <text wx:if="{{imageUrls.length > 1 && photos.length > 1}}">第 {{index + 1}} / {{photos.length}} 篇 · {{imageIndex + 1}} / {{imageUrls.length}}</text>
-          <text wx:elif="{{imageUrls.length > 1}}">{{imageIndex + 1}} / {{imageUrls.length}}</text>
-          <text wx:else>{{index + 1}} / {{photos.length}}</text>
-          <text>点击查看原图</text>
-        </view>
+          <swiper-item wx:for="{{imageUrls}}" wx:key="*this" class="photo-slide">
+            <image
+              wx:if="{{!failedMap[index]}}"
+              class="detail-image"
+              src="{{item}}"
+              mode="aspectFit"
+              data-index="{{index}}"
+              bindtap="onPreviewImage"
+              hover-class="stage-hover"
+              aria-role="button"
+              aria-label="预览原图 {{photo.title}} 第 {{index + 1}} 张"
+              binderror="onPhotoError"
+            ></image>
+            <view wx:else class="image-fallback">
+              <text class="image-fallback-mark">♡</text>
+              <text class="image-fallback-text">图片加载失败</text>
+            </view>
+          </swiper-item>
+        </swiper>
+        <!-- 只保留「当前第几张 / 总数」，随滑动实时更新 -->
+        <view wx:if="{{imageUrls.length > 1}}" class="image-indicator">{{imageIndex + 1}}/{{imageUrls.length}}</view>
       </view>
 
       <view class="detail-content">
@@ -91,10 +96,6 @@
         </view>
         <text wx:if="{{photo.description}}" class="photo-description">{{photo.description}}</text>
         <text wx:else class="photo-description is-muted">这张照片还没有写下描述。</text>
-      </view>
-
-      <view wx:if="{{imageUrls.length > 1 || photos.length > 1}}" class="switch-bar">
-        <text class="switch-hint">{{imageUrls.length > 1 ? '左右轻扫浏览这篇笔记的图片' : '左右轻扫切换照片'}}</text>
       </view>
 
       <view class="back-section">

@@ -19,6 +19,8 @@ const rules = require('../../utils/space-content-rules')
 const MESSAGE_PAGE_SIZE = 8
 const PHOTO_PAGE_SIZE = 10
 const SPACE_CONTENT_EDITOR_ROUTE = '/pages/space-content-editor/index'
+// 松手落位动画时长（毫秒），与 index.less 中 .is-drag-landing 的过渡时长保持一致。
+const DRAG_LANDING_DURATION = 200
 
 const EMPTY_HOME_FORM = {
   spaceName: '',
@@ -28,6 +30,7 @@ const EMPTY_HOME_FORM = {
   girlName: '',
   heroPhoto1: '',
   heroPhoto2: '',
+  coverImage: '',
 }
 
 function formatDateTime(value, showTime) {
@@ -94,6 +97,10 @@ Page(withPageViewTracking({
     dragFromIndex: -1,
     dragToIndex: -1,
     dragListSnapshot: null,
+    /* 拖动排序纯视觉状态：列表数据在拖动过程中不重排，只按行写位移与类名，
+       松手落位后才写回新顺序，避免实时重排带来的跳变与闪烁。 */
+    dragRowStyles: [],
+    dragRowClasses: [],
     sortSaving: false,
     deleting: false,
     /* 删除/排序失败的操作类错误：anchor 标记属于哪个列表，展示在对应列表正下方，
@@ -119,6 +126,11 @@ Page(withPageViewTracking({
     /** 首页保存成功但全局空间状态刷新失败：只提示并允许重试同步，不重复提交保存 */
     homeSyncError: '',
     homeSyncing: false,
+    /** 空间封面照片：独立于首页表单单独保存（只写 couple_space.cover_image） */
+    coverSaving: false,
+    coverError: '',
+    /** 封面草稿与服务端已确认值是否不同，决定「保存封面」是否可点 */
+    coverDirty: false,
 
     /* 故事 */
     storyLoading: true,
@@ -210,6 +222,10 @@ Page(withPageViewTracking({
     this.pageDisposed = true
     if (typeof this.unsubscribe === 'function') this.unsubscribe()
     this.unsubscribe = undefined
+    if (this.dragLandingTimer) {
+      clearTimeout(this.dragLandingTimer)
+      this.dragLandingTimer = null
+    }
   },
 
   /* ===================== 状态与导航 ===================== */
@@ -539,7 +555,7 @@ Page(withPageViewTracking({
       try {
         const url = await api.uploadSpaceImage(filePath)
         if (this.pageDisposed) return
-        this.setData({ [`${form}.${field}`]: url })
+        this.setData({ [`${form}.${field}`]: url }, () => this.syncCoverDirty())
         this.markDirty()
         wx.showToast({ title: '图片已上传', icon: 'success' })
       } catch (error) {
@@ -584,7 +600,7 @@ Page(withPageViewTracking({
     const form = String(dataset.form || '')
     const field = String(dataset.field || '')
     if (!form || !field) return
-    this.setData({ [`${form}.${field}`]: '' })
+    this.setData({ [`${form}.${field}`]: '' }, () => this.syncCoverDirty())
     this.markDirty()
   },
 
@@ -601,7 +617,7 @@ Page(withPageViewTracking({
         homeLoading: false,
         homeLoaded: true,
         homeForm: form,
-      })
+      }, () => this.syncCoverDirty())
       this.clearDraft()
     } catch (error) {
       if (this.pageDisposed) return
@@ -622,11 +638,88 @@ Page(withPageViewTracking({
     })
   },
 
+  /**
+   * 封面草稿是否与已确认值不同。
+   *
+   * `homeBaselineForm.coverImage` 只在 loadHome / 保存成功后更新，
+   * 因此这里比较的是「用户刚选的封面」与「服务端已有封面」。
+   */
+  syncCoverDirty() {
+    const current = String((this.data.homeForm && this.data.homeForm.coverImage) || '').trim()
+    const baseline = String((this.homeBaselineForm && this.homeBaselineForm.coverImage) || '').trim()
+    const dirty = current !== baseline
+    if (this.data.coverDirty !== dirty) this.setData({ coverDirty: dirty })
+  },
+
+  /**
+   * 单独保存空间封面照片。
+   *
+   * 不复用 onSaveHome：首页保存会把空间名称 / 简介 / 恋爱开始时间一并覆盖，
+   * 而换封面不应顺带提交用户还没改完的其它字段。这里只调
+   * POST /space/home/cover/save，传空字符串表示清除封面。
+   */
+  async onSaveCover() {
+    if (!this.data.canEditContent || this.data.coverSaving) return
+    if (this.data.homeUploadingField === 'coverImage') {
+      this.setData({ coverError: '封面正在上传，请等上传完成后再保存' })
+      return
+    }
+    if (!this.data.coverDirty) return
+    const coverImage = String((this.data.homeForm && this.data.homeForm.coverImage) || '').trim()
+    this.setData({ coverSaving: true, coverError: '' })
+    try {
+      const result = await api.saveSpaceCover({ coverImage })
+      if (this.pageDisposed) return
+      const saved = String((result && result.coverImage) || '').trim()
+      this.homeBaselineForm = { ...(this.homeBaselineForm || {}), coverImage: saved }
+      // 保存成功后同步全局空间状态（封面也出现在 SpaceStatusVO 中）；
+      // 同步失败只提示，不把已成功的保存说成失败，也不重发保存。
+      this.syncCoverStateAfterSave()
+      this.setData({
+        coverSaving: false,
+        coverError: '',
+        'homeForm.coverImage': saved,
+        coverDirty: false,
+      })
+      const pendingReview = Boolean(result && (
+        result.reviewStatus === 'PENDING'
+        || result.reviewPending === true
+      ))
+      wx.showToast({ title: pendingReview ? '封面已提交审核' : '封面已保存', icon: 'success' })
+    } catch (error) {
+      if (this.pageDisposed) return
+      this.setData({
+        coverSaving: false,
+        coverError: this.handleContentError(error, '封面保存失败，请稍后重试'),
+      })
+    }
+  },
+
+  /**
+   * 封面保存成功后的全局状态同步。
+   *
+   * 与写请求严格分开：只刷新 /space/status，失败时提示可重试，
+   * 绝不重复提交 /space/home/cover/save。
+   */
+  async syncCoverStateAfterSave() {
+    try {
+      await sessionState.refreshAfterSpaceChange('space-studio:cover-saved')
+    } catch (error) {
+      if (this.pageDisposed) return
+      this.setData({ homeSyncError: '封面已保存，状态同步失败' })
+    }
+  },
+
   async onSaveHome() {
     if (!this.data.canEditContent || this.data.homeSaving) return
     // 上传期间保存会把旧地址写回服务端，这里直接阻止并提示等待。
     if (this.data.homeUploadingField) {
       this.setData({ homeError: '图片正在上传，请等上传完成后再保存' })
+      return
+    }
+    // 封面不在首页保存的 payload 里，保存首页会把封面草稿还原成服务端值，这里先拦住。
+    if (this.data.coverDirty) {
+      this.setData({ homeError: '封面照片有未保存的修改，请先点「保存封面」' })
       return
     }
     const validationError = rules.validateHomeForm(this.data.homeForm)
@@ -646,7 +739,7 @@ Page(withPageViewTracking({
         homeSaving: false,
         homeForm: nextForm,
         feedback: null,
-      })
+      }, () => this.syncCoverDirty())
       this.clearDraft()
       // 与其他内容编辑页保持一致：轻提示反馈后立即返回上一级，不阻塞用户操作。
       const pendingReview = Boolean(result && (
@@ -932,6 +1025,39 @@ Page(withPageViewTracking({
     this.setData({ [key]: list, dragToIndex: toIndex })
   },
 
+  /**
+   * 拖动中的行位移：拖动期间列表数据不重排，只给每一行写 translateY 与类名。
+   * 被拖项严格跟手并放大浮起（.is-drag-active 无过渡），其余项整行让位（.is-drag-animated 带过渡）。
+   * 位移写在 .swipe-row 上而不是 .swipe-content 上，避免和左滑的 translateX 互相覆盖，
+   * 也因此不会出现 wx:key 节点复用导致的跳变与闪烁。
+   */
+  computeDragRowLayout(from, to, followOffset) {
+    const layout = { styles: [], classes: [] }
+    const list = this.data.dragListSnapshot || []
+    const count = Array.isArray(list) ? list.length : 0
+    if (!count || !Number.isInteger(from)) return layout
+    const rowHeight = Math.max(32, Number(this.dragRowHeight) || 88)
+    const follow = Number(followOffset) || 0
+    for (let index = 0; index < count; index += 1) {
+      let offset = 0
+      let lift = ''
+      let className = 'is-drag-animated'
+      if (index === from) {
+        // 被拖项直接跟手：位移等于手指相对按下点的位移，并放大浮起。
+        offset = follow
+        lift = ' scale(1.02)'
+        className = 'is-drag-active'
+      } else if (from < to && index > from && index <= to) {
+        offset = -rowHeight
+      } else if (from > to && index >= to && index < from) {
+        offset = rowHeight
+      }
+      layout.styles.push(`transform: translateY(${Math.round(offset)}px)${lift};`)
+      layout.classes.push(className)
+    }
+    return layout
+  },
+
   measureDragRects(kind) {
     if (!kind) return
     if (typeof wx === 'undefined' || typeof wx.createSelectorQuery !== 'function') return
@@ -987,6 +1113,11 @@ Page(withPageViewTracking({
     const list = this.getDragList(kind)
     const item = list[index]
     if (list.length <= 1 || !item || !item.id) return
+    if (this.dragLandingTimer) {
+      // 上一次落位动画还没走完就开始新的拖动：先把定时器收掉，避免它清掉新拖动状态。
+      clearTimeout(this.dragLandingTimer)
+      this.dragLandingTimer = null
+    }
     const touch = firstTouch(event)
     this.dragStartY = touch ? (Number(touch.clientY) || 0) : (Number(this.touchStartY) || 0)
     this.touchAxis = 'drag'
@@ -1004,6 +1135,9 @@ Page(withPageViewTracking({
     if (kind === 'chapter' || kind === 'story') patch.storyError = ''
     else if (kind === 'category' || kind === 'photo') patch.photoError = ''
     else if (kind === 'anniversary') patch.anniversaryError = ''
+    const layout = this.computeDragRowLayout(index, index, 0)
+    patch.dragRowStyles = layout.styles
+    patch.dragRowClasses = layout.classes
     this.setData(patch)
     this.measureDragRects(kind)
   },
@@ -1012,11 +1146,18 @@ Page(withPageViewTracking({
     if (!this.data.dragging) return
     const touch = firstTouch(event)
     if (!touch) return
+    const from = Number(this.data.dragFromIndex)
     const target = this.resolveDragTarget(touch.clientY)
-    if (target === Number(this.data.dragToIndex)) return
-    const snapshot = this.data.dragListSnapshot || []
-    const next = reorderList(snapshot, this.data.dragFromIndex, target)
-    this.setDragList(this.data.dragKind, next, target)
+    const follow = (Number(touch.clientY) || 0) - (Number(this.dragStartY) || 0)
+    this.dragLastFollow = follow
+    // 拖动中只更新位移与类名，不动列表数据：被拖项跟手，其余项平滑换位。
+    const layout = this.computeDragRowLayout(from, target, follow)
+    const patch = {
+      dragRowStyles: layout.styles,
+      dragRowClasses: layout.classes,
+    }
+    if (target !== Number(this.data.dragToIndex)) patch.dragToIndex = target
+    this.setData(patch)
   },
 
   async onDragEnd(event) {
@@ -1027,6 +1168,10 @@ Page(withPageViewTracking({
     const touch = firstTouch(event)
     const to = touch ? this.resolveDragTarget(touch.clientY) : Number(this.data.dragToIndex)
     const next = reorderList(snapshot, from, to)
+    const rowHeight = Math.max(32, Number(this.dragRowHeight) || 88)
+    const follow = touch
+      ? (Number(touch.clientY) || 0) - (Number(this.dragStartY) || 0)
+      : (Number(this.dragLastFollow) || 0)
     const keys = {
       chapter: 'chapters',
       story: 'visibleNodes',
@@ -1035,22 +1180,80 @@ Page(withPageViewTracking({
       anniversary: 'anniversaries',
     }
     const listKey = keys[kind]
+    const rowCount = Array.isArray(next) ? next.length : 0
+    // FLIP 落位：先一次性换序，同时给被拖项补一个「残余位移」。
+    // 换序会让它在文档流里平移 (to - from) 个行高，残余位移正好抵消这段平移，
+    // 于是这一帧画面不动；下一帧再把残余位移过渡回 0，落位就是滑过去的，不会先跳一下。
+    const residual = Math.round(follow - (to - from) * rowHeight)
+    const landingStyles = []
+    for (let index = 0; index < rowCount; index += 1) {
+      landingStyles.push(index === to ? `transform: translateY(${residual}px) scale(1.02);` : '')
+    }
     const patch = {
       dragging: false,
-      dragKind: '',
       dragItemId: 0,
       dragFromIndex: -1,
       dragToIndex: -1,
       dragListSnapshot: null,
+      dragRowStyles: landingStyles,
+      // 落位这一帧不能带过渡：换序是瞬时的，带过渡会把「文档流平移」也做成动画而露馅。
+      dragRowClasses: [],
+      // dragKind 先保留，落位动画结束后再清空（模板按它决定是否套用行位移）。
     }
     if (listKey) patch[listKey] = next
     this.setData(patch)
     this.dragRects = []
     this.dragRowHeight = 88
+    this.dragLastFollow = 0
     this.touchAxis = ''
     this.suppressTapUntil = Date.now() + 350
+    this.playDragLanding(to, rowCount)
+    if (typeof wx !== 'undefined' && typeof wx.vibrateShort === 'function') {
+      try {
+        wx.vibrateShort({ type: 'light' })
+      } catch (error) {
+        // 部分基础库不支持震动，忽略即可
+      }
+    }
     if (!listKey || from === to || !snapshot.length) return
     await this.commitSort(kind, snapshot, next)
+  },
+
+  /**
+   * 松手后的落位过渡。
+   * 第 1 帧只挂过渡类（此时位移不变，不会触发动画）；
+   * 第 2 帧把残余位移清空，被拖项就从松手位置平滑滑进新位置，浮起效果同步收回。
+   * 第 3 帧（动画结束后）再清掉 dragKind 与行内联样式，避免残留下一次拖动。
+   */
+  playDragLanding(toIndex, rowCount) {
+    const classes = []
+    for (let index = 0; index < rowCount; index += 1) {
+      classes.push(index === toIndex ? 'is-drag-landing' : 'is-drag-landing-quiet')
+    }
+    const styles = []
+    for (let index = 0; index < rowCount; index += 1) styles.push('')
+    const nextFrame = (callback) => {
+      if (typeof wx !== 'undefined' && typeof wx.nextTick === 'function') wx.nextTick(callback)
+      else setTimeout(callback, 16)
+    }
+    if (this.dragLandingTimer) {
+      clearTimeout(this.dragLandingTimer)
+      this.dragLandingTimer = null
+    }
+    nextFrame(() => {
+      if (this.pageDisposed || this.data.dragging) return
+      this.setData({ dragRowClasses: classes })
+      nextFrame(() => {
+        if (this.pageDisposed || this.data.dragging) return
+        this.setData({ dragRowStyles: styles })
+        if (typeof setTimeout !== 'function') return
+        this.dragLandingTimer = setTimeout(() => {
+          this.dragLandingTimer = null
+          if (this.pageDisposed || this.data.dragging) return
+          this.setData({ dragKind: '', dragRowStyles: [], dragRowClasses: [] })
+        }, DRAG_LANDING_DURATION)
+      })
+    })
   },
 
   async commitSort(kind, snapshot, nextList) {
@@ -1092,8 +1295,16 @@ Page(withPageViewTracking({
       this.setData({ sortSaving: false })
     } catch (error) {
       if (this.pageDisposed) return
+      // 回滚：先把落位动画的残留状态收干净，再恢复顺序，避免行位移与新顺序叠在一起错位。
+      if (this.dragLandingTimer) {
+        clearTimeout(this.dragLandingTimer)
+        this.dragLandingTimer = null
+      }
       this.setDragList(kind, snapshot, -1)
       this.setData({
+        dragKind: '',
+        dragRowStyles: [],
+        dragRowClasses: [],
         sortSaving: false,
         actionError: { anchor: kind, message: this.handleContentError(error, '排序保存失败，请稍后重试') },
       })

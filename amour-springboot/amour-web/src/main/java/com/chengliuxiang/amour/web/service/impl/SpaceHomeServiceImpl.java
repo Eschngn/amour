@@ -18,6 +18,7 @@ import com.chengliuxiang.amour.common.enums.ResponseCodeEnum;
 import com.chengliuxiang.amour.common.exception.BizException;
 import com.chengliuxiang.amour.common.utils.Response;
 import com.chengliuxiang.amour.web.model.vo.space.SpaceContentSaveResultVO;
+import com.chengliuxiang.amour.web.model.vo.space.SpaceHomeCoverSaveReqVO;
 import com.chengliuxiang.amour.web.model.vo.space.SpaceHomeSaveReqVO;
 import com.chengliuxiang.amour.web.model.vo.space.SpaceHomeVO;
 import com.chengliuxiang.amour.web.service.SpaceContentAccessService;
@@ -152,6 +153,47 @@ public class SpaceHomeServiceImpl implements SpaceHomeService {
         return Response.success(homeVO);
     }
 
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public Response<SpaceHomeVO> saveCover(SpaceHomeCoverSaveReqVO reqVO) {
+        SpaceContentAccessService.SpaceAccess access = spaceContentAccessService.requireEditable();
+        CoupleSpaceDO space = access.getSpace();
+        LocalDateTime now = LocalDateTime.now();
+
+        String coverImage = StrUtil.nullToEmpty(StrUtil.trim(reqVO.getCoverImage()));
+        if (coverImage.length() > 0 && !SafeImageUrlValidator.isValid(coverImage)) {
+            throw new BizException(ResponseCodeEnum.PARAM_NOT_VALID);
+        }
+        String current = StrUtil.nullToEmpty(space.getCoverImage());
+        // 重复保存同一张封面时不递增 revision、不产生新的审核项。
+        if (current.equals(coverImage)) {
+            return Response.success(buildHomeVO(access));
+        }
+
+        // 公开空间更换封面需要审核：与首页保存一致，先固化当前已发布版本。
+        spaceReviewService.prepareForPublicEdit(space.getId());
+
+        int updated = coupleSpaceMapper.updateCoverImage(space.getId(), coverImage, now);
+        if (updated == 0) {
+            throw new BizException(ResponseCodeEnum.SPACE_CONTENT_EDIT_NOT_ALLOWED);
+        }
+
+        CoupleSpaceDO latest = coupleSpaceMapper.findById(space.getId());
+        if (latest == null) {
+            throw new BizException(ResponseCodeEnum.SPACE_NOT_EXIST);
+        }
+        SpaceContentAccessService.SpaceAccess latestAccess = new SpaceContentAccessService.SpaceAccess(
+                access.getUserId(), latest, access.getMembership());
+        SpaceHomeVO homeVO = buildHomeVO(latestAccess);
+        SpaceContentSaveResultVO reviewResult = spaceReviewService.onHomeSaved(
+                latest.getId(), access.getUserId(), "更换空间封面照片");
+        homeVO.setReviewPending(SpaceReviewConstants.USER_STATE_PENDING.equals(
+                reviewResult.getReviewStatus()));
+        homeVO.setReviewRestored(Boolean.TRUE.equals(reviewResult.getRestoredToPublished()));
+        homeVO.setReviewMessage(reviewResult.getReviewMessage());
+        return Response.success(homeVO);
+    }
+
     private void saveConfig(Long spaceId, Long userId, String configKey, String rawValue, LocalDateTime now) {
         ConfigRule rule = CONFIG_RULES.get(configKey);
         if (rule == null) {
@@ -231,6 +273,7 @@ public class SpaceHomeServiceImpl implements SpaceHomeService {
                 .girlAvatar(girlAvatar.value)
                 .heroPhoto1(heroPhoto1.value)
                 .heroPhoto2(heroPhoto2.value)
+                .coverImage(StrUtil.nullToEmpty(space.getCoverImage()))
                 .boyNameSource(boyName.source)
                 .girlNameSource(girlName.source)
                 .boyAvatarSource(boyAvatar.source)

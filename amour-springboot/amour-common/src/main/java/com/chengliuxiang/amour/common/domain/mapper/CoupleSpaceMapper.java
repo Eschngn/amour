@@ -55,6 +55,22 @@ public interface CoupleSpaceMapper extends BaseMapper<CoupleSpaceDO> {
     }
 
     /**
+     * 更换空间封面照片：等待绑定或正常状态均可写入。
+     *
+     * <p>只更新 couple_space.cover_image 这一列，不复用 {@link #updateHomeInfo}，
+     * 因为首页保存会把空间名、简介、恋爱开始时间一起覆盖，而封面保存不应
+     * 触碰用户正在编辑的其它字段。</p>
+     */
+    default int updateCoverImage(Long spaceId, String coverImage, LocalDateTime updateTime) {
+        return update(null, new LambdaUpdateWrapper<CoupleSpaceDO>()
+                .eq(CoupleSpaceDO::getId, spaceId)
+                .in(CoupleSpaceDO::getStatus, 0, 1)
+                .set(CoupleSpaceDO::getCoverImage, coverImage)
+                .setSql("revision = revision + 1")
+                .set(CoupleSpaceDO::getUpdateTime, updateTime));
+    }
+
+    /**
      * 等待绑定的空间在第二位成员加入时原子切换为正常状态。
      * 返回 0 表示空间已被其他成员绑定或状态已变化。
      */

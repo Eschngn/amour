@@ -78,7 +78,13 @@
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-100">
-            <tr v-for="row in rows" :key="row.id" class="align-top hover:bg-slate-50/70">
+            <tr
+              v-for="row in rows"
+              :key="row.id"
+              class="align-top hover:bg-slate-50/70"
+              title="双击查看审计记录详情"
+              @dblclick="handleRowDoubleClick($event, () => openDetail(row))"
+            >
               <td class="whitespace-nowrap px-5 py-4 text-xs text-slate-500">{{ row.createTime || '-' }}</td>
               <td class="px-4 py-4">
                 <p class="text-sm text-slate-700">{{ row.adminDisplayName || '管理员' }}</p>
@@ -114,6 +120,75 @@
       </div>
       <AdminPagination v-model:current="current" v-model:page-size="pageSize" :total="total" :disabled="loading" />
     </section>
+
+    <!-- 双击行只读详情：审计记录不可编辑，这里仅做字段回看，不新增接口。 -->
+    <el-drawer
+      v-model="auditDetailVisible"
+      title="审计记录详情"
+      size="min(720px, calc(100vw - 24px))"
+      class="admin-drawer admin-dialog-surface"
+      modal-class="admin-modal-overlay"
+      append-to-body
+      destroy-on-close
+    >
+      <div v-if="auditDetail" class="space-y-5 text-sm">
+        <section class="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+          <div class="grid gap-3 sm:grid-cols-2">
+            <div>
+              <p class="text-[11px] text-slate-400">记录 ID</p>
+              <p class="mt-1 font-mono text-xs text-slate-700">#{{ auditDetail.id ?? '-' }}</p>
+            </div>
+            <div>
+              <p class="text-[11px] text-slate-400">操作时间</p>
+              <p class="mt-1 text-slate-700">{{ auditDetail.createTime || '-' }}</p>
+            </div>
+            <div>
+              <p class="text-[11px] text-slate-400">操作管理员</p>
+              <p class="mt-1 text-slate-700">{{ auditDetail.adminDisplayName || '管理员' }}</p>
+              <p class="mt-1 font-mono text-[11px] text-slate-400">{{ auditDetail.adminAmourId || '-' }}</p>
+            </div>
+            <div>
+              <p class="text-[11px] text-slate-400">执行结果</p>
+              <p class="mt-1">
+                <span
+                  class="rounded-full px-2.5 py-1 text-[11px] font-semibold"
+                  :class="auditDetail.result === 'FAILURE' ? 'bg-rose-50 text-rose-600' : 'bg-emerald-50 text-emerald-600'"
+                >
+                  {{ auditDetail.result === 'FAILURE' ? '失败' : '成功' }}
+                </span>
+              </p>
+            </div>
+          </div>
+        </section>
+
+        <section class="space-y-3">
+          <div>
+            <p class="text-[11px] text-slate-400">动作</p>
+            <p class="mt-1 font-medium text-slate-900">{{ auditDetail.actionText || auditDetail.action || '-' }}</p>
+            <p class="mt-1 font-mono text-[11px] text-slate-400">{{ auditDetail.action || '-' }}</p>
+          </div>
+          <div>
+            <p class="text-[11px] text-slate-400">目标</p>
+            <p class="mt-1 text-slate-700">{{ auditDetail.targetTypeText || auditDetail.targetType || '-' }}</p>
+            <p class="mt-1 font-mono text-[11px] text-slate-500">
+              <span v-if="auditDetail.targetSpaceId">空间 #{{ auditDetail.targetSpaceId }}</span>
+              <span v-if="auditDetail.targetContentType"> · {{ auditDetail.targetContentType }} #{{ auditDetail.targetContentId }}</span>
+              <span v-if="auditDetail.targetUserId"> · 用户 #{{ auditDetail.targetUserId }}</span>
+              <span v-if="auditDetail.targetReviewId"> · 审核提交 #{{ auditDetail.targetReviewId }}</span>
+            </p>
+          </div>
+          <div>
+            <p class="text-[11px] text-slate-400">原因</p>
+            <p class="mt-1 whitespace-pre-wrap break-words rounded-xl border border-slate-200 bg-white p-3 text-xs leading-6 text-slate-700">{{ auditDetail.reason || '-' }}</p>
+          </div>
+          <div v-if="auditDetail.detail">
+            <p class="text-[11px] text-slate-400">附加信息</p>
+            <pre class="mt-1 whitespace-pre-wrap break-words rounded-xl border border-slate-200 bg-white p-3 text-xs leading-6 text-slate-700">{{ auditDetail.detail }}</pre>
+          </div>
+        </section>
+      </div>
+      <div v-else class="py-16 text-center text-sm text-slate-400">暂无记录数据</div>
+    </el-drawer>
   </div>
 </template>
 
@@ -121,6 +196,7 @@
 import { onMounted, reactive, ref, watch } from 'vue'
 import { Refresh } from '@element-plus/icons-vue'
 import AdminPagination from '@/components/admin/AdminPagination.vue'
+import { handleRowDoubleClick } from '@/utils/adminRowDoubleClick'
 import { fetchAdminAuditPage } from '@/api/admin/audit'
 
 const actionOptions = [
@@ -149,6 +225,15 @@ const total = ref(0)
 const rows = ref([])
 const loading = ref(false)
 const error = ref('')
+/** 双击行打开的只读详情：直接复用列表行数据，不额外请求接口。 */
+const auditDetailVisible = ref(false)
+const auditDetail = ref(null)
+
+function openDetail(row) {
+  if (!row) return
+  auditDetail.value = row
+  auditDetailVisible.value = true
+}
 
 let loadSequence = 0
 async function load() {

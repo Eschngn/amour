@@ -67,11 +67,31 @@ if (!match) {
   process.exit(1)
 }
 
-const nextBlock = `const DEV_API_BASE_URLS = [\n  'http://${preferred}:${PORT}',\n  'http://127.0.0.1:${PORT}',\n]`
+// 保留「另一种网络」的候选：脚本只替换命中的那一项，其余候选原样保留，
+// 这样在手机热点与 Wi-Fi 之间来回切换时不需要反复跑脚本。
+const existing = []
+const block = source.match(regex)
+if (block) {
+  block[1].split('\n').forEach((line) => {
+    const found = line.match(/'([^']+)'/)
+    if (found && found[1]) existing.push(found[1].replace(/\/+$/, ''))
+  })
+}
+const nextUrls = [`http://${preferred}:${PORT}`]
+existing.forEach((item) => {
+  // 旧的局域网地址已经失效（换网络后会变），保留回环与模拟器别名。
+  if (item === `http://${preferred}:${PORT}`) return
+  if (nextUrls.indexOf(item) !== -1) return
+  if (!/^http:\/\/(127\.0\.0\.1|localhost|10\.0\.2\.2):/.test(item)) return
+  nextUrls.push(item)
+})
+const nextBlock = `const DEV_API_BASE_URLS = [\n${nextUrls.map(item => `  '${item}',`).join('\n')}\n]`
 const next = source.replace(regex, nextBlock)
 
 console.log(`检测到局域网地址：${ips.join(', ')}`)
 console.log(`接口地址将改为：  http://${preferred}:${PORT}`)
+console.log('提示：电脑连手机热点与连 Wi-Fi 时网段不同，两种场景各跑一次即可，')
+console.log('      脚本只会替换为首项，另一种网络可以先用 wx.setStorageSync(\'__devApiHost\', \'http://IP:8080\') 临时覆盖。')
 
 if (ips.length > 1) {
   console.log('其它候选（若上面不是你要的，请手动改成其中之一）：')

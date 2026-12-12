@@ -102,12 +102,21 @@ test('编辑页正常返回仍走 navigateBack，保留页面栈与父页实例'
   assert.match(plazaPhoto, /wx\.navigateBack\(/)
 })
 
-test('照片 / 故事详情自身的横滑回顶逻辑保持不变', () => {
-  ;['pages/photo-detail/photo-detail', 'pages/story-detail/story-detail'].forEach((page) => {
-    const wxml = read(`${page}.wxml`)
-    assert.match(wxml, /scroll-top="\{\{scrollTop\}\}"/, `${page} 自身的切换回顶逻辑不能被误删`)
-    assert.match(wxml, /bindscroll="onDetailScroll"/)
-    const source = read(`${page}.js`)
-    assert.match(source, /scrollTop/, `${page} 仍保留详情内部切换回顶逻辑`)
-  })
+test('故事详情自身的横滑回顶逻辑保持不变', () => {
+  const page = 'pages/story-detail/story-detail'
+  const wxml = read(`${page}.wxml`)
+  assert.match(wxml, /scroll-top="\{\{scrollTop\}\}"/, `${page} 自身的切换回顶逻辑不能被误删`)
+  assert.match(wxml, /bindscroll="onDetailScroll"/)
+  assert.match(read(`${page}.js`), /scrollTop/, `${page} 仍保留详情内部切换回顶逻辑`)
+})
+
+test('照片详情只切换照片区域：不再有页面级位移与回顶动画', () => {
+  const page = 'pages/photo-detail/photo-detail'
+  const wxml = read(`${page}.wxml`)
+  // 页面本身不参与左右滑动：没有 scroll-top 驱动的位移动画，也没有页面级手势
+  assert.doesNotMatch(wxml, /scroll-top="\{\{scrollTop\}\}"/, '页面级位移动画已移除')
+  assert.doesNotMatch(wxml, /bindtouchstart|bindtouchmove|bindtouchend/, '页面级手势已移除')
+  // 只有照片区域（swiper）承载翻图
+  assert.match(wxml, /<swiper[\s\S]*bindchange="onImageChange"/)
+  assert.doesNotMatch(read(`${page}.js`), /scrollTop/, '不再驱动页面回顶')
 })
