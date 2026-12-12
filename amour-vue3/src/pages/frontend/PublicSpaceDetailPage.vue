@@ -151,31 +151,69 @@
           </header>
 
           <div class="mt-8 grid items-start gap-8">
-            <div class="min-w-0 space-y-8">
+            <div class="min-w-0 space-y-10">
               <section aria-labelledby="public-stories-heading" class="rounded-[1.75rem] border border-rose-100/80 bg-white/80 p-5 shadow-sm shadow-rose-100/30 sm:p-7">
                 <div class="flex flex-wrap items-end justify-between gap-3">
                   <div>
                     <h2 id="public-stories-heading" class="font-display text-2xl font-bold text-rose-950">公开故事</h2>
                   </div>
-                  <span class="rounded-full bg-rose-50 px-3 py-1 text-xs font-semibold text-rose-500">{{ counts.story }} 篇</span>
+                  <span class="rounded-full bg-rose-50 px-3 py-1 text-xs font-semibold text-rose-500">{{ storyCountLabel }}</span>
                 </div>
+
+                <!-- 章节筛选：分类很多时横向滚动，不挤占标题行，也不换行撑高区块。 -->
+                <nav
+                  v-if="stories.length"
+                  class="-mx-1 mt-4 flex max-w-full gap-2 overflow-x-auto overscroll-x-contain px-1 pb-1"
+                  aria-label="故事章节筛选"
+                >
+                  <button
+                    v-for="option in storyCategoryOptions"
+                    :key="`story-chapter-${option.id}`"
+                    type="button"
+                    :aria-pressed="activeStoryCategory === option.id"
+                    :aria-label="`${option.name}，${option.count} 篇`"
+                    class="inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300 focus-visible:ring-offset-1"
+                    :class="activeStoryCategory === option.id
+                      ? 'border-rose-300 bg-rose-500 text-white shadow-sm shadow-rose-200'
+                      : 'border-rose-100 bg-white/70 text-rose-700/70 hover:border-rose-200 hover:bg-white'"
+                    @click="storyCategoryId = option.id"
+                  >
+                    <span class="max-w-[8rem] truncate">{{ option.name }}</span>
+                    <span
+                      class="rounded-full px-1.5 text-[10px] font-bold"
+                      :class="activeStoryCategory === option.id ? 'bg-white/25 text-white' : 'bg-rose-50 text-rose-500/80'"
+                    >{{ option.count }}</span>
+                  </button>
+                </nav>
 
                 <div v-if="!stories.length" class="mt-5 rounded-2xl border border-dashed border-rose-200 bg-white/55 px-5 py-10 text-center">
                   <p class="font-display text-base font-semibold text-rose-800/70">还没有公开的故事</p>
                 </div>
 
-                <ol v-else class="mt-5 space-y-4">
+                <!-- 分类下没有内容（例如筛选与刷新交错）时给出回到全部故事的入口，不改变原空态文案。 -->
+                <div v-else-if="!filteredStories.length" class="mt-5 rounded-2xl border border-dashed border-rose-200 bg-white/55 px-5 py-8 text-center">
+                  <p class="font-display text-base font-semibold text-rose-800/70">这个章节下还没有公开的故事</p>
+                  <button
+                    type="button"
+                    class="mt-3 inline-flex items-center rounded-full bg-rose-500 px-4 py-1.5 text-xs font-semibold text-white transition hover:bg-rose-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 focus-visible:ring-offset-2"
+                    @click="storyCategoryId = CATEGORY_ALL_ID"
+                  >
+                    查看全部故事
+                  </button>
+                </div>
+
+                <ol v-else class="mt-5 space-y-3">
                   <li
-                    v-for="story in stories"
+                    v-for="story in filteredStories"
                     :key="story.storyId"
-                    class="overflow-hidden rounded-2xl border border-rose-100/80 bg-rose-50/25 p-4 sm:p-5"
+                    class="overflow-hidden rounded-2xl border border-rose-100/80 bg-rose-50/25 p-4"
                   >
                     <!-- items-start + 固定封面高度：封面不会被长标题或长摘要拉伸 -->
                     <div
-                      class="grid items-start gap-4"
-                      :class="story.coverImage ? 'sm:grid-cols-[11rem_minmax(0,1fr)]' : ''"
+                      class="grid items-start gap-3 sm:gap-4"
+                      :class="story.coverImage ? 'sm:grid-cols-[10rem_minmax(0,1fr)]' : ''"
                     >
-                      <div v-if="story.coverImage" class="relative h-44 w-full overflow-hidden rounded-xl bg-rose-100/60 sm:h-36">
+                      <div v-if="story.coverImage" class="relative h-40 w-full overflow-hidden rounded-xl bg-rose-100/60 sm:h-36">
                         <img
                           v-if="!failedImages[`story-cover-${story.storyId}`]"
                           :src="story.coverImage"
@@ -199,9 +237,20 @@
                             <span class="truncate">{{ story.location }}</span>
                           </span>
                           <span v-if="story.tagLabel" class="rounded-full border px-2 py-0.5 text-[10px] font-semibold" :style="storyTagStyle(story)">{{ story.tagLabel }}</span>
+                          <!-- 章节名胶囊：与标签胶囊同尺寸，用虚线边框区分；缺失章节时显示「未分类」并保持行高一致。 -->
+                          <span
+                            class="inline-flex min-w-0 max-w-[10rem] items-center gap-1 rounded-full border border-dashed px-2 py-0.5 text-[10px] font-semibold"
+                            :class="story.chapterName
+                              ? 'border-rose-200 bg-white/70 text-rose-500/80'
+                              : 'border-rose-200/70 bg-transparent text-rose-400/70'"
+                            :title="storyChapterName(story)"
+                          >
+                            <span aria-hidden="true">#</span>
+                            <span class="truncate">{{ storyChapterName(story) }}</span>
+                          </span>
                         </div>
 
-                        <h3 class="mt-2 break-words font-display text-lg font-bold text-rose-950">{{ story.title || '未命名故事' }}</h3>
+                        <h3 class="mt-2 break-words font-display text-lg font-bold leading-snug text-rose-950">{{ story.title || '未命名故事' }}</h3>
                         <p
                           v-if="storySummary(story)"
                           class="mt-2 line-clamp-3 break-words text-sm leading-6 text-rose-800/65"
@@ -248,16 +297,55 @@
                   <div>
                     <h2 id="public-photos-heading" class="font-display text-2xl font-bold text-rose-950">公开照片</h2>
                   </div>
-                  <span class="rounded-full bg-rose-50 px-3 py-1 text-xs font-semibold text-rose-500">{{ counts.photo }} 张</span>
+                  <span class="rounded-full bg-rose-50 px-3 py-1 text-xs font-semibold text-rose-500">{{ photoCountLabel }}</span>
                 </div>
+
+                <!-- 相册分类筛选：与故事章节筛选同样横向滚动，移动端不换行。 -->
+                <nav
+                  v-if="photos.length"
+                  class="-mx-1 mt-4 flex max-w-full gap-2 overflow-x-auto overscroll-x-contain px-1 pb-1"
+                  aria-label="照片分类筛选"
+                >
+                  <button
+                    v-for="option in photoCategoryOptions"
+                    :key="`photo-category-${option.id}`"
+                    type="button"
+                    :aria-pressed="activePhotoCategory === option.id"
+                    :aria-label="`${option.name}，${option.count} 张`"
+                    class="inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300 focus-visible:ring-offset-1"
+                    :class="activePhotoCategory === option.id
+                      ? 'border-rose-300 bg-rose-500 text-white shadow-sm shadow-rose-200'
+                      : 'border-rose-100 bg-white/70 text-rose-700/70 hover:border-rose-200 hover:bg-white'"
+                    @click="photoCategoryId = option.id"
+                  >
+                    <span class="max-w-[8rem] truncate">{{ option.name }}</span>
+                    <span
+                      class="rounded-full px-1.5 text-[10px] font-bold"
+                      :class="activePhotoCategory === option.id ? 'bg-white/25 text-white' : 'bg-rose-50 text-rose-500/80'"
+                    >{{ option.count }}</span>
+                  </button>
+                </nav>
 
                 <div v-if="!photos.length" class="mt-5 rounded-2xl border border-dashed border-rose-200 bg-white/55 px-5 py-10 text-center">
                   <p class="font-display text-base font-semibold text-rose-800/70">还没有公开的照片</p>
                 </div>
 
-                <div v-else class="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3">
+                <!-- 该分类下没有公开照片时提供一键回到全部照片，不改变原空态文案。 -->
+                <div v-else-if="!filteredPhotos.length" class="mt-5 rounded-2xl border border-dashed border-rose-200 bg-white/55 px-5 py-8 text-center">
+                  <p class="font-display text-base font-semibold text-rose-800/70">这个分类下还没有公开的照片</p>
+                  <button
+                    type="button"
+                    class="mt-3 inline-flex items-center rounded-full bg-rose-500 px-4 py-1.5 text-xs font-semibold text-white transition hover:bg-rose-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 focus-visible:ring-offset-2"
+                    @click="photoCategoryId = CATEGORY_ALL_ID"
+                  >
+                    查看全部照片
+                  </button>
+                </div>
+
+                <!-- 长列表优化：移动端保持 2 列（375px 下仍是可点击尺寸），sm 起加密到 4 列、lg 起 5 列，避免无止境下拉。 -->
+                <div v-else class="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-5">
                   <figure
-                    v-for="photo in photos"
+                    v-for="photo in filteredPhotos"
                     :key="photo.photoId"
                     class="group relative aspect-square overflow-hidden rounded-2xl border border-rose-100/80 bg-rose-50/60"
                   >
@@ -291,11 +379,22 @@
                         : `查看照片大图和描述：${photo.title || '公开照片'}`"
                       @click="openPhotoPreview(photo, $event)"
                     />
-                    <figcaption class="pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-rose-950/80 via-rose-950/35 to-transparent p-3 pt-10">
+                    <figcaption class="pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-rose-950/85 via-rose-950/40 to-transparent p-3 pt-8">
                       <div class="min-w-0">
+                        <!--
+                          相册分类：与地点合并进同一行元信息，卡片最多仍是「标题 + 两行描述 + 一行元信息」，
+                          不会因为新增分类而把图注撑高、压到封面以外的区域。缺失分类时沿用「共同回忆」兜底文案。
+                        -->
+                        <p class="mb-1 flex min-w-0 items-center gap-1 text-[10px] font-semibold text-white/85">
+                          <span class="shrink-0 text-white/60" aria-hidden="true">#</span>
+                          <span class="truncate">{{ photoCategoryName(photo) }}</span>
+                          <template v-if="photo.location">
+                            <span class="shrink-0 text-white/35" aria-hidden="true">/</span>
+                            <span class="truncate font-normal text-white/65">{{ photo.location }}</span>
+                          </template>
+                        </p>
                         <p class="truncate text-xs font-semibold text-white">{{ photo.title || '未命名照片' }}</p>
                         <p v-if="photoDescription(photo)" class="mt-0.5 line-clamp-2 break-words text-[10px] leading-4 text-white/80">{{ photoDescription(photo) }}</p>
-                        <p v-if="photo.location" class="mt-0.5 truncate text-[10px] text-white/65">{{ photo.location }}</p>
                       </div>
                     </figcaption>
                   </figure>
@@ -412,6 +511,16 @@ import {
 import { useDetailReturnTarget } from '@/composables/useDetailReturnTarget'
 import { restoreScrollPosition } from '@/utils/scrollRestore'
 import { useListViewSnapshot } from '@/composables/useListViewSnapshot'
+import {
+  CATEGORY_ALL_ID,
+  CATEGORY_UNASSIGNED_NAME,
+  PHOTO_CATEGORY_FALLBACK_NAME,
+  buildCategoryOptions,
+  filterByCategory,
+  formatCategoryCountLabel,
+  resolveActiveCategory,
+  resolveCategoryName,
+} from '@/utils/plazaCategoryFilter'
 
 const route = useRoute()
 const { spaceStatus, isSpaceReady } = useFrontendSpace()
@@ -482,6 +591,48 @@ watch(publicPhotoPreviews, () => {
 const anniversaries = computed(() => (
   Array.isArray(space.value?.anniversaries) ? space.value.anniversaries : []
 ))
+
+/* ------------------------------------------------------------------ *
+ * 分类筛选：故事按章节（chapterId/chapterName）、照片按相册分类
+ * （photoCategoryId/categoryName）分组。去重、计数、兜底都在
+ * `@/utils/plazaCategoryFilter` 中完成，页面只负责持有选中状态。
+ * ------------------------------------------------------------------ */
+const storyCategoryId = ref(CATEGORY_ALL_ID)
+const photoCategoryId = ref(CATEGORY_ALL_ID)
+
+const storyCategoryOptions = computed(() => buildCategoryOptions(stories.value, 'chapterId', 'chapterName'))
+const photoCategoryOptions = computed(() => buildCategoryOptions(photos.value, 'photoCategoryId', 'categoryName'))
+
+/** 数据刷新后若旧分类已不存在，回退到「全部」，避免筛选条与列表错位。 */
+const activeStoryCategory = computed(() => resolveActiveCategory(storyCategoryOptions.value, storyCategoryId.value))
+const activePhotoCategory = computed(() => resolveActiveCategory(photoCategoryOptions.value, photoCategoryId.value))
+
+const filteredStories = computed(() => filterByCategory(stories.value, 'chapterId', activeStoryCategory.value))
+const filteredPhotos = computed(() => filterByCategory(photos.value, 'photoCategoryId', activePhotoCategory.value))
+
+const storyCountLabel = computed(() => formatCategoryCountLabel({
+  selectedId: activeStoryCategory.value,
+  filteredCount: filteredStories.value.length,
+  totalCount: stories.value.length,
+  unit: '篇',
+}))
+
+const photoCountLabel = computed(() => formatCategoryCountLabel({
+  selectedId: activePhotoCategory.value,
+  filteredCount: filteredPhotos.value.length,
+  totalCount: photos.value.length,
+  unit: '张',
+}))
+
+/** 故事卡片上的章节名；缺失章节时显示「未分类」，保证元信息行高度稳定。 */
+function storyChapterName(story) {
+  return resolveCategoryName(story, 'chapterName', CATEGORY_UNASSIGNED_NAME)
+}
+
+/** 照片卡片上的相册分类名；缺失分类时沿用相册页的「共同回忆」兜底文案。 */
+function photoCategoryName(photo) {
+  return resolveCategoryName(photo, 'categoryName', PHOTO_CATEGORY_FALLBACK_NAME)
+}
 
 function storyAccent() {
   return DEFAULT_THEME_COLOR
@@ -595,6 +746,9 @@ async function loadDetail({ restoreScroll = false, restoreScrollY = 0 } = {}) {
   failedImages.value = {}
   photoPreviewOpen.value = false
   loadError.value = ''
+  // 切换空间后旧分类必然失效，直接回到「全部」，避免筛选条残留上一次的选中态。
+  storyCategoryId.value = CATEGORY_ALL_ID
+  photoCategoryId.value = CATEGORY_ALL_ID
 
   if (!id) {
     loading.value = false

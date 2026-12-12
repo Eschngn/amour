@@ -5,6 +5,8 @@ import type { SpaceSetupAction } from './space-setup-route'
 export interface GuardOptions {
   /** 不弹 toast（首屏自动拦截时使用） */
   silent?: boolean
+  /** 被拦截的目标路由：入口页（pages/index/index）会改道到恋爱广场 */
+  route?: string
 }
 
 export interface NavigateOptions extends GuardOptions {
@@ -21,7 +23,18 @@ export function canNavigate(url: string, options?: NavigateOptions): boolean
 export function navigateWithGuard(url: string, options?: NavigateOptions): boolean
 /** 带守卫的 redirectTo。 */
 export function redirectWithGuard(url: string, options?: NavigateOptions): boolean
-/** 受限页面统一落点：我的（带 guide 参数）。 */
+/**
+ * 受限页面的公开落点（纯选择，不跳转）：
+ * 入口页 → 恋爱广场；其它受限页 → 我的（带 guide 参数）。
+ */
+export function resolveGuardedRedirect(
+  status: SessionStatus | string,
+  options?: GuardOptions,
+): { url: string; notice: string }
+/**
+ * 受限页面统一落点。
+ * 默认静默；传 silent:false 才会弹提示。
+ */
 export function redirectToGuidedProfile(
   status: SessionStatus | string,
   options?: GuardOptions,

@@ -18,9 +18,20 @@ const {
   MINIMAL_TAB_IDS,
   FULL_TAB_IDS,
   PAGE_ACCESS,
+  PLAZA_ROUTE,
   PROFILE_ROUTE,
   SPACE_REQUIRED_TOAST,
 } = require('./session-constants')
+
+/**
+ * 小程序默认入口页面：app.json 的 pages[0] 就是情侣空间首页。
+ *
+ * 这是「未绑定情侣空间的用户为什么会被送到首页」的根源：
+ * 冷启动永远先打开 pages[0]，而该页面是 SPACE 级页面，
+ * 于是未登录 / 无空间的用户一进小程序就先被拦一次。
+ * 入口页面需要单独改道（见 resolveEntryLandingRoute）。
+ */
+const LAUNCH_ENTRY_ROUTE = 'pages/index/index'
 
 /** 空间标识是否有效：后端用自增 ID，这里只接受正整数或数字字符串。 */
 function isValidSpaceId(spaceId) {
@@ -265,6 +276,30 @@ function resolvePageAccess(route) {
 }
 
 /**
+ * 受限状态下的「入口页」落点（纯规则）。
+ *
+ * 入口页 = app.json 注册的第一个页面（情侣空间首页 pages/index/index）。
+ * 它之所以成为问题入口：小程序冷启动永远先打开 pages[0]，而这一页是 SPACE
+ * 级页面 —— 未登录 / 无空间的用户一进小程序就先撞上守卫，于是被 toast 一次
+ * 「创建或绑定情侣空间后才能使用这个功能」再被强行跳走。
+ *
+ * 这里把「冷启动该落到哪」独立成规则：
+ * - AUTHENTICATED_WITH_SPACE：返回空字符串，留在首页（老用户行为完全不变）；
+ * - LOADING：返回空字符串，先不动，由调用方等待状态确认；
+ * - 其它状态（未登录 / 无空间 / 状态异常）：返回公开的恋爱广场。
+ *   广场是 PUBLIC 页面，落上去不会再触发守卫，也不需要任何引导参数，
+ *   因此不会有任何「后才能使用」的负向提示。
+ *
+ * @param {string} status 当前会话状态
+ * @returns {string} 需要改道时的目标路由；空字符串表示保持入口页
+ */
+function resolveEntryLandingRoute(status) {
+  if (status === SESSION_STATUS.AUTHENTICATED_WITH_SPACE) return ''
+  if (status === SESSION_STATUS.LOADING) return ''
+  return PLAZA_ROUTE
+}
+
+/**
  * 给定状态是否可以访问某个级别的页面。
  *
  * loading 状态一律 false：状态未确认前不放行，由调用方等待或展示骨架。
@@ -315,8 +350,10 @@ module.exports = {
   findTabDefinition,
   canOpenTab,
   normalizeRoute,
+  LAUNCH_ENTRY_ROUTE,
   PAGE_ACCESS_BY_ROUTE,
   resolvePageAccess,
   canAccessPage,
+  resolveEntryLandingRoute,
   resolveAccessRedirect,
 }

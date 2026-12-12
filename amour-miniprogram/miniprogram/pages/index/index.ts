@@ -142,8 +142,10 @@ Component(withComponentPageViewTracking({
       state.mounted = true
       state.visible = true
       // 情侣空间首页属于「必须存在情侣空间」的页面：
-      // 未登录 / 无情侣空间 / 状态异常时由统一守卫跳回「我的」并展示引导，
-      // 不能只依赖底部 Tab 隐藏，深链、分享与历史栈恢复都要被拦截。
+      // 未登录 / 无情侣空间 / 状态异常时由统一守卫安静改道 —— 本页是小程序默认
+      // 入口（app.json pages[0]），冷启动也会先落到这里，所以不能只依赖底部 Tab
+      // 隐藏，深链、分享与历史栈恢复都要被拦截；改道目标是公开的恋爱广场，
+      // 不弹「创建或绑定情侣空间后才能使用这个功能」这类负向提示。
       const allowed = await guardPageReady('pages/index/index')
       if (state.disposed) return
       if (!allowed) {

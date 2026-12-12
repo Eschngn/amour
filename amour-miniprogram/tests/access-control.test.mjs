@@ -115,15 +115,15 @@ test.beforeEach(() => {
 
 // ============================ 未登录 ============================
 
-test('未登录访问情侣空间页面：reLaunch 到「我的」并提示登录', async () => {
+test('未登录进入小程序入口页（情侣空间首页）：静默改道到恋爱广场，不弹任何提示', async () => {
   setUnauthenticated()
   const allowed = await accessControl.guardPageReady('pages/index/index')
 
   assert.equal(allowed, false)
   const last = navigations[navigations.length - 1]
   assert.equal(last.type, 'reLaunch', '必须用 reLaunch 清空页面栈')
-  assert.ok(last.url.indexOf('/pages/profile/profile') === 0)
-  assert.ok(last.url.indexOf('guide=login') !== -1)
+  assert.equal(last.url, '/pages/plaza/index', '入口页应安静落到公开的恋爱广场')
+  assert.equal(toasts.length, 0, `冷启动不得弹任何提示，实际：${toasts.join(' / ')}`)
 })
 
 test('未登录访问故事页：同样被拦截（分享 / 深链入口受控）', async () => {
@@ -164,16 +164,32 @@ test('未登录访问公开页面（广场 / 我的）直接放行', async () =>
 
 // ============================ 已登录但无情侣空间 ============================
 
-test('已登录但无情侣空间访问受限页：跳「我的」并提示创建 / 绑定', async () => {
+test('已登录但无情侣空间进入入口页：静默落到恋爱广场，不弹「后才能使用」', async () => {
   await setWithoutSpace()
   const allowed = await accessControl.guardPageReady('pages/index/index')
 
   assert.equal(allowed, false)
   const last = navigations[navigations.length - 1]
   assert.equal(last.type, 'reLaunch')
-  assert.ok(last.url.indexOf('/pages/profile/profile') === 0)
-  assert.ok(last.url.indexOf('guide=space') !== -1)
-  assert.ok(toasts.some(text => /情侣空间/.test(String(text))))
+  assert.equal(last.url, '/pages/plaza/index', '无空间用户应落到公开页，而不是被推去「我的」')
+  assert.equal(toasts.length, 0, `不得出现指引性负向提示，实际：${toasts.join(' / ')}`)
+  // 也不能把「我的 + guide=space」这种提示参数塞给用户。
+  assert.ok(
+    navigations.every(item => item.url.indexOf('guide=space') === -1),
+    `冷启动不得注入 guide=space：${navigations.map(item => item.url).join(' / ')}`,
+  )
+})
+
+test('已登录但无情侣空间深链受限页（故事）：仍被拦截并静默回「我的」', async () => {
+  await setWithoutSpace()
+  navigations.length = 0
+  const allowed = await accessControl.guardPageReady('pages/story/story')
+
+  assert.equal(allowed, false)
+  const last = navigations[navigations.length - 1]
+  assert.equal(last.type, 'reLaunch')
+  assert.ok(last.url.indexOf('/pages/profile/profile') === 0, last.url)
+  assert.equal(toasts.length, 0, '深链拦截也应静默，避免误报')
 })
 
 test('已登录但无情侣空间可以进入创建 / 绑定页（AUTH 级别）', async () => {
@@ -358,9 +374,21 @@ test('退出登录后立即访问受限页会被拦截', async () => {
   await sessionState.logoutSession()
 
   navigations.length = 0
-  const allowed = await accessControl.guardPageReady('pages/index/index')
+  const allowed = await accessControl.guardPageReady('pages/story/story')
   assert.equal(allowed, false)
   assert.ok(navigations[navigations.length - 1].url.indexOf('/pages/profile/profile') === 0)
+})
+
+test('退出登录后回到入口页：静默落到恋爱广场', async () => {
+  await setWithSpace()
+  await sessionState.logoutSession()
+
+  navigations.length = 0
+  toasts.length = 0
+  const allowed = await accessControl.guardPageReady('pages/index/index')
+  assert.equal(allowed, false)
+  assert.equal(navigations[navigations.length - 1].url, '/pages/plaza/index')
+  assert.equal(toasts.length, 0)
 })
 
 test('退出登录会清空本地 token（页面读不到旧凭证）', async () => {
@@ -428,6 +456,7 @@ test('全局守卫：loading 状态不触发跳转', async () => {
   sessionState.resetForTests()
   currentPages = [{ route: 'pages/index/index' }]
   navigations.length = 0
+  toasts.length = 0
 
   const unsubscribe = accessControl.bindSessionNavigationGuard()
   try {
@@ -437,6 +466,8 @@ test('全局守卫：loading 状态不触发跳转', async () => {
     unsubscribe()
   }
   // 该调用会因无 token 直接收敛为未登录，此时受限页面应被拦截（而非停留在 loading 不处理）。
+  // 入口页（情侣空间首页）安静改道到公开的恋爱广场，不弹提示。
   const last = navigations[navigations.length - 1]
-  assert.ok(last && last.url.indexOf('/pages/profile/profile') === 0)
+  assert.ok(last && last.url === '/pages/plaza/index', `实际跳转：${last && last.url}`)
+  assert.equal(toasts.length, 0)
 })

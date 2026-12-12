@@ -414,3 +414,205 @@ test('故事列表项渲染出 hasContent 与正文预览字段，供整行可�
   // 摘要为空时回退到正文预览，与后端 contentPreview 语义一致
   assert.equal(withContent.summary, '预览一')
 })
+
+// ============================ 故事章节 / 相册分类筛选 ============================
+
+/** 带章节与相册分类的公开空间：故事 3 篇（相遇 2 / 日常 1），照片 3 张（居家 2 / 未分类 1）。 */
+const categorizedBody = Object.assign({}, detailBody, {
+  stories: [
+    { storyId: 8001, title: '第一次见面', summary: '', chapterId: 301, chapterName: '相遇' },
+    { storyId: 8002, title: '第一次一起看电影', summary: '', chapterId: 302, chapterName: '日常' },
+    { storyId: 8003, title: '第二次见面', summary: '', chapterId: 301, chapterName: '相遇' },
+  ],
+  photos: [
+    { photoId: 11001, title: '周末早餐', url: 'https://cdn.example.com/p1.jpg', photoCategoryId: 401, categoryName: '居家' },
+    { photoId: 11002, title: '一起做饭', url: 'https://cdn.example.com/p2.jpg', photoCategoryId: 401, categoryName: '居家' },
+    { photoId: 11003, title: '没有分类的照片', url: 'https://cdn.example.com/p3.jpg' },
+  ],
+})
+
+function respondWithCategorized() {
+  return (options) => options.success({
+    statusCode: 200,
+    data: { success: true, data: categorizedBody },
+  })
+}
+
+test('分类筛选：默认选中「全部」，可见列表与后端列表一致', async () => {
+  responseHandler = respondWithCategorized()
+  const page = createPage({ spaceId: '2001' })
+  await flush()
+
+  assert.equal(page.data.activeStoryCategory, 'all')
+  assert.equal(page.data.activePhotoCategory, 'all')
+  assert.deepEqual(page.data.visibleStories.map(item => item.storyId), ['8001', '8002', '8003'])
+  assert.deepEqual(page.data.visiblePhotos.map(item => item.photoId), ['11001', '11002', '11003'])
+  assert.equal(page.data.storySummary, '3 篇')
+  assert.equal(page.data.photoSummary, '3 张')
+
+  // 分类项：「全部」+ 去重分类（按后端顺序）+ 末尾「未分类」
+  assert.deepEqual(page.data.space.storyCategories, [
+    { key: 'all', label: '全部', count: 3 },
+    { key: '301', label: '相遇', count: 2 },
+    { key: '302', label: '日常', count: 1 },
+  ])
+  assert.deepEqual(page.data.space.photoCategories, [
+    { key: 'all', label: '全部', count: 3 },
+    { key: '401', label: '居家', count: 2 },
+    { key: 'uncategorized', label: '未分类', count: 1 },
+  ])
+})
+
+test('故事章节筛选：切换后列表项与计数同步变化，可再切回「全部」', async () => {
+  responseHandler = respondWithCategorized()
+  const page = createPage({ spaceId: '2001' })
+  await flush()
+
+  page.onSelectStoryCategory({ currentTarget: { dataset: { key: '301' } } })
+  assert.equal(page.data.activeStoryCategory, '301')
+  assert.deepEqual(page.data.visibleStories.map(item => item.storyId), ['8001', '8003'])
+  assert.equal(page.data.storySummary, '已筛选 2/3')
+  // 照片区块不受故事筛选影响
+  assert.deepEqual(page.data.visiblePhotos.map(item => item.photoId), ['11001', '11002', '11003'])
+  assert.equal(page.data.photoSummary, '3 张')
+  // 原始列表保持完整，切换分类不丢数据
+  assert.equal(page.data.space.stories.length, 3)
+
+  page.onSelectStoryCategory({ currentTarget: { dataset: { key: '302' } } })
+  assert.deepEqual(page.data.visibleStories.map(item => item.storyId), ['8002'])
+  assert.equal(page.data.storySummary, '已筛选 1/3')
+
+  page.onSelectStoryCategory({ currentTarget: { dataset: { key: 'all' } } })
+  assert.equal(page.data.activeStoryCategory, 'all')
+  assert.deepEqual(page.data.visibleStories.map(item => item.storyId), ['8001', '8002', '8003'])
+  assert.equal(page.data.storySummary, '3 篇')
+})
+
+test('相册分类筛选：切换后照片列表项变化，「未分类」只包含缺失分类的照片', async () => {
+  responseHandler = respondWithCategorized()
+  const page = createPage({ spaceId: '2001' })
+  await flush()
+
+  page.onSelectPhotoCategory({ currentTarget: { dataset: { key: '401' } } })
+  assert.deepEqual(page.data.visiblePhotos.map(item => item.photoId), ['11001', '11002'])
+  assert.equal(page.data.photoSummary, '已筛选 2/3')
+
+  page.onSelectPhotoCategory({ currentTarget: { dataset: { key: 'uncategorized' } } })
+  assert.deepEqual(page.data.visiblePhotos.map(item => item.photoId), ['11003'])
+  assert.equal(page.data.photoSummary, '已筛选 1/3')
+  assert.equal(page.data.space.photos.length, 3)
+})
+
+test('分类筛选：非法或不存在的 key 不改变状态，重复点击同一项不重复渲染', async () => {
+  responseHandler = respondWithCategorized()
+  const page = createPage({ spaceId: '2001' })
+  await flush()
+
+  page.onSelectStoryCategory({ currentTarget: { dataset: { key: '999' } } })
+  assert.equal(page.data.activeStoryCategory, 'all')
+  assert.equal(page.data.visibleStories.length, 3)
+
+  page.onSelectStoryCategory({ currentTarget: { dataset: {} } })
+  page.onSelectStoryCategory({ currentTarget: {} })
+  page.onSelectPhotoCategory({ currentTarget: { dataset: { key: '' } } })
+  assert.equal(page.data.activeStoryCategory, 'all')
+  assert.equal(page.data.activePhotoCategory, 'all')
+
+  page.onSelectStoryCategory({ currentTarget: { dataset: { key: '301' } } })
+  const snapshot = page.data.visibleStories
+  page.onSelectStoryCategory({ currentTarget: { dataset: { key: '301' } } })
+  assert.equal(page.data.visibleStories, snapshot, '同一分类重复点击不重新计算')
+})
+
+test('分类筛选：切换分类后点击列表项仍用内容 ID 导航（不受筛选下标影响）', async () => {
+  responseHandler = respondWithCategorized()
+  const page = createPage({ spaceId: '2001' })
+  await flush()
+
+  page.onSelectStoryCategory({ currentTarget: { dataset: { key: '301' } } })
+  page.onSelectPhotoCategory({ currentTarget: { dataset: { key: '401' } } })
+
+  page.onOpenStory({ currentTarget: { dataset: { storyId: page.data.visibleStories[1].storyId } } })
+  assert.deepEqual(navigations, [{
+    type: 'navigateTo',
+    url: '/pages/plaza-story/plaza-story?spaceId=2001&storyId=8003',
+  }])
+
+  pendingCompletes.forEach(complete => complete({}))
+  pendingCompletes.length = 0
+  navigations.length = 0
+  page.onOpenPhoto({ currentTarget: { dataset: { photoId: page.data.visiblePhotos[0].photoId } } })
+  assert.deepEqual(navigations, [{
+    type: 'navigateTo',
+    url: '/pages/plaza-photo/plaza-photo?spaceId=2001&photoId=11001',
+  }])
+})
+
+test('照片占位：筛选下标的失败状态按 photoId 写回原始列表', async () => {
+  responseHandler = respondWithCategorized()
+  const page = createPage({ spaceId: '2001' })
+  await flush()
+
+  page.onSelectPhotoCategory({ currentTarget: { dataset: { key: '401' } } })
+  // 可见列表下标 1 对应原始列表下标 1（11002）
+  page.onPhotoError({ currentTarget: { dataset: { index: 1 } } })
+  assert.equal(page.data.space.photos[1].failed, true)
+  assert.equal(page.data.visiblePhotos[1].failed, true)
+  assert.equal(page.data.space.photos[0].failed, undefined)
+  assert.equal(page.data.space.photos[2].failed, undefined)
+
+  // 切到「未分类」：可见下标 0 对应原始下标 2（11003），失败状态不能串到别的照片
+  page.onSelectPhotoCategory({ currentTarget: { dataset: { key: 'uncategorized' } } })
+  page.onSelectPhotoCategory({ currentTarget: { dataset: { key: '401' } } })
+  assert.equal(page.data.space.photos[1].failed, true, '切回分类后失败状态仍跟着同一张照片')
+  assert.equal(page.data.space.photos[2].failed, undefined)
+
+  page.onPhotoError({ currentTarget: { dataset: { index: 0 } } })
+  assert.equal(page.data.space.photos[0].failed, true)
+  // 越界索引不影响任何状态
+  page.onPhotoError({ currentTarget: { dataset: { index: 9 } } })
+  assert.equal(page.data.space.photos[2].failed, undefined)
+})
+
+test('分类筛选：没有分类的空间只显示「全部」，chip 区不渲染', async () => {
+  responseHandler = (options) => options.success({
+    statusCode: 200,
+    data: { success: true, data: listDetailBody },
+  })
+  const page = createPage({ spaceId: '2001' })
+  await flush()
+
+  assert.deepEqual(page.data.space.storyCategories, [{ key: 'all', label: '全部', count: 2 }])
+  assert.deepEqual(page.data.space.photoCategories, [{ key: 'all', label: '全部', count: 2 }])
+  assert.equal(page.data.visibleStories.length, 2)
+  assert.equal(page.data.visiblePhotos.length, 2)
+})
+
+test('分类筛选：静默刷新后选中项仍然存在时保留筛选，分类消失时回到「全部」', async () => {
+  responseHandler = respondWithCategorized()
+  const page = createPage({ spaceId: '2001' })
+  await flush()
+  page.onSelectStoryCategory({ currentTarget: { dataset: { key: '301' } } })
+  assert.equal(page.data.activeStoryCategory, '301')
+
+  // 返回详情页触发静默刷新：章节仍在，筛选保留
+  page.setData({ spaceId: '2001' })
+  const reload = page.loadDetail({ silent: true })
+  await reload
+  await flush()
+  assert.equal(page.data.activeStoryCategory, '301')
+  assert.deepEqual(page.data.visibleStories.map(item => item.storyId), ['8001', '8003'])
+
+  // 章节被删除：新数据里没有 301，自动回到「全部」，避免出现空列表
+  responseHandler = (options) => options.success({
+    statusCode: 200,
+    data: { success: true, data: Object.assign({}, categorizedBody, {
+      stories: [{ storyId: 8002, title: '第一次一起看电影', chapterId: 302, chapterName: '日常' }],
+    }) },
+  })
+  await page.loadDetail({ silent: true })
+  await flush()
+  assert.equal(page.data.activeStoryCategory, 'all')
+  assert.deepEqual(page.data.visibleStories.map(item => item.storyId), ['8002'])
+  assert.equal(page.data.storySummary, '1 篇')
+})

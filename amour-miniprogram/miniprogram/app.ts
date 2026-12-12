@@ -44,7 +44,8 @@ App<IAppOption>({
 
   onLaunch() {
     // 全局导航守卫：状态在停留期间变为不可访问时（退出登录 / token 失效 / 历史栈恢复），
-    // 立即把当前受限页面赶回「我的」，避免通过返回键继续浏览受限内容。
+    // 立即把当前受限页面安静改道到公开页（入口页 → 恋爱广场，其它页 → 「我的」），
+    // 避免通过返回键继续浏览受限内容。
     bindSessionNavigationGuard()
     const ready = ensureSessionReady()
     this.globalData.authReady = ready.then(snapshot => snapshot.auth || undefined)

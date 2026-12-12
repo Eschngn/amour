@@ -59,7 +59,8 @@ installWx()
 const auth = await import('../miniprogram/utils/auth.js')
 const sessionState = await import('../miniprogram/utils/session-state.js')
 const { SESSION_STATUS } = await import('../miniprogram/utils/session-constants.js')
-const { resolveVisibleTabIds } = await import('../miniprogram/utils/session-rules.js')
+const { resolveVisibleTabIds, resolveEntryLandingRoute, LAUNCH_ENTRY_ROUTE } =
+  await import('../miniprogram/utils/session-rules.js')
 
 const TOKEN_KEY = 'amour_token'
 const LOGGED_OUT_KEY = 'amour_logged_out'
@@ -439,4 +440,28 @@ test('退出登录后再次查询空间不会带着旧凭证发请求', async ()
 
   assert.equal(after, before, '未登录时不应请求 /space/status')
   assert.equal(sessionState.getSnapshot().status, SESSION_STATUS.UNAUTHENTICATED)
+})
+
+// ============================ 冷启动入口页落点 ============================
+
+test('入口页是 app.json 的 pages[0]（情侣空间首页）', async () => {
+  const { readFileSync } = await import('node:fs')
+  const appJson = JSON.parse(readFileSync('miniprogram/app.json', 'utf8'))
+  assert.equal(appJson.pages[0], LAUNCH_ENTRY_ROUTE)
+  assert.equal(LAUNCH_ENTRY_ROUTE, 'pages/index/index')
+})
+
+test('未登录 / 无空间 / 异常状态：冷启动入口页改道到公开的恋爱广场（不弹提示）', () => {
+  for (const status of [
+    SESSION_STATUS.UNAUTHENTICATED,
+    SESSION_STATUS.AUTHENTICATED_WITHOUT_SPACE,
+    SESSION_STATUS.ERROR,
+  ]) {
+    assert.equal(resolveEntryLandingRoute(status), '/pages/plaza/index', status)
+  }
+})
+
+test('状态确认中不抢先改道；已绑定空间的用户留在首页（原有行为不变）', () => {
+  assert.equal(resolveEntryLandingRoute(SESSION_STATUS.LOADING), '')
+  assert.equal(resolveEntryLandingRoute(SESSION_STATUS.AUTHENTICATED_WITH_SPACE), '')
 })

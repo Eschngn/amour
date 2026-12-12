@@ -7,12 +7,20 @@ const { encryptPassword } = require('../../utils/login-crypto')
 const { post } = require('../../utils/request')
 const { withComponentPageViewTracking } = require('../../utils/page-view-lifecycle')
 const sessionState = require('../../utils/session-state')
-const {
-  SESSION_STATUS,
-  SPACE_REQUIRED_TOAST,
-} = require('../../utils/session-constants')
+const { SESSION_STATUS } = require('../../utils/session-constants')
 const { isWaitingForPartner, deriveHasSpace } = require('../../utils/session-rules')
 const { openSpaceSetup, openSpaceStudio } = require('../../utils/access-control')
+
+/**
+ * 被守卫拦回「我的」时的页面内说明文案。
+ *
+ * 刻意不用「创建或绑定情侣空间后才能使用这个功能」这类负向措辞：
+ * 用户可能只是点了一个还没来得及展示的入口，页面本身不会因此不可用。
+ */
+const GUIDE_NOTICES = {
+  login: '登录后才能访问这个页面',
+  space: '这个页面需要一个情侣空间，创建或绑定后就能回来',
+}
 
 function getInitial(value) {
   const normalized = String(value || '').trim()
@@ -206,7 +214,13 @@ Component(withComponentPageViewTracking({
       this.setData(patch)
     },
 
-    /** 从页面 query 读取被拦截跳转的提示（guide=login / guide=space）。 */
+    /**
+     * 从页面 query 读取被拦截跳转的说明（guide=login / guide=space）。
+     *
+     * 这里只设置页面内的静默提示条（guideNotice，由 profile.wxml 渲染），
+     * 不再弹 toast：「我的」页面本身已经按状态展示登录卡 / 创建绑定引导卡，
+     * 再叠一条「创建或绑定情侣空间后才能使用这个功能」只会像是误报。
+     */
     consumeGuideFromOptions() {
       let guide = ''
       try {
@@ -220,12 +234,9 @@ Component(withComponentPageViewTracking({
       }
       if (!guide || guide === this.lastGuide) return
       this.lastGuide = guide
-      const notice = guide === 'login'
-        ? '登录后才能访问这个页面'
-        : SPACE_REQUIRED_TOAST
+      const notice = guide === 'login' ? GUIDE_NOTICES.login : GUIDE_NOTICES.space
       this.setData({ guideNotice: notice })
-      wx.showToast({ title: notice, icon: 'none', duration: 1800 })
-      // 提示只展示一次：清掉 query，避免返回时重复弹出。
+      // 提示只展示一次：清掉 query，避免返回时重复展示。
       try {
         const pages = getCurrentPages()
         const current = pages && pages.length ? pages[pages.length - 1] : null

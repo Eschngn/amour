@@ -5,6 +5,7 @@ import type {
   GalleryStoryDetail,
   SpaceAnniversaryView,
   SpaceCardView,
+  SpaceCategoryOption,
   SpaceDetailView,
   SpaceMemberView,
   SpacePhotoDetailView,
@@ -280,6 +281,112 @@ export function adaptSpaceCards(records: unknown, now: number = Date.now()): Spa
 
 /* ============================ 详情页适配 ============================ */
 
+/**
+ * 分类筛选项中「全部」的固定 key。
+ *
+ * 用非空字面量而不是空串：它会同时作为 WXML 的 `wx:key` 与 `data-key`，
+ * 空串在小程序里既不适合做 key，也无法和「事件没带 dataset」区分开。
+ * 取值不会与后端的正整数分类 id 冲突。
+ */
+export const CATEGORY_ALL_KEY = 'all'
+/** 缺失分类（或分类名已失效）时的归并 key。 */
+export const CATEGORY_UNCATEGORIZED_KEY = 'uncategorized'
+const CATEGORY_ALL_LABEL = '全部'
+const CATEGORY_UNCATEGORIZED_LABEL = '未分类'
+
+/** 从展示模型里取分类 id / 分类名的取值器。 */
+export interface CategoryFieldSpec<T> {
+  id: (item: T) => unknown
+  label: (item: T) => unknown
+}
+
+/**
+ * 分类归属 key。
+ *
+ * 只有「既有正数 id 又有名字」的条目才算独立分类：后端章节/相册分类被删除后
+ * 会返回保留 id 但名字为空串的记录，这类条目在界面上没有分类标签，
+ * 必须和真正未分类的条目归到同一组，否则会出现两个名字相同的「未分类」chip。
+ */
+export function resolveCategoryKey(id: unknown, label: unknown): string {
+  const categoryId = normalizeSpaceId(id)
+  if (!categoryId) return CATEGORY_UNCATEGORIZED_KEY
+  if (!normalizeText(label)) return CATEGORY_UNCATEGORIZED_KEY
+  return categoryId
+}
+
+/**
+ * 生成分类筛选项：「全部」+ 去重分类（按后端下发顺序，带条目计数）。
+ *
+ * - 首项固定为「全部」，count 为条目总数，key 为 CATEGORY_ALL_KEY；
+ * - 同 id 的条目合并成一个 chip，顺序以第一次出现的为准；
+ * - 未分类（无 id 或名字失效）的条目统一归入末尾的「未分类」；
+ *   但只有存在真实分类时才追加它——整个空间都没有分类时，
+ *   「全部」和「未分类」是同一批条目，多一个 chip 只会制造噪音。
+ */
+export function buildCategoryOptions<T>(
+  items: readonly T[] | null | undefined,
+  spec: CategoryFieldSpec<T>,
+): SpaceCategoryOption[] {
+  const list = Array.isArray(items) ? items : []
+  const options: SpaceCategoryOption[] = [
+    { key: CATEGORY_ALL_KEY, label: CATEGORY_ALL_LABEL, count: list.length },
+  ]
+  const indexByKey: Record<string, number> = {}
+  let uncategorizedCount = 0
+  list.forEach((item) => {
+    if (!item || typeof item !== 'object') return
+    const label = normalizeText(spec.label ? spec.label(item) : '')
+    const key = resolveCategoryKey(spec.id ? spec.id(item) : '', label)
+    if (key === CATEGORY_UNCATEGORIZED_KEY) {
+      uncategorizedCount += 1
+      return
+    }
+    const existing = indexByKey[key]
+    if (existing !== undefined) {
+      options[existing].count += 1
+      return
+    }
+    indexByKey[key] = options.length
+    options.push({ key, label, count: 1 })
+  })
+  // options.length > 1 表示至少有一个真实分类，此时「未分类」才有区分意义。
+  if (uncategorizedCount > 0 && options.length > 1) {
+    options.push({
+      key: CATEGORY_UNCATEGORIZED_KEY,
+      label: CATEGORY_UNCATEGORIZED_LABEL,
+      count: uncategorizedCount,
+    })
+  }
+  return options
+}
+
+/** 条目是否命中当前筛选：activeKey 为「全部」或为空时一律命中。 */
+export function matchesCategory(id: unknown, label: unknown, activeKey: string): boolean {
+  if (!activeKey || activeKey === CATEGORY_ALL_KEY) return true
+  return resolveCategoryKey(id, label) === activeKey
+}
+
+/**
+ * 按当前选中分类过滤条目。
+ *
+ * 返回新数组（「全部」时也是浅拷贝），避免调用方直接改到展示模型的原始列表；
+ * 条目顺序保持后端下发顺序，不做二次排序。
+ */
+export function filterByCategory<T>(
+  items: readonly T[] | null | undefined,
+  spec: CategoryFieldSpec<T>,
+  activeKey: string,
+): T[] {
+  const list = Array.isArray(items) ? items : []
+  if (!activeKey || activeKey === CATEGORY_ALL_KEY) return list.slice()
+  return list.filter((item) => {
+    if (!item || typeof item !== 'object') return false
+    const label = normalizeText(spec.label ? spec.label(item) : '')
+    const id = spec.id ? spec.id(item) : ''
+    return matchesCategory(id, label, activeKey)
+  })
+}
+
 function buildStories(raw: GallerySpaceDetail): SpaceStoryView[] {
   const list = Array.isArray(raw.stories) ? raw.stories : []
   const stories: SpaceStoryView[] = []
@@ -304,6 +411,9 @@ function buildStories(raw: GallerySpaceDetail): SpaceStoryView[] {
         : (contentLength === null ? Boolean(contentPreview) : contentLength > 0),
       contentPreview,
       contentLength: contentLength === null ? 0 : contentLength,
+      // 章节 id 保留后端原值（非法值归一化为空串），章节名只做空白压缩。
+      chapterId: normalizeSpaceId(story.chapterId),
+      chapterName: normalizeText(story.chapterName),
     })
   })
   return stories
@@ -331,6 +441,9 @@ function buildPhotos(raw: GallerySpaceDetail): SpacePhotoView[] {
       takenTime: normalizeDateTimeText(photo.takenTime),
       dateText: formatDate(photo.takenTime),
       location: normalizeText(photo.location),
+      // 相册分类 id 保留后端原值（非法值归一化为空串），分类名只做空白压缩。
+      photoCategoryId: normalizeSpaceId(photo.photoCategoryId),
+      categoryName: normalizeText(photo.categoryName),
     })
   })
   return photos
@@ -368,6 +481,8 @@ export function adaptSpaceDetail(raw: GallerySpaceDetail | null | undefined, now
   const spaceName = normalizeText(raw.spaceName) || DEFAULT_SPACE_NAME
   const members = buildMembers(raw.members)
   const memberSummary = buildMemberSummary(members)
+  const stories = buildStories(raw)
+  const photos = buildPhotos(raw)
 
   return {
     spaceId,
@@ -379,9 +494,18 @@ export function adaptSpaceDetail(raw: GallerySpaceDetail | null | undefined, now
     togetherDays: formatTogetherDays(raw.loveStartTime, now),
     startDateText: formatStartDate(raw.loveStartTime),
     stats: buildStats(raw),
-    stories: buildStories(raw),
-    photos: buildPhotos(raw),
+    stories,
+    photos,
     anniversaries: buildAnniversaries(raw),
+    // 分类项只由展示模型推导：即使后端未下发分类字段，也只会得到一项「全部」。
+    storyCategories: buildCategoryOptions(stories, {
+      id: story => story.chapterId,
+      label: story => story.chapterName,
+    }),
+    photoCategories: buildCategoryOptions(photos, {
+      id: photo => photo.photoCategoryId,
+      label: photo => photo.categoryName,
+    }),
   }
 }
 

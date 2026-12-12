@@ -286,19 +286,42 @@ test('有情侣空间但缺少模块查询权限时，对应 Tab 不展示', () 
   assert.equal(nav.data.showHome, true)
 })
 
-test('点击被隐藏的受限 Tab 不会进入受限页面，而是回到「我的」', () => {
+test('点击被隐藏的受限 Tab 不会进入受限页面，静默兜底且不弹提示', () => {
   storage.clear()
   sessionState.handleAuthCleared('test')
   const nav = createNav()
   nav.applySession(sessionOf(SESSION_STATUS.UNAUTHENTICATED))
   nav.data.current = 'plaza'
+  navigations.length = 0
+  toasts.length = 0
 
   nav.navigate({ currentTarget: { dataset: { page: 'story' } } })
 
+  assert.equal(toasts.length, 0, `隐藏 Tab 被点到也不该弹负向提示，实际：${toasts.join(' / ')}`)
+  // 当前已在广场：不再无意义地 reLaunch。
+  assert.equal(navigations.length, 0)
+  // 任何情况下都不会进入受限页面。
+  assert.ok(
+    navigations.every(item => item.url.indexOf('/pages/story') === -1),
+    navigations.map(item => item.url).join(' / '),
+  )
+})
+
+test('点击被隐藏的受限 Tab（当前在「我的」）静默兜底到恋爱广场', () => {
+  storage.clear()
+  sessionState.handleAuthCleared('test')
+  const nav = createNav()
+  nav.applySession(sessionOf(SESSION_STATUS.UNAUTHENTICATED))
+  nav.data.current = 'profile'
+  navigations.length = 0
+  toasts.length = 0
+
+  nav.navigate({ currentTarget: { dataset: { page: 'home' } } })
+
+  assert.equal(toasts.length, 0)
   const last = navigations[navigations.length - 1]
   assert.equal(last.type, 'reLaunch')
-  assert.ok(last.url.indexOf('/pages/profile/profile') !== -1, `实际跳转：${last.url}`)
-  assert.ok(toasts.some(text => /情侣空间/.test(String(text))))
+  assert.equal(last.url, '/pages/plaza/index')
 })
 
 test('点击「广场」会 reLaunch 到恋爱广场', () => {
@@ -397,6 +420,25 @@ test('「我的」页面：已登录但无情侣空间时展示创建 / 绑定�
   assert.equal(page.data.spaceStateError, false)
 })
 
+test('「我的」页面：「绑定空间」胶囊的描边不会因 1rpx 舍入而丢失', () => {
+  // 只有未绑定情侣空间时才渲染这一排双按钮。
+  assert.equal((profileWxml.match(/class="space-action-row"/g) || []).length, 1)
+  assert.match(profileWxml, /class="space-action-button secondary-action"[^>]*>绑定空间</)
+  // 同排的「创建情侣空间」是实心底色、本就没有描边，所以描边只剩这一个按钮；
+  // 若用 1rpx border，在 DPR=2 下是 0.5px 发丝线，WebView 按边取整时下沿
+  // 偶发被舍成 0（视觉上就是「下横线不见了/被遮挡」）。
+  // 因此改为 inset box-shadow：整体抗锯齿绘制，四边强度一致、不会被背景覆盖。
+  assert.match(profileLess, /\.secondary-action\s*\{[^}]*border:\s*0;/s)
+  assert.match(profileLess, /\.secondary-action\s*\{[^}]*box-shadow:\s*inset 0 0 0 1rpx\s+@rose-line-strong;/s)
+  assert.doesNotMatch(profileLess, /\.secondary-action\s*\{[^}]*border:\s*1rpx/s)
+  // 版式不得变化：仍在同一行均分、尺寸与圆角沿用既有令牌。
+  assert.match(profileLess, /\.space-action-row\s*\{[^}]*display:\s*flex[^}]*gap:\s*16rpx/s)
+  assert.match(profileLess, /\.space-action-button\s*\{[^}]*flex:\s*1;/s)
+  assert.match(profileLess, /\.space-action-button\s*\{[^}]*height:\s*78rpx;/s)
+  assert.match(profileLess, /\.space-action-button\s*\{[^}]*line-height:\s*78rpx;/s)
+  assert.match(profileLess, /\.primary-action,\s*\n\.secondary-action\s*\{[^}]*border-radius:\s*@radius-pill/s)
+})
+
 test('「我的」页面：状态接口失败时展示错误与重试文案', () => {
   const page = createProfile()
   page.applySession(sessionOf(SESSION_STATUS.ERROR))
@@ -405,6 +447,41 @@ test('「我的」页面：状态接口失败时展示错误与重试文案', ()
   assert.equal(page.data.spaceStateError, true)
   assert.ok(page.data.sessionError.length > 0)
   assert.ok(/无法确认/.test(page.data.spaceStateTitle))
+})
+
+test('「我的」页面：guide=space 只在页面内静默说明，不再弹 toast', () => {
+  const originalGetCurrentPages = globalThis.getCurrentPages
+  const pageInstance = { route: 'pages/profile/profile', options: { guide: 'space' } }
+  globalThis.getCurrentPages = () => [pageInstance]
+  toasts.length = 0
+  try {
+    const page = createProfile()
+    page.applySession(sessionOf(SESSION_STATUS.AUTHENTICATED_WITHOUT_SPACE))
+    page.consumeGuideFromOptions()
+
+    assert.ok(page.data.guideNotice, '应给出页面内说明')
+    assert.ok(/情侣空间/.test(page.data.guideNotice))
+    // 说明条不能是「创建或绑定情侣空间后才能使用这个功能」这种误报措辞。
+    assert.doesNotMatch(page.data.guideNotice, /后才能使用/)
+    assert.equal(toasts.length, 0, `不再弹提示条，实际：${toasts.join(' / ')}`)
+    // 只展示一次：清掉 query 后再次调用不会重复设置。
+    assert.equal(pageInstance.options.guide, '')
+  } finally {
+    globalThis.getCurrentPages = originalGetCurrentPages
+  }
+})
+
+test('「我的」页面：guideNotice 有对应的 WXML 渲染点与样式', () => {
+  assert.match(profileWxml, /wx:if="\{\{guideNotice\}\}"\s+class="guide-notice"/)
+  assert.match(profileWxml, /\{\{guideNotice\}\}/)
+  assert.match(profileLess, /\.guide-notice\s*\{/)
+})
+
+test('「我的」页面：无 guide 参数时不展示说明条', () => {
+  const page = createProfile()
+  page.applySession(sessionOf(SESSION_STATUS.UNAUTHENTICATED))
+  page.consumeGuideFromOptions()
+  assert.equal(page.data.guideNotice, '')
 })
 
 test('「我的」页面：已有情侣空间时展示空间摘要', () => {

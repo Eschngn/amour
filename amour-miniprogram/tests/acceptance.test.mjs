@@ -230,6 +230,13 @@ test('验收 9：无情侣空间用户访问受限页面会被拦截', async () 
   handlers.set('/space/status', options => options.success(ok(null)))
   await sessionState.ensureSessionReady()
 
+  // 入口页（app.json pages[0] = 情侣空间首页）在无空间时不弹提示、安静落到公开的
+  // 恋爱广场；其它受限页（深链 / 分享）仍回「我的」并带引导参数。
+  const expectedPrefixByRoute = {
+    'pages/index/index': '/pages/plaza/index',
+  }
+  const fallbackPrefix = '/pages/profile/profile'
+
   for (const route of [
     'pages/index/index',
     'pages/story/story',
@@ -242,9 +249,10 @@ test('验收 9：无情侣空间用户访问受限页面会被拦截', async () 
     const allowed = await accessControl.guardPageReady(route)
     assert.equal(allowed, false, route)
     assert.ok(navigations.length > 0, `${route} 应发生跳转`)
+    const expected = expectedPrefixByRoute[route] || fallbackPrefix
     assert.ok(
-      navigations[navigations.length - 1].indexOf('/pages/profile/profile') === 0,
-      `${route} 应跳到我的页面`,
+      navigations[navigations.length - 1].indexOf(expected) === 0,
+      `${route} 应跳到 ${expected}`,
     )
   }
 })

@@ -37,4 +37,14 @@ public class GalleryPhotoVO {
     private String location;
 
     private Boolean isCover;
+
+    /** 照片所属相册分类 ID；照片未归入分类或历史快照缺失时为 null。 */
+    private Long photoCategoryId;
+
+    /**
+     * 照片所属相册分类名称，供广场详情按相册分类筛选展示。
+     *
+     * <p>分类被删除或历史快照未携带该字段时为 null / 空串，读取方需按「未分类」兜底。</p>
+     */
+    private String categoryName;
 }

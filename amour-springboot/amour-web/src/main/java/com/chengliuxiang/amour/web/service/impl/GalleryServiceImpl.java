@@ -6,17 +6,21 @@ import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.chengliuxiang.amour.common.domain.dos.AnniversaryDO;
 import com.chengliuxiang.amour.common.domain.dos.CoupleMemberDO;
 import com.chengliuxiang.amour.common.domain.dos.CoupleSpaceDO;
+import com.chengliuxiang.amour.common.domain.dos.PhotoCategoryDO;
 import com.chengliuxiang.amour.common.domain.dos.PhotoDO;
 import com.chengliuxiang.amour.common.domain.dos.PhotoImageDO;
 import com.chengliuxiang.amour.common.domain.dos.SpacePublishedItemDO;
+import com.chengliuxiang.amour.common.domain.dos.StoryChapterDO;
 import com.chengliuxiang.amour.common.domain.dos.StoryNodeDO;
 import com.chengliuxiang.amour.common.domain.dos.UserDO;
 import com.chengliuxiang.amour.common.domain.mapper.AnniversaryMapper;
 import com.chengliuxiang.amour.common.domain.mapper.CoupleMemberMapper;
 import com.chengliuxiang.amour.common.domain.mapper.CoupleSpaceMapper;
+import com.chengliuxiang.amour.common.domain.mapper.PhotoCategoryMapper;
 import com.chengliuxiang.amour.common.domain.mapper.PhotoImageMapper;
 import com.chengliuxiang.amour.common.domain.mapper.PhotoMapper;
 import com.chengliuxiang.amour.common.domain.mapper.SpacePublishedItemMapper;
+import com.chengliuxiang.amour.common.domain.mapper.StoryChapterMapper;
 import com.chengliuxiang.amour.common.domain.mapper.StoryNodeMapper;
 import com.chengliuxiang.amour.common.domain.mapper.UserMapper;
 import com.chengliuxiang.amour.common.enums.ResponseCodeEnum;
@@ -106,6 +110,12 @@ public class GalleryServiceImpl implements GalleryService {
     private AnniversaryMapper anniversaryMapper;
     @Resource
     private SpacePublishedItemMapper publishedItemMapper;
+    /** 历史公开空间兼容读取时补齐故事章节名，仅按空间批量查询。 */
+    @Resource
+    private StoryChapterMapper storyChapterMapper;
+    /** 历史公开空间兼容读取时补齐相册分类名，仅按空间批量查询。 */
+    @Resource
+    private PhotoCategoryMapper photoCategoryMapper;
 
     @Override
     public Response<PageResult<GallerySpaceCardVO>> pagePublicSpaces(GallerySpacePageQueryReqVO reqVO) {
@@ -290,13 +300,18 @@ public class GalleryServiceImpl implements GalleryService {
     private GallerySnapshotData loadLiveSnapshotData(CoupleSpaceDO space) {
         Long spaceId = space.getId();
         List<StoryNodeDO> storyDOs = storyNodeMapper.selectPublicList(spaceId);
+        // 章节名按空间一次性批量补齐，避免逐条查询造成 N+1。
+        Map<Long, String> chapterNameMap = loadChapterNameMap(spaceId, storyDOs);
         List<StoryPublicSnapshot> stories = storyDOs.stream()
-                .map(this::toStorySnapshot)
+                .map(story -> toStorySnapshot(story, chapterNameMap))
                 .collect(Collectors.toList());
         List<PhotoDO> photoDOs = photoMapper.selectPublicList(spaceId);
         Map<Long, List<String>> photoImageMap = loadPhotoImageMap(spaceId, photoDOs);
+        // 相册分类名同样按空间一次性批量补齐。
+        Map<Long, String> categoryNameMap = loadCategoryNameMap(spaceId, photoDOs);
         List<PhotoPublicSnapshot> photos = photoDOs.stream()
-                .map(photo -> toPhotoSnapshot(photo, photoImageMap.get(photo.getId())))
+                .map(photo -> toPhotoSnapshot(photo, photoImageMap.get(photo.getId()),
+                        categoryNameMap.get(photo.getPhotoCategoryId())))
                 .collect(Collectors.toList());
         List<AnniversaryPublicSnapshot> anniversaries = anniversaryMapper.selectPublicList(spaceId).stream()
                 .map(this::toAnniversarySnapshot)
@@ -305,6 +320,42 @@ public class GalleryServiceImpl implements GalleryService {
         sortPhotos(photos);
         sortAnniversaries(anniversaries);
         return new GallerySnapshotData(toSpaceSnapshot(space), stories, photos, anniversaries);
+    }
+
+    /**
+     * 批量读取故事章节名，供历史公开空间兼容读取补齐快照的 chapterName。
+     *
+     * <p>章节被删除或名称为空时按空串处理，不影响故事本身展示。</p>
+     */
+    private Map<Long, String> loadChapterNameMap(Long spaceId, Collection<StoryNodeDO> stories) {
+        List<Long> chapterIds = stories == null ? Collections.emptyList()
+                : stories.stream().map(StoryNodeDO::getChapterId).filter(Objects::nonNull)
+                .distinct().collect(Collectors.toList());
+        if (chapterIds.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        return storyChapterMapper.selectChaptersByIds(spaceId, chapterIds).stream()
+                .filter(chapter -> chapter.getId() != null)
+                .collect(Collectors.toMap(StoryChapterDO::getId,
+                        chapter -> StrUtil.nullToEmpty(chapter.getName()), (left, right) -> left));
+    }
+
+    /**
+     * 批量读取相册分类名，供历史公开空间兼容读取补齐快照的 categoryName。
+     *
+     * <p>分类被删除或名称为空时按空串处理，不影响照片本身展示。</p>
+     */
+    private Map<Long, String> loadCategoryNameMap(Long spaceId, Collection<PhotoDO> photos) {
+        List<Long> categoryIds = photos == null ? Collections.emptyList()
+                : photos.stream().map(PhotoDO::getPhotoCategoryId).filter(Objects::nonNull)
+                .distinct().collect(Collectors.toList());
+        if (categoryIds.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        return photoCategoryMapper.findByIds(spaceId, categoryIds).stream()
+                .filter(category -> category.getId() != null)
+                .collect(Collectors.toMap(PhotoCategoryDO::getId,
+                        category -> StrUtil.nullToEmpty(category.getCategoryName()), (left, right) -> left));
     }
 
     private SpacePublicSnapshot toSpaceSnapshot(CoupleSpaceDO space) {
@@ -319,10 +370,12 @@ public class GalleryServiceImpl implements GalleryService {
                 .build();
     }
 
-    private StoryPublicSnapshot toStorySnapshot(StoryNodeDO story) {
+    private StoryPublicSnapshot toStorySnapshot(StoryNodeDO story, Map<Long, String> chapterNameMap) {
         return StoryPublicSnapshot.builder()
                 .storyId(story.getId())
                 .chapterId(story.getChapterId())
+                .chapterName(story.getChapterId() == null ? ""
+                        : StrUtil.nullToEmpty(chapterNameMap.get(story.getChapterId())))
                 .title(story.getTitle())
                 .summary(story.getSummary())
                 .content(story.getContent())
@@ -336,12 +389,13 @@ public class GalleryServiceImpl implements GalleryService {
                 .build();
     }
 
-    private PhotoPublicSnapshot toPhotoSnapshot(PhotoDO photo, List<String> storedImages) {
+    private PhotoPublicSnapshot toPhotoSnapshot(PhotoDO photo, List<String> storedImages, String categoryName) {
         // 读取侧兼容：photo_image 无行时回退为 [url]，保证旧单图数据仍能展示。
         List<String> images = PhotoImages.resolveForRead(storedImages, photo.getUrl());
         return PhotoPublicSnapshot.builder()
                 .photoId(photo.getId())
                 .photoCategoryId(photo.getPhotoCategoryId())
+                .categoryName(photo.getPhotoCategoryId() == null ? "" : StrUtil.nullToEmpty(categoryName))
                 .title(photo.getTitle())
                 .description(photo.getDescription())
                 .url(PhotoImages.coverOf(images))
@@ -390,6 +444,8 @@ public class GalleryServiceImpl implements GalleryService {
                             .coverImage(story.getCoverImage())
                             .tagLabel(story.getTagLabel())
                             .isMilestone(story.getMilestone())
+                            .chapterId(story.getChapterId())
+                            .chapterName(story.getChapterName())
                             .build();
                 })
                 .collect(Collectors.toList());
@@ -431,6 +487,8 @@ public class GalleryServiceImpl implements GalleryService {
                             .showTime(!Boolean.FALSE.equals(photo.getShowTime()))
                             .location(photo.getLocation())
                             .isCover(photo.getCover())
+                            .photoCategoryId(photo.getPhotoCategoryId())
+                            .categoryName(photo.getCategoryName())
                             .build();
                 })
                 .collect(Collectors.toList());

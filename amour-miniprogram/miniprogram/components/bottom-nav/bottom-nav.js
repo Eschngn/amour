@@ -7,8 +7,8 @@
 // - authenticated_with_space：展示项目原有的完整 Tab 结构与顺序。
 //
 // 隐藏 Tab 只是入口收敛，真正的权限拦截在 utils/access-control 的页面守卫里，
-// 因此深链 / 分享 / 历史栈进入受限页面仍会被跳回「我的」。
-const { canOpenTab, resolveVisibleTabIds, findTabDefinition } = require('../../utils/session-rules')
+// 因此深链 / 分享 / 历史栈进入受限页面仍会被安静改道到公开页。
+const { canOpenTab, resolveVisibleTabIds } = require('../../utils/session-rules')
 const {
   SESSION_STATUS,
   TAB_ID,
@@ -116,10 +116,11 @@ Component({
 
       const status = sessionState.getSnapshot().status
       // 双重保险：即使某个 Tab 因状态变化被隐藏，点击也不会进入受限页面。
+      // 隐藏 Tab 本不该可点（用户看不见它）；若因状态竞态被点到，静默兜底到
+      // 公开的恋爱广场即可 —— 不再弹「创建或绑定情侣空间后才能使用」这种负向
+      // 提示，避免未绑定空间的用户一进小程序就被指责。
       if (!canOpenTab(page, status)) {
-        const target = findTabDefinition(TAB_ID.PROFILE)
-        wx.showToast({ title: '创建或绑定情侣空间后才能使用', icon: 'none' })
-        wx.reLaunch({ url: target ? target.route : PROFILE_ROUTE })
+        if (this.data.current !== TAB_ID.PLAZA) wx.reLaunch({ url: PLAZA_ROUTE })
         return
       }
       wx.reLaunch({ url })

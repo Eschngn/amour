@@ -47,4 +47,14 @@ public class GalleryStoryListItemVO {
     private String tagLabel;
 
     private Boolean isMilestone;
+
+    /** 故事所属章节（故事分类）ID；故事未归入章节或历史快照缺失时为 null。 */
+    private Long chapterId;
+
+    /**
+     * 故事所属章节（故事分类）名称，供广场详情按章节分组展示。
+     *
+     * <p>章节被删除或历史快照未携带该字段时为 null / 空串，读取方需按「未分类」兜底。</p>
+     */
+    private String chapterName;
 }

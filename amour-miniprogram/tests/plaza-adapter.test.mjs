@@ -1,15 +1,21 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  CATEGORY_ALL_KEY,
+  CATEGORY_UNCATEGORIZED_KEY,
   adaptSpaceCard,
   adaptSpaceCards,
   adaptSpaceDetail,
+  buildCategoryOptions,
+  filterByCategory,
   formatDate,
   formatTogetherDays,
   getTogetherDays,
   initialOf,
+  matchesCategory,
   normalizeImageUrl,
   normalizeSpaceId,
+  resolveCategoryKey,
   toOptionalCount,
 } from '../miniprogram/utils/plaza-adapter.ts'
 
@@ -229,6 +235,181 @@ test('详情适配拒绝非法空间标识', () => {
   assert.equal(normalizeSpaceId(12), '12')
   assert.equal(normalizeSpaceId(-3), '')
 })
+
+// ============================ 故事章节 / 相册分类 ============================
+
+test('详情适配：故事章节与相册分类字段原样映射到展示模型', () => {
+  const detail = adaptSpaceDetail(Object.assign(seedCard(), {
+    stories: [
+      { storyId: 8001, title: '第一次见面', chapterId: 301, chapterName: ' 相遇 ' },
+      { storyId: 8002, title: '第一次一起看电影', chapterId: '302', chapterName: '日常' },
+    ],
+    photos: [
+      { photoId: 11001, title: '周末早餐', url: 'https://cdn.example.com/p1.jpg', photoCategoryId: 401, categoryName: '居家' },
+      { photoId: 11002, title: '夏日散步', url: 'https://cdn.example.com/p2.jpg', photoCategoryId: '402', categoryName: '旅行' },
+    ],
+  }), NOW)
+
+  assert.ok(detail)
+  // 章节名只做空白压缩，id 归一化成字符串
+  assert.equal(detail.stories[0].chapterId, '301')
+  assert.equal(detail.stories[0].chapterName, '相遇')
+  assert.equal(detail.stories[1].chapterId, '302')
+  assert.equal(detail.stories[1].chapterName, '日常')
+  assert.equal(detail.photos[0].photoCategoryId, '401')
+  assert.equal(detail.photos[0].categoryName, '居家')
+  assert.equal(detail.photos[1].photoCategoryId, '402')
+  assert.equal(detail.photos[1].categoryName, '旅行')
+})
+
+test('详情适配：后端未下发分类字段时不编造分类', () => {
+  const detail = adaptSpaceDetail(Object.assign(seedCard(), {
+    stories: [{ storyId: 8001, title: '没有章节' }],
+    photos: [{ photoId: 11001, title: '没有分类', url: 'https://cdn.example.com/p1.jpg' }],
+  }), NOW)
+
+  assert.ok(detail)
+  assert.equal(detail.stories[0].chapterId, '')
+  assert.equal(detail.stories[0].chapterName, '')
+  assert.equal(detail.photos[0].photoCategoryId, '')
+  assert.equal(detail.photos[0].categoryName, '')
+  // 没有真实章节 / 分类时，筛选项只有「全部」
+  assert.deepEqual(detail.storyCategories, [{ key: CATEGORY_ALL_KEY, label: '全部', count: 1 }])
+  assert.deepEqual(detail.photoCategories, [{ key: CATEGORY_ALL_KEY, label: '全部', count: 1 }])
+})
+
+test('分类项：按后端顺序去重、带计数，「全部」恒为首项', () => {
+  const detail = adaptSpaceDetail(Object.assign(seedCard(), {
+    stories: [
+      { storyId: 8001, title: 'A', chapterId: 302, chapterName: '日常' },
+      { storyId: 8002, title: 'B', chapterId: 301, chapterName: '相遇' },
+      { storyId: 8003, title: 'C', chapterId: 302, chapterName: '日常' },
+      { storyId: 8004, title: 'D', chapterId: 303, chapterName: '旅行' },
+    ],
+  }), NOW)
+
+  assert.ok(detail)
+  assert.deepEqual(detail.storyCategories, [
+    { key: CATEGORY_ALL_KEY, label: '全部', count: 4 },
+    { key: '302', label: '日常', count: 2 },
+    { key: '301', label: '相遇', count: 1 },
+    { key: '303', label: '旅行', count: 1 },
+  ])
+})
+
+test('分类项：缺失分类与「章节已删除」的条目统一归入末尾的「未分类」', () => {
+  const items = [
+    { id: 1, name: '相遇' },
+    { id: '', name: '' },              // 完全没有章节
+    { id: 9, name: '' },               // 有 id 但章节名已失效（后端保留 id、名字空串）
+    { id: 'abc', name: '非法 id' },     // 非法 id
+    { id: 2, name: '日常' },
+    { id: 1, name: '相遇' },
+  ]
+  const options = buildCategoryOptions(items, { id: item => item.id, label: item => item.name })
+
+  assert.deepEqual(options, [
+    { key: CATEGORY_ALL_KEY, label: '全部', count: 6 },
+    { key: '1', label: '相遇', count: 2 },
+    { key: '2', label: '日常', count: 1 },
+    { key: CATEGORY_UNCATEGORIZED_KEY, label: '未分类', count: 3 },
+  ])
+  // 计数之和等于总数：不会因为归并而丢条目
+  assert.equal(options.slice(1).reduce((sum, option) => sum + option.count, 0), items.length)
+})
+
+test('分类项：全部条目都没有分类时只保留「全部」，不出现多余的「未分类」', () => {
+  const items = [{ id: '', name: '' }, { id: '', name: '' }]
+  assert.deepEqual(
+    buildCategoryOptions(items, { id: item => item.id, label: item => item.name }),
+    [{ key: CATEGORY_ALL_KEY, label: '全部', count: 2 }],
+  )
+  // 有 id 但名字全部失效也视为没有分类
+  assert.deepEqual(
+    buildCategoryOptions([{ id: 9, name: '' }], { id: item => item.id, label: item => item.name }),
+    [{ key: CATEGORY_ALL_KEY, label: '全部', count: 1 }],
+  )
+})
+
+test('分类项：空列表与非法入参只返回「全部」', () => {
+  const spec = { id: item => item.id, label: item => item.name }
+  assert.deepEqual(buildCategoryOptions([], spec), [{ key: CATEGORY_ALL_KEY, label: '全部', count: 0 }])
+  assert.deepEqual(buildCategoryOptions(null, spec), [{ key: CATEGORY_ALL_KEY, label: '全部', count: 0 }])
+  assert.deepEqual(buildCategoryOptions(undefined, spec), [{ key: CATEGORY_ALL_KEY, label: '全部', count: 0 }])
+  // 数组里的脏数据被跳过，不影响其它条目
+  assert.deepEqual(
+    buildCategoryOptions([null, { id: 5, name: '日常' }, 3], spec),
+    [
+      { key: CATEGORY_ALL_KEY, label: '全部', count: 3 },
+      { key: '5', label: '日常', count: 1 },
+    ],
+  )
+})
+
+test('分类 key 解析：id 与名字缺一不可，避免出现两个同名「未分类」', () => {
+  assert.equal(resolveCategoryKey(301, '相遇'), '301')
+  assert.equal(resolveCategoryKey('301', '相遇'), '301')
+  assert.equal(resolveCategoryKey('', ''), CATEGORY_UNCATEGORIZED_KEY)
+  assert.equal(resolveCategoryKey(null, '相遇'), CATEGORY_UNCATEGORIZED_KEY)
+  assert.equal(resolveCategoryKey(301, ''), CATEGORY_UNCATEGORIZED_KEY)
+  assert.equal(resolveCategoryKey(301, '   '), CATEGORY_UNCATEGORIZED_KEY)
+  assert.equal(resolveCategoryKey(0, '相遇'), CATEGORY_UNCATEGORIZED_KEY)
+  assert.equal(resolveCategoryKey(-1, '相遇'), CATEGORY_UNCATEGORIZED_KEY)
+})
+
+test('分类匹配：全部命中，「未分类」只命中缺失分类的条目', () => {
+  assert.equal(matchesCategory(301, '相遇', CATEGORY_ALL_KEY), true)
+  assert.equal(matchesCategory('', '', CATEGORY_ALL_KEY), true)
+  assert.equal(matchesCategory(301, '相遇', '301'), true)
+  assert.equal(matchesCategory(302, '日常', '301'), false)
+  assert.equal(matchesCategory('', '', CATEGORY_UNCATEGORIZED_KEY), true)
+  assert.equal(matchesCategory(9, '', CATEGORY_UNCATEGORIZED_KEY), true)
+  assert.equal(matchesCategory(301, '相遇', CATEGORY_UNCATEGORIZED_KEY), false)
+})
+
+test('筛选：保持后端顺序、返回新数组、未命中时为空', () => {
+  const items = [
+    { id: 1, name: '相遇', title: 'a' },
+    { id: 2, name: '日常', title: 'b' },
+    { id: 1, name: '相遇', title: 'c' },
+  ]
+  const spec = { id: item => item.id, label: item => item.name }
+
+  const all = filterByCategory(items, spec, CATEGORY_ALL_KEY)
+  assert.deepEqual(all.map(item => item.title), ['a', 'b', 'c'])
+  assert.notEqual(all, items, '「全部」也要返回新数组，避免调用方改到原列表')
+
+  assert.deepEqual(filterByCategory(items, spec, '1').map(item => item.title), ['a', 'c'])
+  assert.deepEqual(filterByCategory(items, spec, '9'), [])
+  assert.deepEqual(filterByCategory(null, spec, '1'), [])
+})
+
+test('详情适配：章节 / 分类计数与可见内容一致（故事与照片互不影响）', () => {
+  const detail = adaptSpaceDetail(Object.assign(seedCard(), {
+    stories: [
+      { storyId: 8001, title: 'A', chapterId: 301, chapterName: '相遇' },
+      { storyId: 8002, title: 'B', chapterId: 301, chapterName: '相遇' },
+      { storyId: 8003, title: 'C', chapterId: 302, chapterName: '日常' },
+    ],
+    photos: [
+      { photoId: 11001, title: 'P1', url: 'https://cdn.example.com/p1.jpg', photoCategoryId: 401, categoryName: '居家' },
+      { photoId: 11002, title: 'P2', url: 'https://cdn.example.com/p2.jpg' },
+    ],
+  }), NOW)
+
+  assert.ok(detail)
+  const storySpec = { id: story => story.chapterId, label: story => story.chapterName }
+  const photoSpec = { id: photo => photo.photoCategoryId, label: photo => photo.categoryName }
+  detail.storyCategories.forEach((option) => {
+    const visible = filterByCategory(detail.stories, storySpec, option.key)
+    assert.equal(visible.length, option.count, `故事分类 ${option.label} 计数应与可见条目一致`)
+  })
+  detail.photoCategories.forEach((option) => {
+    const visible = filterByCategory(detail.photos, photoSpec, option.key)
+    assert.equal(visible.length, option.count, `照片分类 ${option.label} 计数应与可见条目一致`)
+  })
+})
+
 
 // ============================ 公开详情页适配 ============================
 

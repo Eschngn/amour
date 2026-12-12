@@ -9,8 +9,9 @@
  * 2. `createPageGuard(options)`：给 `Page()` / `Component()` 页面包一层守卫，
  *    业务页面只声明自己的访问级别，不再各写一份 if / else。
  * 3. `navigateWithGuard(...)` / `switchTabWithGuard(...)`：统一导航入口，
- *    跳转前先查权限，受限时给出创建 / 绑定提示并落到「我的」。
- * 4. `redirectToGuidedProfile()`：受限页的统一落点（带 guide 参数，我的页面据此提示）。
+ *    跳转前先查权限，受限时给出创建 / 绑定提示并落到公开页。
+ * 4. `redirectToGuidedProfile()`：受限页的统一落点：入口页（pages/index/index）
+ *    安静改道到恋爱广场，其它页面回「我的」并用页面内提示条说明。
  *
  * 设计约定：
  * - 状态来自 utils/session-state（唯一状态源），本文件不重复请求接口；
@@ -34,6 +35,8 @@ const {
   canAccessPage,
   resolveAccessRedirect,
   normalizeRoute,
+  LAUNCH_ENTRY_ROUTE,
+  resolveEntryLandingRoute,
 } = require('./session-rules')
 const { buildSpaceSetupUrl } = require('./space-setup-route')
 
@@ -74,14 +77,43 @@ function toast(title) {
 }
 
 /**
- * 受限页面拦截：跳转到「我的」并带上引导参数。
+ * 受限页面的公开落点（纯选择，不跳转）。
+ *
+ * 为什么未登录 / 无空间的用户会被送到首页，以及为什么现在不再弹提示：
+ * 1. app.json 的 pages[0] 是 pages/index/index（情侣空间首页），小程序的冷启动
+ *    永远先打开它；而这一页是 SPACE 级页面，所以未绑定空间的用户一进小程序
+ *    就先撞上守卫 —— 问题不在提示本身，而在「默认入口选错了页面」。
+ * 2. 因此入口页被拦时不回「我的」+引导参数，而是安静改道到恋爱广场：
+ *    广场是 PUBLIC 页面，落上去不会再触发守卫，也没有任何负向文案。
+ * 3. 深链 / 分享 / 历史栈进入的其它受限页仍回「我的」（带 guide 参数），由
+ *    「我的」用页面内引导说明，不再弹 toast。
+ *
+ * @param {string} status
+ * @param {{ route?: string }} [options]
+ * @returns {{ url: string, notice: string }}
+ */
+function resolveGuardedRedirect(status, options) {
+  const redirect = resolveAccessRedirect(status)
+  const route = options && options.route ? normalizeRoute(options.route) : ''
+  if (route && normalizeRoute(LAUNCH_ENTRY_ROUTE) === route) {
+    // 入口页交给纯规则决定落点（非 with_space 状态 → 恋爱广场）。
+    return { url: resolveEntryLandingRoute(status) || redirect.url, notice: redirect.notice }
+  }
+  return redirect
+}
+
+/**
+ * 受限页面拦截：跳转到公开落点。
+ *
+ * 默认静默：页面守卫（首屏 / 深链 / 历史栈恢复）不再弹任何提示；
+ * 只有调用方显式传 silent:false（用户主动点击受限入口）才会 toast。
  *
  * @param {string} status 当前会话状态
- * @param {{ silent?: boolean }} [options] silent=true 时不弹 toast（首屏自动拦截）
+ * @param {{ silent?: boolean, route?: string }} [options] silent=false 时才弹 toast
  */
 function redirectToGuidedProfile(status, options) {
-  const redirect = resolveAccessRedirect(status)
-  if (!(options && options.silent)) toast(redirect.notice)
+  const redirect = resolveGuardedRedirect(status, options)
+  if (options && options.silent === false) toast(redirect.notice)
   relaunch(redirect.url)
   return redirect
 }
@@ -118,7 +150,8 @@ function guardPage(route, options) {
     redirectToLogin(target)
     return false
   }
-  redirectToGuidedProfile(snapshot.status, options)
+  // 把目标路由带进去：入口页（情侣空间首页）会改道到公开广场而不是「我的」。
+  redirectToGuidedProfile(snapshot.status, Object.assign({}, options, { route: target }))
   return false
 }
 
@@ -158,7 +191,7 @@ function canNavigate(url, options) {
   if (shouldToast) {
     toast(options && options.toastText ? options.toastText : SPACE_REQUIRED_TOAST)
   }
-  redirectToGuidedProfile(snapshot.status, { silent: true })
+  redirectToGuidedProfile(snapshot.status, { silent: true, route })
   return false
 }
 
@@ -275,7 +308,9 @@ function bindSessionNavigationGuard() {
     if (canAccessPage(access, snapshot.status)) return
     // 避免重入：跳转本身会切换页面栈，期间不再重复跳。
     redirecting = true
-    redirectToGuidedProfile(snapshot.status, { silent: false })
+    // 静默改道：状态变化（token 失效 / 退出登录 / 历史栈恢复）不是用户主动
+    // 点受限入口，弹「后才能使用」只会让用户困惑，因此不再 toast。
+    redirectToGuidedProfile(snapshot.status, { route })
     setTimeout(() => {
       redirecting = false
     }, 1000)
@@ -290,6 +325,7 @@ module.exports = {
   navigateWithGuard,
   redirectWithGuard,
   redirectToGuidedProfile,
+  resolveGuardedRedirect,
   redirectToLogin,
   openSpaceSetup,
   openSpaceStudio,

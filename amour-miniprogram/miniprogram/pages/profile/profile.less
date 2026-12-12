@@ -24,6 +24,39 @@ page {
   box-sizing: border-box;
 }
 
+/* 被守卫拦截跳回本页时的说明条：安静、与状态引导卡同风格，不抢视线。 */
+.guide-notice {
+  display: flex;
+  align-items: center;
+  margin: @space-4 @page-gutter 0;
+  padding: @space-3 @space-4;
+  border: 1rpx solid @rose-line;
+  border-radius: @radius-md;
+  background: #fdf5f3;
+  box-sizing: border-box;
+}
+
+.guide-notice-mark {
+  flex: none;
+  width: 32rpx;
+  height: 32rpx;
+  margin-right: @space-2;
+  border-radius: @radius-pill;
+  background: @rose-line;
+  color: @rose-primary;
+  font-size: 20rpx;
+  line-height: 32rpx;
+  text-align: center;
+}
+
+.guide-notice-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 24rpx;
+  line-height: 1.5;
+  color: @text-secondary;
+}
+
 .profile-card {
   overflow: hidden;
   border: 1rpx solid @rose-line;
@@ -295,8 +328,15 @@ button::after {
 }
 
 .secondary-action {
-  border: 1rpx solid @rose-line-strong;
+  /* 描边改用内阴影而不是 1rpx 边框：
+     1rpx 在真机上并不总是 1 个物理像素（375pt 宽、DPR=2 时 = 0.5px），
+     而浏览器/WebView 对 border 是按边做整数取整的，下沿那条 0.5px 发丝线
+     偶发被舍入成 0 —— 视觉上就是「胶囊下横线不见了/被遮挡」。同一排的
+     「创建情侣空间」是实心底色、本来就没有描边，所以只有这一个按钮会露馅。
+     box-shadow 是整体抗锯齿绘制的，四边强度一致且不会被按钮背景覆盖。 */
+  border: 0;
   background: @bg-card;
+  box-shadow: inset 0 0 0 1rpx @rose-line-strong;
   color: @rose-primary-dark;
 }
 

@@ -39,6 +39,8 @@ export function resolveVisibleTabIds(status: SessionStatus | string): TabId[]
 export function findTabDefinition(tabId: TabId | string): TabDefinition | null
 export function canOpenTab(tabId: TabId | string, status: SessionStatus | string): boolean
 export function normalizeRoute(route: string | null | undefined): string
+export const LAUNCH_ENTRY_ROUTE: string
+export function resolveEntryLandingRoute(status: SessionStatus | string): string
 export const PAGE_ACCESS_BY_ROUTE: Record<string, PageAccess>
 export function resolvePageAccess(route: string | null | undefined): PageAccess
 export function canAccessPage(access: PageAccess, status: SessionStatus | string): boolean

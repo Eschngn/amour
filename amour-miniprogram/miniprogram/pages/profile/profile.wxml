@@ -4,6 +4,12 @@
   <view class="profile-page">
     <view wx:if="{{authenticating}}" class="login-progress" aria-role="progressbar" aria-label="正在同步账号状态"><view class="login-progress-bar"></view></view>
 
+    <!-- 被守卫拦截跳回本页时的说明条：页面内静默展示，不弹 toast。 -->
+    <view wx:if="{{guideNotice}}" class="guide-notice" aria-role="status">
+      <view class="guide-notice-mark">♥</view>
+      <text class="guide-notice-text">{{guideNotice}}</text>
+    </view>
+
     <!-- 状态确认中：用与真实页面同构的卡片骨架占位，避免首屏跳动。 -->
     <view wx:if="{{statusLoading}}" class="profile-content">
       <view class="profile-card skeleton-profile-card">

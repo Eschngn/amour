@@ -49,6 +49,10 @@ export interface GalleryPhoto {
   takenTime?: string | null
   location?: string | null
   isCover?: boolean | null
+  /** 所属相册分类 id（后端 photoCategoryId），未分类时为空 */
+  photoCategoryId?: number | string | null
+  /** 所属相册分类名（后端 categoryName），分类已删除或未分类时为空串 */
+  categoryName?: string | null
 }
 
 /** 公开纪念日。 */
@@ -99,6 +103,10 @@ export interface GalleryStoryListItem {
   coverImage?: string | null
   tagLabel?: string | null
   isMilestone?: boolean | null
+  /** 所属故事章节 id（后端 chapterId），不属于章节时为空 */
+  chapterId?: number | string | null
+  /** 所属故事章节名（后端 chapterName），章节已删除或不属于章节时为空串 */
+  chapterName?: string | null
 }
 
 /**
@@ -164,6 +172,13 @@ export interface SpaceCardView {
   ariaLabel: string
 }
 
+/** 分类筛选项：key 为空串表示「全部」，label 为 chip 文案，count 为该分类下的条目数。 */
+export interface SpaceCategoryOption {
+  key: string
+  label: string
+  count: number
+}
+
 /** 详情页展示模型。 */
 export interface SpaceDetailView {
   spaceId: string
@@ -178,6 +193,10 @@ export interface SpaceDetailView {
   stories: SpaceStoryView[]
   photos: SpacePhotoView[]
   anniversaries: SpaceAnniversaryView[]
+  /** 故事章节筛选项：「全部」+ 去重章节（按后端顺序），无章节时只有「全部」 */
+  storyCategories: SpaceCategoryOption[]
+  /** 相册分类筛选项：同上 */
+  photoCategories: SpaceCategoryOption[]
 }
 
 export interface SpaceStoryView {
@@ -194,6 +213,10 @@ export interface SpaceStoryView {
   contentPreview: string
   /** 正文长度（去空白字符），用于展示“约 N 字” */
   contentLength: number
+  /** 所属章节 id；不属于章节时为空串 */
+  chapterId?: string
+  /** 所属章节名；章节已删除或不属于章节时为空串 */
+  chapterName?: string
 }
 
 export interface SpacePhotoView {
@@ -212,6 +235,10 @@ export interface SpacePhotoView {
   location: string
   /** 图片加载失败时由页面置为 true，回退到占位 */
   failed?: boolean
+  /** 所属相册分类 id；未分类时为空串 */
+  photoCategoryId?: string
+  /** 所属相册分类名；分类已删除或未分类时为空字符串 */
+  categoryName?: string
 }
 
 /**
