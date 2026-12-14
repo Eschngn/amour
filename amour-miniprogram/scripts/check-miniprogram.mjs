@@ -131,11 +131,8 @@ export function analyzeWxml(file, source) {
     else if (hasElse) parent.lastWasIfChain = false
     else parent.lastWasIfChain = false
 
-    if (!tag.selfClosing && !isVoid && tag.name !== 'block' && tag.name !== 'template') {
-      stack.push({ name: tag.name, line: tag.line })
-      parents.push({ lastWasIfChain: false })
-    } else if (tag.name === 'block') {
-      // block 是一个真实的容器，仍需要压栈以校验闭合
+    // block / template 都是真实容器（template 也可能有子节点），需要压栈以校验闭合
+    if (!tag.selfClosing && !isVoid) {
       stack.push({ name: tag.name, line: tag.line })
       parents.push({ lastWasIfChain: false })
     }

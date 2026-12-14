@@ -35,6 +35,109 @@ page {
   padding: @space-4;
 }
 
+/* ============ 公开故事区块：标题 + 章节筛选吸顶 ============ */
+/*
+ * position: sticky 的吸附范围是最近的滚动容器，且任何一个祖先都不能有 overflow: hidden，
+ * 否则 sticky 元素会被裁掉、跟着内容一起滚走。因此这张卡片单独放开 overflow，
+ * 圆角裁切交给吸顶头自己（它有自己的背景与圆角）。
+ * 卡片的内边距上移到吸顶头与列表两段里，保证吸顶时头部能贴满卡片宽度。
+ */
+.section-card-sticky {
+  overflow: visible;
+  padding: 0;
+}
+
+.section-sticky-head {
+  position: sticky;
+  /* 自定义导航栏在页面流中占据顶部高度，吸顶头贴在它下方即可 */
+  top: 0;
+  z-index: 5;
+  padding: @space-4 @space-4 0;
+  border-radius: @radius-lg @radius-lg 0 0;
+  background: @bg-card;
+}
+
+.section-card-sticky .list-pagination {
+  margin-right: @space-4;
+  margin-left: @space-4;
+}
+
+/*
+ * 左右滑动切换章节：跟手位移 + 松手吸附。
+ *
+ * viewport 只负责裁切横向位移，同时是两块面板的定位基准：
+ * 当前面板在文档流里撑开高度，相邻分类面板绝对定位到它的左右两侧，
+ * 两块面板共用页面下发的同一个位移百分比，拖动时就像一整条长页在手指下移动。
+ *
+ * 横向内边距放在面板上而不是 viewport 上：绝对定位面板的 left / width 百分比
+ * 以 viewport 的 padding box 为基准，viewport 一旦有内边距，两块面板宽度就对不上，
+ * 吸附终点会错位。外边距 12rpx + 面板内边距 12rpx 与故事条目的 -12rpx 外边距相互抵消，
+ * 条目宽度、文字缩进与裁切边界都和原来一致。
+ */
+.story-list-viewport {
+  position: relative;
+  overflow: hidden;
+  margin-right: @space-2;
+  margin-left: @space-2;
+  box-sizing: border-box;
+}
+
+.story-panel {
+  width: 100%;
+  padding: 0 @space-2;
+  box-sizing: border-box;
+  will-change: transform;
+}
+
+/* 当前面板：在文档流里，负责撑开列表区域高度 */
+.story-panel-current {
+  position: relative;
+  z-index: 2;
+}
+
+/* 相邻分类面板：脱离文档流，先由 CSS 摆在当前面板两侧，再跟随同一个位移 */
+.story-panel-adjacent {
+  position: absolute;
+  top: 0;
+  z-index: 1;
+}
+
+.story-panel-adjacent.is-next {
+  left: 100%;
+}
+
+.story-panel-adjacent.is-prev {
+  left: -100%;
+}
+
+/*
+ * 只有松手吸附 / 回弹阶段才开过渡，拖动阶段必须严格跟手、不能有补间。
+ * 时长与 index.ts 的 STORY_SWIPE_SETTLE_MS 保持一致。
+ */
+.story-panel.is-settling {
+  transition: transform 220ms cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+.section-card-sticky .filter-empty {
+  padding-right: @space-4;
+  padding-left: @space-4;
+}
+
+.section-card-sticky .list-pagination {
+  margin-bottom: @space-4;
+}
+
+/* 吸顶头下方一条细分隔线：列表滚过时仍能区分头部与内容 */
+.section-sticky-head::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 1rpx;
+  background: @rose-line;
+}
+
 .hero-cover {
   position: relative;
   width: 100%;
@@ -247,6 +350,44 @@ page {
 }
 
 /* 筛选后该分类没有内容时的兜底提示 */
+/* ============ 列表分页（故事 / 照片 / 纪念日共用） ============ */
+.list-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: @space-2;
+  margin-top: @space-4;
+  padding-top: @space-3;
+  border-top: 1rpx solid @rose-line;
+}
+
+.page-btn {
+  min-width: 132rpx;
+  padding: 14rpx 20rpx;
+  border: 1rpx solid @rose-primary-light;
+  border-radius: @radius-pill;
+  background: @bg-card;
+  color: @rose-primary;
+  font-size: @font-xs;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.page-btn-hover {
+  background: @bg-rose-soft;
+}
+
+.page-btn.is-disabled {
+  opacity: 0.4;
+}
+
+.page-indicator {
+  color: @rose-muted;
+  font-size: @font-xs;
+  font-variant-numeric: tabular-nums;
+}
+
 .filter-empty {
   display: block;
   padding: @space-3 0;

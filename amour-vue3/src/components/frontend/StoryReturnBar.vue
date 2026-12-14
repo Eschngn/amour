@@ -3,10 +3,18 @@
     详情页顶部返回栏：始终可见（sticky 在顶栏下方），滚动到正文底部也能直接返回。
     - 宽度与正文容器一致，不遮挡内容：外层不再占据额外高度，正文按原布局下移；
     - 背景带模糊与描边，滚动时压在正文之上仍然可读；
+    - solid 用于下方还有第二个吸顶栏的页面（例如公开空间的故事章节条）：
+      实心底色避免正文从渐变里透出，两条吸顶栏叠放时不会互相染色；
+    - 实测自身高度写入 --detail-return-bar-height，下方吸顶栏据此紧贴本栏底边；
     - 顶部偏移读取 --site-header-height，移动端二级导航变高也不会被遮挡；
     - 底部额外留 safe-area，避免 iPhone 横屏时按钮贴到屏幕边缘。
   -->
-  <div class="story-return-bar pointer-events-none sticky z-30" :style="barStyle">
+  <div
+    ref="barRef"
+    class="story-return-bar pointer-events-none sticky z-30"
+    :class="{ 'is-solid': solid }"
+    :style="barStyle"
+  >
     <div class="mx-auto w-full max-w-5xl px-4 sm:px-6 lg:px-8">
       <div class="flex items-center justify-between gap-3 py-2.5">
         <component
@@ -29,7 +37,7 @@
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 
 /**
@@ -49,6 +57,11 @@ const props = defineProps({
   link: { type: Boolean, default: true },
   /** 吸顶时与顶栏的额外间距（px）。 */
   offset: { type: Number, default: 0 },
+  /**
+   * 实心背景：页面下方还有第二个吸顶栏时开启，
+   * 避免正文从返回栏的渐变里透出、与下一条吸顶栏互相干扰。
+   */
+  solid: { type: Boolean, default: false },
 })
 
 const emit = defineEmits(['activate'])
@@ -61,6 +74,36 @@ const barStyle = computed(() => ({
   top: `calc(var(--site-header-height, 64px) + ${props.offset}px)`,
   paddingBottom: 'env(safe-area-inset-bottom, 0px)',
 }))
+
+const barRef = ref(null)
+let barResizeObserver = null
+
+/**
+ * 把返回栏真实高度写进 CSS 变量：
+ * 移动端带 safe-area 时高度会变，下方吸顶栏用同一个变量紧贴本栏底边，
+ * 写死 3.5rem 会在这些场景下露出缝隙或重叠。
+ */
+function measureBarHeight() {
+  const element = barRef.value
+  if (!element || typeof document === 'undefined') return
+  const height = element.getBoundingClientRect().height
+  if (height > 0) {
+    // 保留小数：吸顶栏高度可能是 56.5px 这类值，取整会在两条吸顶栏之间留下缝隙。
+    document.documentElement.style.setProperty('--detail-return-bar-height', `${height}px`)
+  }
+}
+
+onMounted(() => {
+  measureBarHeight()
+  if (typeof ResizeObserver === 'undefined' || !barRef.value) return
+  barResizeObserver = new ResizeObserver(measureBarHeight)
+  barResizeObserver.observe(barRef.value)
+})
+
+onBeforeUnmount(() => {
+  barResizeObserver?.disconnect()
+  barResizeObserver = null
+})
 
 function onActivate(event) {
   if (asLink.value) return
@@ -82,6 +125,15 @@ function onActivate(event) {
   );
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
+}
+
+/*
+ * 实心模式：下方还有吸顶栏时使用。
+ * 底部用 inset 阴影画一条分隔线，不占布局高度，下方吸顶栏可以严丝合缝地贴住底边。
+ */
+.story-return-bar.is-solid {
+  background: rgba(252, 250, 247, 0.97);
+  box-shadow: inset 0 -1px 0 rgba(254, 205, 211, 0.75);
 }
 
 .story-return-button {

@@ -59,6 +59,15 @@ html:root {
   top: calc(var(--site-header-height, 64px) + var(--detail-return-bar-height) + 0.5rem);
 }
 
+/*
+ * 第二条吸顶栏（公开空间的故事标题 + 章节筛选）。
+ * 紧贴返回栏底边、不额外留缝：返回栏实心且自身高度写入 --detail-return-bar-height，
+ * 两条栏之间不会露出滚过的正文，也不会互相重叠。
+ */
+.plaza-sticky-head {
+  top: calc(var(--site-header-height, 64px) + var(--detail-return-bar-height));
+}
+
 /* 顶部轻提示：半透明圆角卡片 + 玫瑰色描边与柔和投影 */
 body .el-message {
   --el-message-padding: 12px 18px;

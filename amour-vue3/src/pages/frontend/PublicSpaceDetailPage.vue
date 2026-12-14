@@ -9,6 +9,7 @@
         label="返回恋爱广场"
         :to="returnTo || '/plaza'"
         :link="!canGoBack"
+        solid
         aria-label="返回恋爱广场"
         @activate="goBack"
       />
@@ -152,144 +153,170 @@
 
           <div class="mt-8 grid items-start gap-8">
             <div class="min-w-0 space-y-10">
-              <section aria-labelledby="public-stories-heading" class="rounded-[1.75rem] border border-rose-100/80 bg-white/80 p-5 shadow-sm shadow-rose-100/30 sm:p-7">
-                <div class="flex flex-wrap items-end justify-between gap-3">
-                  <div>
-                    <h2 id="public-stories-heading" class="font-display text-2xl font-bold text-rose-950">公开故事</h2>
-                  </div>
-                  <span class="rounded-full bg-rose-50 px-3 py-1 text-xs font-semibold text-rose-500">{{ storyCountLabel }}</span>
-                </div>
-
-                <!-- 章节筛选：分类很多时横向滚动，不挤占标题行，也不换行撑高区块。 -->
-                <nav
-                  v-if="stories.length"
-                  class="-mx-1 mt-4 flex max-w-full gap-2 overflow-x-auto overscroll-x-contain px-1 pb-1"
-                  aria-label="故事章节筛选"
+              <!--
+                故事区块：标题 + 章节筛选在用户下滑看过第一屏后吸顶固定（sticky 在站点顶栏与返回栏之下），
+                随时可点选章节而不用回到列表开头。
+                - 吸顶容器是 section 的直接子元素，sticky 的吸附范围就是整个 section：
+                  滚到照片 / 纪念日区块时它会被 section 底边自然推出，不会一直盖在页面上；
+                - 吸顶位置紧贴实心返回栏底边（plaza-sticky-head），背景不透明，
+                  正文从下方滚过时不会从栏里透出来，两条吸顶栏之间也没有缝；
+                - section 上 `overflow-visible` + 内边距放在吸顶容器里，避免祖先 overflow 裁掉吸顶元素；
+                - 底边细分隔线 + 轻阴影，列表从下面滚过时标题和分类仍然可读。
+              -->
+              <section aria-labelledby="public-stories-heading" class="overflow-visible rounded-[1.75rem] border border-rose-100/80 bg-white/80 shadow-sm shadow-rose-100/30">
+                <div
+                  ref="storyStickyHeadRef"
+                  class="plaza-sticky-head sticky z-20 rounded-[1.75rem] border-b border-rose-100/80 bg-white px-5 pt-5 shadow-[0_12px_20px_-18px_rgba(190,24,93,0.45)] sm:px-7 sm:pt-7"
                 >
-                  <button
-                    v-for="option in storyCategoryOptions"
-                    :key="`story-chapter-${option.id}`"
-                    type="button"
-                    :aria-pressed="activeStoryCategory === option.id"
-                    :aria-label="`${option.name}，${option.count} 篇`"
-                    class="inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300 focus-visible:ring-offset-1"
-                    :class="activeStoryCategory === option.id
-                      ? 'border-rose-300 bg-rose-500 text-white shadow-sm shadow-rose-200'
-                      : 'border-rose-100 bg-white/70 text-rose-700/70 hover:border-rose-200 hover:bg-white'"
-                    @click="storyCategoryId = option.id"
-                  >
-                    <span class="max-w-[8rem] truncate">{{ option.name }}</span>
-                    <span
-                      class="rounded-full px-1.5 text-[10px] font-bold"
-                      :class="activeStoryCategory === option.id ? 'bg-white/25 text-white' : 'bg-rose-50 text-rose-500/80'"
-                    >{{ option.count }}</span>
-                  </button>
-                </nav>
-
-                <div v-if="!stories.length" class="mt-5 rounded-2xl border border-dashed border-rose-200 bg-white/55 px-5 py-10 text-center">
-                  <p class="font-display text-base font-semibold text-rose-800/70">还没有公开的故事</p>
-                </div>
-
-                <!-- 分类下没有内容（例如筛选与刷新交错）时给出回到全部故事的入口，不改变原空态文案。 -->
-                <div v-else-if="!filteredStories.length" class="mt-5 rounded-2xl border border-dashed border-rose-200 bg-white/55 px-5 py-8 text-center">
-                  <p class="font-display text-base font-semibold text-rose-800/70">这个章节下还没有公开的故事</p>
-                  <button
-                    type="button"
-                    class="mt-3 inline-flex items-center rounded-full bg-rose-500 px-4 py-1.5 text-xs font-semibold text-white transition hover:bg-rose-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 focus-visible:ring-offset-2"
-                    @click="storyCategoryId = CATEGORY_ALL_ID"
-                  >
-                    查看全部故事
-                  </button>
-                </div>
-
-                <ol v-else class="mt-5 space-y-3">
-                  <li
-                    v-for="story in filteredStories"
-                    :key="story.storyId"
-                    class="overflow-hidden rounded-2xl border border-rose-100/80 bg-rose-50/25 p-4"
-                  >
-                    <!-- items-start + 固定封面高度：封面不会被长标题或长摘要拉伸 -->
-                    <div
-                      class="grid items-start gap-3 sm:gap-4"
-                      :class="story.coverImage ? 'sm:grid-cols-[10rem_minmax(0,1fr)]' : ''"
-                    >
-                      <div v-if="story.coverImage" class="relative h-40 w-full overflow-hidden rounded-xl bg-rose-100/60 sm:h-36">
-                        <img
-                          v-if="!failedImages[`story-cover-${story.storyId}`]"
-                          :src="story.coverImage"
-                          :alt="story.title || '公开故事封面'"
-                          class="h-full w-full object-cover"
-                          loading="lazy"
-                          @error="markImageFailed(`story-cover-${story.storyId}`)"
-                        >
-                        <div v-else class="absolute inset-0 flex items-center justify-center text-2xl text-rose-300" aria-hidden="true">♥</div>
-                      </div>
-
-                      <div class="min-w-0">
-                        <div class="flex flex-wrap items-center gap-2 text-[11px] text-rose-600/50">
-                          <time>{{ formatSpaceContentDateTime(story.happenedTime, story.showTime, '') }}</time>
-                          <span v-if="story.location" class="text-rose-200">/</span>
-                          <span v-if="story.location" class="inline-flex min-w-0 items-center gap-1">
-                            <svg class="h-3 w-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                              <path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z" />
-                              <circle cx="12" cy="10" r="2.5" />
-                            </svg>
-                            <span class="truncate">{{ story.location }}</span>
-                          </span>
-                          <span v-if="story.tagLabel" class="rounded-full border px-2 py-0.5 text-[10px] font-semibold" :style="storyTagStyle(story)">{{ story.tagLabel }}</span>
-                          <!-- 章节名胶囊：与标签胶囊同尺寸，用虚线边框区分；缺失章节时显示「未分类」并保持行高一致。 -->
-                          <span
-                            class="inline-flex min-w-0 max-w-[10rem] items-center gap-1 rounded-full border border-dashed px-2 py-0.5 text-[10px] font-semibold"
-                            :class="story.chapterName
-                              ? 'border-rose-200 bg-white/70 text-rose-500/80'
-                              : 'border-rose-200/70 bg-transparent text-rose-400/70'"
-                            :title="storyChapterName(story)"
-                          >
-                            <span aria-hidden="true">#</span>
-                            <span class="truncate">{{ storyChapterName(story) }}</span>
-                          </span>
-                        </div>
-
-                        <h3 class="mt-2 break-words font-display text-lg font-bold leading-snug text-rose-950">{{ story.title || '未命名故事' }}</h3>
-                        <p
-                          v-if="storySummary(story)"
-                          class="mt-2 line-clamp-3 break-words text-sm leading-6 text-rose-800/65"
-                        >
-                          {{ storySummary(story) }}
-                        </p>
-
-                        <div class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
-                          <span
-                            v-if="story.hasContent"
-                            class="inline-flex items-center rounded-full bg-white/70 px-2.5 py-1 text-[11px] font-semibold text-rose-700/50"
-                          >
-                            {{ storyWordCount(story) }}
-                          </span>
-                          <!-- 列表只展示摘要，完整正文进入独立公开详情页按需加载 -->
-                          <RouterLink
-                            v-if="story.hasContent"
-                            :to="publicStoryLink(story)"
-                            class="group inline-flex items-center gap-1.5 rounded-full bg-rose-500 px-4 py-2 text-xs font-semibold text-white shadow-sm shadow-rose-200 transition hover:bg-rose-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 focus-visible:ring-offset-2"
-                            :aria-label="`阅读全文：${story.title || '未命名故事'}`"
-                          >
-                            阅读全文
-                            <svg
-                              class="h-3.5 w-3.5 transition-transform duration-200 group-hover:translate-x-0.5"
-                              viewBox="0 0 24 24"
-                              fill="none"
-                              stroke="currentColor"
-                              stroke-width="2"
-                              aria-hidden="true"
-                            >
-                              <path d="M5 12h14m-6-6 6 6-6 6" stroke-linecap="round" stroke-linejoin="round" />
-                            </svg>
-                          </RouterLink>
-                          <span v-else class="text-xs text-rose-700/45">这篇故事还没有正文</span>
-                        </div>
-                      </div>
+                  <div class="flex flex-wrap items-end justify-between gap-3">
+                    <div>
+                      <h2 id="public-stories-heading" class="font-display text-2xl font-bold text-rose-950">公开故事</h2>
                     </div>
-                  </li>
-                </ol>
+                    <span class="rounded-full bg-rose-50 px-3 py-1 text-xs font-semibold text-rose-500">{{ storyCountLabel }}</span>
+                  </div>
+
+                  <!-- 章节筛选：分类很多时横向滚动，不挤占标题行，也不换行撑高区块。 -->
+                  <nav
+                    v-if="stories.length"
+                    class="-mx-1 mt-4 flex max-w-full gap-2 overflow-x-auto overscroll-x-contain px-1 pb-1"
+                    aria-label="故事章节筛选"
+                  >
+                    <button
+                      v-for="option in storyCategoryOptions"
+                      :key="`story-chapter-${option.id}`"
+                      type="button"
+                      :aria-pressed="activeStoryCategory === option.id"
+                      :aria-label="`${option.name}，${option.count} 篇`"
+                      class="inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300 focus-visible:ring-offset-1"
+                      :class="activeStoryCategory === option.id
+                        ? 'border-rose-300 bg-rose-500 text-white shadow-sm shadow-rose-200'
+                        : 'border-rose-100 bg-white/70 text-rose-700/70 hover:border-rose-200 hover:bg-white'"
+                      @click="selectStoryCategory(option.id)"
+                    >
+                      <span class="max-w-[8rem] truncate">{{ option.name }}</span>
+                      <span
+                        class="rounded-full px-1.5 text-[10px] font-bold"
+                        :class="activeStoryCategory === option.id ? 'bg-white/25 text-white' : 'bg-rose-50 text-rose-500/80'"
+                        >{{ option.count }}</span>
+                      </button>
+                    </nav>
+                </div>
+
+                <div ref="storyListStartRef" class="px-5 pb-5 sm:px-7 sm:pb-7">
+                  <div v-if="!stories.length" class="mt-5 rounded-2xl border border-dashed border-rose-200 bg-white/55 px-5 py-10 text-center">
+                    <p class="font-display text-base font-semibold text-rose-800/70">还没有公开的故事</p>
+                  </div>
+
+                  <!-- 分类下没有内容（例如筛选与刷新交错）时给出回到全部故事的入口，不改变原空态文案。 -->
+                  <div v-else-if="!filteredStories.length" class="mt-5 rounded-2xl border border-dashed border-rose-200 bg-white/55 px-5 py-8 text-center">
+                    <p class="font-display text-base font-semibold text-rose-800/70">这个章节下还没有公开的故事</p>
+                    <button
+                      type="button"
+                      class="mt-3 inline-flex items-center rounded-full bg-rose-500 px-4 py-1.5 text-xs font-semibold text-white transition hover:bg-rose-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 focus-visible:ring-offset-2"
+                      @click="selectStoryCategory(CATEGORY_ALL_ID)"
+                    >
+                      查看全部故事
+                    </button>
+                  </div>
+
+                  <ol v-else ref="storyListRef" class="mt-5 space-y-3">
+                    <li
+                      v-for="story in pagedStories"
+                      :key="story.storyId"
+                      class="overflow-hidden rounded-2xl border border-rose-100/80 bg-rose-50/25 p-4"
+                    >
+                      <!-- items-start + 固定封面高度：封面不会被长标题或长摘要拉伸 -->
+                      <div
+                        class="grid items-start gap-3 sm:gap-4"
+                        :class="story.coverImage ? 'sm:grid-cols-[10rem_minmax(0,1fr)]' : ''"
+                      >
+                        <div v-if="story.coverImage" class="relative h-40 w-full overflow-hidden rounded-xl bg-rose-100/60 sm:h-36">
+                          <img
+                            v-if="!failedImages[`story-cover-${story.storyId}`]"
+                            :src="story.coverImage"
+                            :alt="story.title || '公开故事封面'"
+                            class="h-full w-full object-cover"
+                            loading="lazy"
+                            @error="markImageFailed(`story-cover-${story.storyId}`)"
+                          >
+                          <div v-else class="absolute inset-0 flex items-center justify-center text-2xl text-rose-300" aria-hidden="true">♥</div>
+                        </div>
+
+                        <div class="min-w-0">
+                          <div class="flex flex-wrap items-center gap-2 text-[11px] text-rose-600/50">
+                            <time>{{ formatSpaceContentDateTime(story.happenedTime, story.showTime, '') }}</time>
+                            <span v-if="story.location" class="text-rose-200">/</span>
+                            <span v-if="story.location" class="inline-flex min-w-0 items-center gap-1">
+                              <svg class="h-3 w-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                                <path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z" />
+                                <circle cx="12" cy="10" r="2.5" />
+                              </svg>
+                              <span class="truncate">{{ story.location }}</span>
+                            </span>
+                            <span v-if="story.tagLabel" class="rounded-full border px-2 py-0.5 text-[10px] font-semibold" :style="storyTagStyle(story)">{{ story.tagLabel }}</span>
+                            <!-- 章节名胶囊：与标签胶囊同尺寸，用虚线边框区分；缺失章节时显示「未分类」并保持行高一致。 -->
+                            <span
+                              class="inline-flex min-w-0 max-w-[10rem] items-center gap-1 rounded-full border border-dashed px-2 py-0.5 text-[10px] font-semibold"
+                              :class="story.chapterName
+                                ? 'border-rose-200 bg-white/70 text-rose-500/80'
+                                : 'border-rose-200/70 bg-transparent text-rose-400/70'"
+                              :title="storyChapterName(story)"
+                            >
+                              <span aria-hidden="true">#</span>
+                              <span class="truncate">{{ storyChapterName(story) }}</span>
+                            </span>
+                          </div>
+
+                          <h3 class="mt-2 break-words font-display text-lg font-bold leading-snug text-rose-950">{{ story.title || '未命名故事' }}</h3>
+                          <p
+                            v-if="storySummary(story)"
+                            class="mt-2 line-clamp-3 break-words text-sm leading-6 text-rose-800/65"
+                          >
+                            {{ storySummary(story) }}
+                          </p>
+
+                          <div class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+                            <span
+                              v-if="story.hasContent"
+                              class="inline-flex items-center rounded-full bg-white/70 px-2.5 py-1 text-[11px] font-semibold text-rose-700/50"
+                            >
+                              {{ storyWordCount(story) }}
+                            </span>
+                            <!-- 列表只展示摘要，完整正文进入独立公开详情页按需加载 -->
+                            <RouterLink
+                              v-if="story.hasContent"
+                              :to="publicStoryLink(story)"
+                              class="group inline-flex items-center gap-1.5 rounded-full bg-rose-500 px-4 py-2 text-xs font-semibold text-white shadow-sm shadow-rose-200 transition hover:bg-rose-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 focus-visible:ring-offset-2"
+                              :aria-label="`阅读全文：${story.title || '未命名故事'}`"
+                            >
+                              阅读全文
+                              <svg
+                                class="h-3.5 w-3.5 transition-transform duration-200 group-hover:translate-x-0.5"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="2"
+                                aria-hidden="true"
+                              >
+                                <path d="M5 12h14m-6-6 6 6-6 6" stroke-linecap="round" stroke-linejoin="round" />
+                              </svg>
+                            </RouterLink>
+                            <span v-else class="text-xs text-rose-700/45">这篇故事还没有正文</span>
+                          </div>
+                        </div>
+                      </div>
+                    </li>
+                  </ol>
+
+                  <PlazaListPagination
+                    label="故事"
+                    :page="storyPager.page"
+                    :page-count="storyPager.pageCount"
+                    :total="storyPager.total"
+                    @prev="changePage('story', -1)"
+                    @next="changePage('story', 1)"
+                  />
+                </div>
               </section>
 
               <section aria-labelledby="public-photos-heading" class="rounded-[1.75rem] border border-rose-100/80 bg-white/80 p-5 shadow-sm shadow-rose-100/30 sm:p-7">
@@ -345,7 +372,7 @@
                 <!-- 长列表优化：移动端保持 2 列（375px 下仍是可点击尺寸），sm 起加密到 4 列、lg 起 5 列，避免无止境下拉。 -->
                 <div v-else class="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-5">
                   <figure
-                    v-for="photo in filteredPhotos"
+                    v-for="photo in pagedPhotos"
                     :key="photo.photoId"
                     class="group relative aspect-square overflow-hidden rounded-2xl border border-rose-100/80 bg-rose-50/60"
                   >
@@ -399,6 +426,15 @@
                     </figcaption>
                   </figure>
                 </div>
+
+                <PlazaListPagination
+                  label="照片"
+                  :page="photoPager.page"
+                  :page-count="photoPager.pageCount"
+                  :total="photoPager.total"
+                  @prev="changePage('photo', -1)"
+                  @next="changePage('photo', 1)"
+                />
               </section>
 
               <section aria-labelledby="public-anniversaries-heading" class="rounded-[1.75rem] border border-rose-100/80 bg-white/80 p-5 shadow-sm shadow-rose-100/30 sm:p-7">
@@ -415,7 +451,7 @@
 
                 <div v-else class="mt-5 grid gap-3 sm:grid-cols-2">
                   <article
-                    v-for="anniversary in anniversaries"
+                    v-for="anniversary in pagedAnniversaries"
                     :key="anniversary.anniversaryId"
                     class="rounded-2xl border border-rose-100/80 bg-rose-50/30 p-4 transition duration-300 hover:shadow-sm"
                     :style="anniversaryCardStyle(anniversary)"
@@ -443,6 +479,15 @@
                     </div>
                   </article>
                 </div>
+
+                <PlazaListPagination
+                  label="纪念日"
+                  :page="anniversaryPager.page"
+                  :page-count="anniversaryPager.pageCount"
+                  :total="anniversaryPager.total"
+                  @prev="changePage('anniversary', -1)"
+                  @next="changePage('anniversary', 1)"
+                />
               </section>
             </div>
 
@@ -480,7 +525,12 @@ import { useRoute } from 'vue-router'
 import CouplePageScaffold from '@/components/frontend/CouplePageScaffold.vue'
 import StoryReturnBar from '@/components/frontend/StoryReturnBar.vue'
 import SpaceImagePreview from '@/components/frontend/space-studio/SpaceImagePreview.vue'
+import PlazaListPagination from '@/components/frontend/PlazaListPagination.vue'
 import { fetchPublicSpaceDetail } from '@/api/gallery'
+import {
+  slicePlazaContentPage,
+  stepPlazaContentPage,
+} from '@/utils/plazaContentPager'
 import { buildPublicPhotoPreviews } from '@/utils/imagePreview'
 import { photoCoverImage, resolvePhotoImages } from '@/utils/photoImages'
 import { useFrontendSpace } from '@/composables/useFrontendSpace'
@@ -512,6 +562,10 @@ import { useDetailReturnTarget } from '@/composables/useDetailReturnTarget'
 import { restoreScrollPosition } from '@/utils/scrollRestore'
 import { useListViewSnapshot } from '@/composables/useListViewSnapshot'
 import {
+  resolveStickyOffset,
+  resolveStickyScrollTop,
+} from '@/utils/stickyScrollTarget'
+import {
   CATEGORY_ALL_ID,
   CATEGORY_UNASSIGNED_NAME,
   PHOTO_CATEGORY_FALLBACK_NAME,
@@ -533,7 +587,12 @@ const {
   snapshot: savedListView,
 } = useListViewSnapshot({
   route,
-  collect: () => ({}),
+  // 连同三个列表的页码一起存入快照：从公开故事详情返回时停回原来的分页位置。
+  collect: () => ({
+    storyPage: storyPage.value,
+    photoPage: photoPage.value,
+    anniversaryPage: anniversaryPage.value,
+  }),
 })
 
 let cancelScrollRestore = null
@@ -600,6 +659,11 @@ const anniversaries = computed(() => (
 const storyCategoryId = ref(CATEGORY_ALL_ID)
 const photoCategoryId = ref(CATEGORY_ALL_ID)
 
+/** 吸顶头与故事列表（含首项）：切换章节后把列表首项定位到吸顶头下方。 */
+const storyStickyHeadRef = ref(null)
+const storyListStartRef = ref(null)
+const storyListRef = ref(null)
+
 const storyCategoryOptions = computed(() => buildCategoryOptions(stories.value, 'chapterId', 'chapterName'))
 const photoCategoryOptions = computed(() => buildCategoryOptions(photos.value, 'photoCategoryId', 'categoryName'))
 
@@ -609,6 +673,90 @@ const activePhotoCategory = computed(() => resolveActiveCategory(photoCategoryOp
 
 const filteredStories = computed(() => filterByCategory(stories.value, 'chapterId', activeStoryCategory.value))
 const filteredPhotos = computed(() => filterByCategory(photos.value, 'photoCategoryId', activePhotoCategory.value))
+
+/* ------------------------------------------------------------------ *
+ * 列表分页：详情页接口一次返回整段列表，分页只在前端截取当前页，不重复请求。
+ * 每页数量沿用前端广场 LovePlazaPage 的 PAGE_SIZE = 9（见下方常量）。
+ * 少于 / 等于一页时分页控件不渲染，不增加多余操作。
+ * ------------------------------------------------------------------ */
+const PLAZA_DETAIL_PAGE_SIZE = 9
+
+const storyPage = ref(1)
+const photoPage = ref(1)
+const anniversaryPage = ref(1)
+
+const storyPager = computed(() => slicePlazaContentPage(filteredStories.value, storyPage.value, PLAZA_DETAIL_PAGE_SIZE))
+const photoPager = computed(() => slicePlazaContentPage(filteredPhotos.value, photoPage.value, PLAZA_DETAIL_PAGE_SIZE))
+const anniversaryPager = computed(() => slicePlazaContentPage(anniversaries.value, anniversaryPage.value, PLAZA_DETAIL_PAGE_SIZE))
+
+const pagedStories = computed(() => storyPager.value.items)
+const pagedPhotos = computed(() => photoPager.value.items)
+const pagedAnniversaries = computed(() => anniversaryPager.value.items)
+
+/** 分类切换后列表变短时把页码夹回有效范围，避免出现空白页。 */
+watch(activeStoryCategory, () => {
+  storyPage.value = Math.min(storyPage.value, storyPager.value.pageCount)
+})
+watch(activePhotoCategory, () => {
+  photoPage.value = Math.min(photoPage.value, photoPager.value.pageCount)
+})
+
+/**
+ * 点击章节后把该章节故事列表的首项定位到吸顶头下方。
+ *
+ * 定位时机：等筛选后的列表渲染完成再量尺寸，列表长度变化不会让目标位置失准。
+ * 定位方式：一次瞬时滚动。分类切换会让页面瞬间变短，浏览器会先把滚动位置
+ * 夹到新的页面底部；若接着用平滑滚动，用户就会先看到底部、再被拉回列表开头。
+ * 在 DOM 更新后的同一帧内直接写入目标位置，既不会多滚一段，也不会闪现中间位置。
+ */
+function scrollStoryListIntoView() {
+  if (typeof window === 'undefined') return
+  const head = storyStickyHeadRef.value
+  const listStart = storyListStartRef.value
+  if (!head || !listStart) return
+
+  // 目标优先取列表首项；分类为空时退回到列表容器（空态提示）的开头。
+  const firstItem = storyListRef.value ? storyListRef.value.querySelector('li') : null
+  const target = firstItem || listStart
+
+  const headRect = head.getBoundingClientRect()
+  const targetRect = target.getBoundingClientRect()
+  const desiredTop = resolveStickyScrollTop({
+    targetTop: targetRect.top + window.scrollY,
+    stickyOffset: resolveStickyOffset(
+      window.getComputedStyle(head),
+      window.getComputedStyle(document.documentElement),
+    ),
+    stickyHeight: headRect.height,
+    maxScroll: Math.max(0, document.documentElement.scrollHeight - window.innerHeight),
+  })
+  // 首项已经在吸顶栏下方可见：保持当前阅读位置，不再往回调。
+  if (desiredTop >= window.scrollY - 1) return
+
+  window.scrollTo({ top: desiredTop, behavior: 'auto' })
+}
+
+/**
+ * 选中故事章节。
+ *
+ * 先更新筛选，等列表重新渲染后再量位置：
+ * 过滤会改变列表长度与页面高度，用旧 DOM 计算滚动目标会偏。
+ */
+function selectStoryCategory(id) {
+  if (storyCategoryId.value !== id) {
+    storyCategoryId.value = id
+  }
+  nextTick(scrollStoryListIntoView)
+}
+
+function changePage(kind, step) {
+  const pageRef = kind === 'story' ? storyPage : kind === 'photo' ? photoPage : anniversaryPage
+  const pageCount = kind === 'story'
+    ? storyPager.value.pageCount
+    : kind === 'photo' ? photoPager.value.pageCount : anniversaryPager.value.pageCount
+  const next = stepPlazaContentPage(pageRef.value, step, pageCount)
+  if (next) pageRef.value = next
+}
 
 const storyCountLabel = computed(() => formatCategoryCountLabel({
   selectedId: activeStoryCategory.value,
@@ -738,7 +886,12 @@ function monthDay(value) {
   return `${String(date.getMonth() + 1).padStart(2, '0')}.${String(date.getDate()).padStart(2, '0')}`
 }
 
-async function loadDetail({ restoreScroll = false, restoreScrollY = 0 } = {}) {
+function sanitizePage(value) {
+  const parsed = Number(value)
+  return Number.isInteger(parsed) && parsed > 0 ? Math.min(parsed, 100) : 1
+}
+
+async function loadDetail({ restoreScroll = false, restoreScrollY = 0, pageState = null } = {}) {
   const id = spaceId.value
   const requestId = ++detailRequestId
 
@@ -749,6 +902,9 @@ async function loadDetail({ restoreScroll = false, restoreScrollY = 0 } = {}) {
   // 切换空间后旧分类必然失效，直接回到「全部」，避免筛选条残留上一次的选中态。
   storyCategoryId.value = CATEGORY_ALL_ID
   photoCategoryId.value = CATEGORY_ALL_ID
+  storyPage.value = sanitizePage(pageState?.storyPage)
+  photoPage.value = sanitizePage(pageState?.photoPage)
+  anniversaryPage.value = sanitizePage(pageState?.anniversaryPage)
 
   if (!id) {
     loading.value = false
@@ -798,7 +954,7 @@ watch(
     // 首次进入（含从故事详情回退）时尝试恢复快照；切换到另一个空间则回到顶部。
     const pending = savedListView.value
     if (pending && pending.path === route.fullPath) {
-      loadDetail({ restoreScroll: true, restoreScrollY: pending.scrollY })
+      loadDetail({ restoreScroll: true, restoreScrollY: pending.scrollY, pageState: pending.data })
       // 快照只用于这一次恢复，避免同一记录内重复应用。
       savedListView.value = null
       return
@@ -816,4 +972,3 @@ onBeforeUnmount(() => {
   cancelScrollRestore = null
 })
 </script>
-
