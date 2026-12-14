@@ -4,15 +4,64 @@
       <!--
         返回栏常驻：滚到空间内容任意位置都能直接回广场。
         从广场列表进来时走历史回退，恢复分页与滚动位置；直接打开时退回 /plaza。
+        分类筛选保持在故事区原位置随页面滚动；只有它滚出视口后，
+        才把「公开故事 + 篇数 + 分类」并入这条吸顶栏，与返回按钮组成吸顶组合。
       -->
       <StoryReturnBar
+        ref="returnBarRef"
         label="返回恋爱广场"
         :to="returnTo || '/plaza'"
         :link="!canGoBack"
         solid
         aria-label="返回恋爱广场"
         @activate="goBack"
-      />
+      >
+        <template #title>
+          <Transition name="sticky-category">
+            <div v-if="stickyCategoryVisible && space" class="flex min-w-0 items-center gap-1.5 whitespace-nowrap">
+              <span class="shrink-0 font-display text-sm font-bold text-rose-950 sm:text-base">公开故事</span>
+              <span class="min-w-0 truncate rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-semibold text-rose-500">{{ storyCountLabel }}</span>
+            </div>
+          </Transition>
+        </template>
+
+        <template #panel>
+          <Transition name="sticky-category">
+            <div
+              v-if="stickyCategoryVisible && space && stories.length"
+              ref="stickyPanelRef"
+              class="pointer-events-auto absolute inset-x-0 top-full z-10 border-b border-rose-100/80 bg-[rgba(252,250,247,0.97)] pb-1.5 pt-0.5 shadow-[0_16px_26px_-22px_rgba(190,24,93,0.5)] backdrop-blur-md sm:static sm:z-auto sm:ml-auto sm:w-auto sm:min-w-0 sm:border-0 sm:bg-transparent sm:p-0 sm:shadow-none sm:backdrop-blur-none"
+            >
+              <div class="mx-auto w-full max-w-5xl px-4 sm:mx-0 sm:max-w-none sm:px-0">
+                <!-- 分类很多时在吸顶栏内横向滚动，不换行；与故事区里的分类是同一组状态。 -->
+                <nav
+                  class="-mx-0.5 flex min-w-0 gap-1.5 overflow-x-auto overscroll-x-contain px-0.5 py-1 sm:py-0.5"
+                  aria-label="故事章节筛选"
+                >
+                  <button
+                    v-for="option in storyCategoryOptions"
+                    :key="`sticky-story-chapter-${option.id}`"
+                    type="button"
+                    :aria-pressed="activeStoryCategory === option.id"
+                    :aria-label="`${option.name}，${option.count} 篇`"
+                    class="inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300 focus-visible:ring-offset-1"
+                    :class="activeStoryCategory === option.id
+                      ? 'border-rose-300 bg-rose-500 text-white shadow-sm shadow-rose-200'
+                      : 'border-rose-100 bg-white/70 text-rose-700/70 hover:border-rose-200 hover:bg-white'"
+                    @click="selectStoryCategory(option.id)"
+                  >
+                    <span class="max-w-[8rem] truncate">{{ option.name }}</span>
+                    <span
+                      class="rounded-full px-1.5 text-[10px] font-bold"
+                      :class="activeStoryCategory === option.id ? 'bg-white/25 text-white' : 'bg-rose-50 text-rose-500/80'"
+                      >{{ option.count }}</span>
+                  </button>
+                </nav>
+              </div>
+            </div>
+          </Transition>
+        </template>
+      </StoryReturnBar>
 
       <div class="mx-auto max-w-5xl px-4 pb-8 pt-2 sm:px-6 sm:pb-12 lg:px-8 lg:pb-16">
 
@@ -154,20 +203,11 @@
           <div class="mt-8 grid items-start gap-8">
             <div class="min-w-0 space-y-10">
               <!--
-                故事区块：标题 + 章节筛选在用户下滑看过第一屏后吸顶固定（sticky 在站点顶栏与返回栏之下），
-                随时可点选章节而不用回到列表开头。
-                - 吸顶容器是 section 的直接子元素，sticky 的吸附范围就是整个 section：
-                  滚到照片 / 纪念日区块时它会被 section 底边自然推出，不会一直盖在页面上；
-                - 吸顶位置紧贴实心返回栏底边（plaza-sticky-head），背景不透明，
-                  正文从下方滚过时不会从栏里透出来，两条吸顶栏之间也没有缝；
-                - section 上 `overflow-visible` + 内边距放在吸顶容器里，避免祖先 overflow 裁掉吸顶元素；
-                - 底边细分隔线 + 轻阴影，列表从下面滚过时标题和分类仍然可读。
+                故事区块保持原布局：标题、篇数与章节筛选回到列表上方，随页面正常滚动。
+                分类行滚出视口后，再由吸顶栏展示同一组分类（见页面顶部的 panel 插槽）。
               -->
-              <section aria-labelledby="public-stories-heading" class="overflow-visible rounded-[1.75rem] border border-rose-100/80 bg-white/80 shadow-sm shadow-rose-100/30">
-                <div
-                  ref="storyStickyHeadRef"
-                  class="plaza-sticky-head sticky z-20 rounded-[1.75rem] border-b border-rose-100/80 bg-white px-5 pt-5 shadow-[0_12px_20px_-18px_rgba(190,24,93,0.45)] sm:px-7 sm:pt-7"
-                >
+              <section aria-labelledby="public-stories-heading" class="rounded-[1.75rem] border border-rose-100/80 bg-white/80 shadow-sm shadow-rose-100/30">
+                <div class="px-5 pt-5 sm:px-7 sm:pt-7">
                   <div class="flex flex-wrap items-end justify-between gap-3">
                     <div>
                       <h2 id="public-stories-heading" class="font-display text-2xl font-bold text-rose-950">公开故事</h2>
@@ -175,8 +215,9 @@
                     <span class="rounded-full bg-rose-50 px-3 py-1 text-xs font-semibold text-rose-500">{{ storyCountLabel }}</span>
                   </div>
 
-                  <!-- 章节筛选：分类很多时横向滚动，不挤占标题行，也不换行撑高区块。 -->
+                  <!-- 章节筛选：保持在原位置随页面滚动，分类很多时横向滚动，不换行。 -->
                   <nav
+                    ref="storyCategoryRef"
                     v-if="stories.length"
                     class="-mx-1 mt-4 flex max-w-full gap-2 overflow-x-auto overscroll-x-contain px-1 pb-1"
                     aria-label="故事章节筛选"
@@ -198,8 +239,8 @@
                         class="rounded-full px-1.5 text-[10px] font-bold"
                         :class="activeStoryCategory === option.id ? 'bg-white/25 text-white' : 'bg-rose-50 text-rose-500/80'"
                         >{{ option.count }}</span>
-                      </button>
-                    </nav>
+                    </button>
+                  </nav>
                 </div>
 
                 <div ref="storyListStartRef" class="px-5 pb-5 sm:px-7 sm:pb-7">
@@ -520,7 +561,7 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import CouplePageScaffold from '@/components/frontend/CouplePageScaffold.vue'
 import StoryReturnBar from '@/components/frontend/StoryReturnBar.vue'
@@ -659,10 +700,25 @@ const anniversaries = computed(() => (
 const storyCategoryId = ref(CATEGORY_ALL_ID)
 const photoCategoryId = ref(CATEGORY_ALL_ID)
 
-/** 吸顶头与故事列表（含首项）：切换章节后把列表首项定位到吸顶头下方。 */
-const storyStickyHeadRef = ref(null)
+/**
+ * 吸顶组合与故事列表：
+ * - returnBarRef：返回栏元素，用来量吸顶偏移；
+ * - storyCategoryRef：故事区里原位置的分类行，用来判断它是否滚出视口；
+ * - stickyPanelRef：分类滚出视口后，挂在返回栏下方的分类面板；
+ * - storyListStartRef / storyListRef：切换章节后把列表首项定位到吸顶组合下方。
+ */
+const returnBarRef = ref(null)
+const storyCategoryRef = ref(null)
+const stickyPanelRef = ref(null)
 const storyListStartRef = ref(null)
 const storyListRef = ref(null)
+
+/**
+ * 分类行是否已经滚出视口（被吸顶栏盖住）。
+ * 为 true 时才把「公开故事 + 篇数 + 分类」并入吸顶栏，和返回按钮组成吸顶组合。
+ */
+const stickyCategoryVisible = ref(false)
+let stickySyncFrame = 0
 
 const storyCategoryOptions = computed(() => buildCategoryOptions(stories.value, 'chapterId', 'chapterName'))
 const photoCategoryOptions = computed(() => buildCategoryOptions(photos.value, 'photoCategoryId', 'categoryName'))
@@ -701,8 +757,48 @@ watch(activePhotoCategory, () => {
   photoPage.value = Math.min(photoPage.value, photoPager.value.pageCount)
 })
 
+/** 布局测量存在亚像素误差：临界判断留 0.5px 容差，避免整行已盖住但少滚几十分之一像素时不切换。 */
+const STICKY_CATEGORY_TOLERANCE = 0.5
+
 /**
- * 点击章节后把该章节故事列表的首项定位到吸顶头下方。
+ * 判断分类行是否已被吸顶栏盖住，并在「完全盖住」与「完全露出」两个时机切换状态。
+ *
+ * - 展开：分类行底边越过返回栏底边，说明整行已经滚到栏上方、用户看不到它；
+ * - 收起：分类行顶边回到吸顶组合底边之下，说明原位置的分类重新完整可见。
+ * 两个判断分别看行底与行顶，天然形成一段滞后区间：滚动到临界位置不会来回切换。
+ */
+function syncStickyCategory() {
+  stickySyncFrame = 0
+  if (typeof window === 'undefined') return
+  const category = storyCategoryRef.value
+  const bar = returnBarRef.value?.barEl || null
+  if (!category || !bar) {
+    stickyCategoryVisible.value = false
+    return
+  }
+
+  const barRect = bar.getBoundingClientRect()
+  const categoryRect = category.getBoundingClientRect()
+
+  if (!stickyCategoryVisible.value) {
+    if (categoryRect.bottom <= barRect.bottom + STICKY_CATEGORY_TOLERANCE) stickyCategoryVisible.value = true
+    return
+  }
+
+  // 面板挂在栏下时，要等原位置的分类整行露出面板底边才收起，避免半遮挡时消失。
+  const panel = stickyPanelRef.value
+  const coverBottom = Math.max(barRect.bottom, panel ? panel.getBoundingClientRect().bottom : 0)
+  if (categoryRect.top >= coverBottom - STICKY_CATEGORY_TOLERANCE) stickyCategoryVisible.value = false
+}
+
+/** 滚动/缩放事件只排一次测量，避免同一帧内重复读写布局。 */
+function scheduleStickyCategorySync() {
+  if (stickySyncFrame || typeof window === 'undefined') return
+  stickySyncFrame = window.requestAnimationFrame(syncStickyCategory)
+}
+
+/**
+ * 点击章节后把该章节故事列表的首项定位到吸顶组合下方。
  *
  * 定位时机：等筛选后的列表渲染完成再量尺寸，列表长度变化不会让目标位置失准。
  * 定位方式：一次瞬时滚动。分类切换会让页面瞬间变短，浏览器会先把滚动位置
@@ -711,23 +807,26 @@ watch(activePhotoCategory, () => {
  */
 function scrollStoryListIntoView() {
   if (typeof window === 'undefined') return
-  const head = storyStickyHeadRef.value
+  const bar = returnBarRef.value?.barEl || null
   const listStart = storyListStartRef.value
-  if (!head || !listStart) return
+  if (!bar || !listStart) return
 
   // 目标优先取列表首项；分类为空时退回到列表容器（空态提示）的开头。
   const firstItem = storyListRef.value ? storyListRef.value.querySelector('li') : null
   const target = firstItem || listStart
 
-  const headRect = head.getBoundingClientRect()
+  const barRect = bar.getBoundingClientRect()
   const targetRect = target.getBoundingClientRect()
+  // 分类滚出视口后，栏下还挂着分类面板：列表要落到整个吸顶组合下方。
+  const panel = stickyPanelRef.value
+  const coverBottom = Math.max(barRect.bottom, panel ? panel.getBoundingClientRect().bottom : 0)
   const desiredTop = resolveStickyScrollTop({
     targetTop: targetRect.top + window.scrollY,
     stickyOffset: resolveStickyOffset(
-      window.getComputedStyle(head),
+      window.getComputedStyle(bar),
       window.getComputedStyle(document.documentElement),
     ),
-    stickyHeight: headRect.height,
+    stickyHeight: coverBottom - barRect.top,
     maxScroll: Math.max(0, document.documentElement.scrollHeight - window.innerHeight),
   })
   // 首项已经在吸顶栏下方可见：保持当前阅读位置，不再往回调。
@@ -899,6 +998,8 @@ async function loadDetail({ restoreScroll = false, restoreScrollY = 0, pageState
   failedImages.value = {}
   photoPreviewOpen.value = false
   loadError.value = ''
+  // 空间内容重新加载后分类行会重新渲染，先收起吸顶组合，等新内容渲染完再按实际位置判断。
+  stickyCategoryVisible.value = false
   // 切换空间后旧分类必然失效，直接回到「全部」，避免筛选条残留上一次的选中态。
   storyCategoryId.value = CATEGORY_ALL_ID
   photoCategoryId.value = CATEGORY_ALL_ID
@@ -946,6 +1047,10 @@ async function loadDetail({ restoreScroll = false, restoreScrollY = 0, pageState
     cancelScrollRestore?.()
     cancelScrollRestore = restoreScrollPosition(restoreScrollY)
   }
+
+  // 数据渲染（含滚动恢复）后重新判断分类是否已滚出视口：恢复到大段位置时吸顶组合要立刻出现。
+  await nextTick()
+  scheduleStickyCategorySync()
 }
 
 watch(
@@ -967,8 +1072,44 @@ watch(
   { immediate: true },
 )
 
+onMounted(() => {
+  // 分类是否滚出视口只取决于滚动位置：用被动监听 + rAF 合并测量，滚动时不开销额外布局。
+  window.addEventListener('scroll', scheduleStickyCategorySync, { passive: true })
+  window.addEventListener('resize', scheduleStickyCategorySync)
+  scheduleStickyCategorySync()
+})
+
 onBeforeUnmount(() => {
+  window.removeEventListener('scroll', scheduleStickyCategorySync)
+  window.removeEventListener('resize', scheduleStickyCategorySync)
+  if (stickySyncFrame) cancelAnimationFrame(stickySyncFrame)
+  stickySyncFrame = 0
   cancelScrollRestore?.()
   cancelScrollRestore = null
 })
 </script>
+
+<style scoped>
+/*
+ * 吸顶组合的出入场：淡入 + 4px 下滑，时长很短。
+ * 分类面板在窄屏是绝对定位、桌面端只占栏内空间，过渡全程不改变栏高，
+ * 不会推挤正文，也不会在滚动时闪烁。
+ */
+.sticky-category-enter-active,
+.sticky-category-leave-active {
+  transition: opacity 160ms ease, transform 160ms ease;
+}
+
+.sticky-category-enter-from,
+.sticky-category-leave-to {
+  opacity: 0;
+  transform: translateY(-4px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sticky-category-enter-active,
+  .sticky-category-leave-active {
+    transition: none;
+  }
+}
+</style>

@@ -47,7 +47,8 @@ html:root {
 }
 
 /*
- * 详情页返回栏的高度（按钮 36px + 上下内边距 20px）。
+ * 详情页返回栏的高度。默认值对应「按钮 36px + 上下内边距 20px」；
+ * 返回栏会实测自身高度写回这里，合并了标题/筛选的页面以实测值为准。
  * 正文里的 sticky 侧栏/TOC 用下面的工具类对齐到返回栏下方，
  * 避免吸顶元素互相遮挡。
  */
@@ -57,15 +58,6 @@ html:root {
 
 .detail-sticky-below-bar {
   top: calc(var(--site-header-height, 64px) + var(--detail-return-bar-height) + 0.5rem);
-}
-
-/*
- * 第二条吸顶栏（公开空间的故事标题 + 章节筛选）。
- * 紧贴返回栏底边、不额外留缝：返回栏实心且自身高度写入 --detail-return-bar-height，
- * 两条栏之间不会露出滚过的正文，也不会互相重叠。
- */
-.plaza-sticky-head {
-  top: calc(var(--site-header-height, 64px) + var(--detail-return-bar-height));
 }
 
 /* 顶部轻提示：半透明圆角卡片 + 玫瑰色描边与柔和投影 */

@@ -51,7 +51,7 @@ function createPage(query) {
   const instance = Object.create(null)
   Object.assign(instance, pageOptions)
   instance.data = JSON.parse(JSON.stringify(pageOptions.data))
-  instance.setData = (patch) => {
+  instance.setData = (patch, callback) => {
     Object.keys(patch).forEach((key) => {
       if (key.indexOf('.') === -1 && key.indexOf('[') === -1) {
         instance.data[key] = patch[key]
@@ -65,6 +65,8 @@ function createPage(query) {
       })
       target[parts[parts.length - 1]] = patch[key]
     })
+    // 与真实 Page.setData 一致：渲染完成后回调
+    if (typeof callback === 'function') callback()
   }
   instance.onLoad(query)
   return instance

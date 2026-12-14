@@ -124,9 +124,9 @@
         公开故事：整行都是点击区域，点击用 storyId 定位详情。
         标题 + 章节筛选放在吸顶容器里：下滑滚过首屏后固定在导航栏下方，随时可点选章节。
         吸顶容器是卡片的直接子元素，吸附范围就是整张卡片，滚到照片区块时会被卡片底边推出。
-        列表区域同时监听左右滑动切换章节（左边缘保留给系统返回手势）。
-        id="story-section" 是切换章节后的滚动锚点（scroll-into-view）：卡片对齐到滚动区域顶部后，
-        吸顶头正好贴住顶部，新分类的第一篇故事紧随其下。
+        分类只通过点击 chip 切换，列表本身不承载左右滑动手势。
+        id="story-section" 是切换章节 / 翻页后的滚动锚点（scroll-into-view）：卡片对齐到滚动区域顶部后，
+        吸顶头正好贴住顶部，新一页的第一篇故事紧随其下。
       -->
       <view wx:if="{{space.stories.length}}" id="story-section" class="section-card section-card-sticky">
         <view class="section-sticky-head">
@@ -155,33 +155,9 @@
           </block>
         </view>
 
-        <!--
-          左右滑动切换章节：两块面板并排放在同一个定位容器里，共用同一个位移百分比，
-          手指拖动时就像一整条长页在跟手移动；松手后吸附到相邻面板，或回弹到原位。
-          触摸事件只绑在当前面板上：chip 横向滚动区、分页条都不参与，避免手势叠加。
-        -->
+        <!-- 列表容器只负责裁切条目 hover 背景的横向溢出，不再承载切换手势 -->
         <view class="story-list-viewport">
-          <!-- 相邻分类面板：只在跟手 / 吸附期间渲染，吸附完成后它的内容直接变成当前列表 -->
-          <view
-            wx:if="{{storySwipeSide}}"
-            class="story-list story-panel story-panel-adjacent {{storySwipeSide === 'prev' ? 'is-prev' : 'is-next'}} {{storySwipeSettling ? 'is-settling' : ''}}"
-            style="transform: translateX({{storySwipeOffset}}%);"
-            aria-hidden="true"
-          >
-            <block wx:for="{{storySwipePreview}}" wx:key="storyId">
-              <template is="story-row" data="{{...item}}" />
-            </block>
-            <text wx:if="{{!storySwipePreview.length}}" class="filter-empty">这个章节暂时没有公开故事</text>
-          </view>
-
-          <view
-            class="story-list story-panel story-panel-current {{storySwipeSettling ? 'is-settling' : ''}}"
-            style="transform: translateX({{storySwipeOffset}}%);"
-            bind:touchstart="onStoryListTouchStart"
-            bind:touchmove="onStoryListTouchMove"
-            bind:touchend="onStoryListTouchEnd"
-            bind:touchcancel="onStoryListTouchCancel"
-          >
+          <view class="story-list">
             <block wx:for="{{pagedStories}}" wx:key="storyId">
               <template is="story-row" data="{{...item}}" />
             </block>
