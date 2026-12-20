@@ -280,6 +280,7 @@ public class UserProfileServiceImpl implements UserProfileService {
                 .usernameChangeAvailableAt(user.getUsernameUpdateTime() == null
                         ? null : user.getUsernameUpdateTime().plusDays(USERNAME_CHANGE_COOLDOWN_DAYS))
                 .permissions(FrontendPermissionConstants.QUERY_PERMISSIONS)
+                .platformAdmin(Boolean.TRUE.equals(user.getIsPlatformAdmin()))
                 .build();
     }
 }

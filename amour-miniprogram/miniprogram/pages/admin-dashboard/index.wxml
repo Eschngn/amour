@@ -1,0 +1,306 @@
+<navigation-bar title="数据看板" back="{{true}}" color="#623640" background="#fdf9f6"></navigation-bar>
+
+<scroll-view class="page-scroll" scroll-y bounces="{{false}}" type="list" enhanced show-scrollbar="false">
+  <view class="admin-page">
+    <view class="admin-header">
+      <text class="admin-eyebrow">ADMIN CONSOLE · DASHBOARD</text>
+      <text class="admin-title">数据看板</text>
+      <text class="admin-subtitle">只读查看平台概况与访问情况。统计口径与 Web 管理控制台数据看板一致。</text>
+    </view>
+
+    <!-- 守卫未放行：不渲染业务内容、不发任何管理员请求 -->
+    <view wx:if="{{!pageReady}}" class="state-card">
+      <view class="state-spinner"></view>
+      <text class="state-title">正在校验管理员权限…</text>
+    </view>
+
+    <block wx:else>
+      <!-- ==================== 平台概况（不随访问日期变化） ==================== -->
+      <view class="section">
+        <view class="section-head">
+          <view class="section-head-main">
+            <text class="section-title">平台概况</text>
+            <text class="section-note">平台当前的整体情况，不随访问日期变化</text>
+          </view>
+          <view class="section-head-side">
+            <text wx:if="{{summaryLoaded}}" class="section-meta">数据更新时间：{{summary.generatedAt}}</text>
+            <view
+              class="mini-button {{summaryLoading ? 'is-disabled' : ''}}"
+              bindtap="onRefreshSummary"
+            >{{summaryLoading ? '更新中…' : '刷新'}}</view>
+          </view>
+        </view>
+
+        <!-- 概况失败：只在本区显示错误与重试，不影响访问情况 -->
+        <view wx:if="{{summaryError}}" class="inline-error" aria-role="alert">
+          <text class="inline-error-text">平台概况加载失败：{{summaryError}}</text>
+          <view
+            class="mini-button mini-button--primary {{summaryLoading ? 'is-disabled' : ''}}"
+            bindtap="onSummaryRetry"
+          >重试</view>
+        </view>
+
+        <!-- 4 张概览卡：待审核空间 / 待审核内容 / 空间总数 / 公开空间 -->
+        <view class="overview-grid">
+          <view wx:for="{{summary.cards}}" wx:key="key" class="overview-card">
+            <text class="overview-label">{{item.label}}</text>
+            <view wx:if="{{summaryLoading && !summaryLoaded}}" class="skeleton-line"></view>
+            <text wx:else class="overview-value">{{item.value}}</text>
+            <text class="overview-note">{{item.note}}</text>
+          </view>
+        </view>
+
+        <!-- 空间状态 6 项 -->
+        <view class="panel">
+          <text class="panel-title">空间状态</text>
+          <view class="stat-grid">
+            <view wx:for="{{summary.spaceStatus}}" wx:key="key" class="stat-cell">
+              <text class="stat-label">{{item.label}}</text>
+              <text class="stat-value">{{summaryLoading && !summaryLoaded ? '—' : item.value}}</text>
+            </view>
+          </view>
+        </view>
+
+        <!-- 待办与用户 -->
+        <view class="panel">
+          <view class="panel-head">
+            <text class="panel-title">待办与用户</text>
+            <text wx:if="{{summary.pendingBadge}}" class="pending-badge">{{summary.pendingBadge}}</text>
+          </view>
+          <text class="field-caption">待办数字</text>
+          <view class="stat-grid stat-grid--3">
+            <view wx:for="{{summary.todoStats}}" wx:key="key" class="stat-cell">
+              <text class="stat-label">{{item.label}}</text>
+              <text class="stat-value">{{summaryLoading && !summaryLoaded ? '—' : item.value}}</text>
+            </view>
+          </view>
+          <text class="field-caption">用户与空间</text>
+          <view class="stat-grid">
+            <view wx:for="{{summary.userStats}}" wx:key="key" class="stat-cell">
+              <text class="stat-label">{{item.label}}</text>
+              <text class="stat-value">{{summaryLoading && !summaryLoaded ? '—' : item.value}}</text>
+            </view>
+          </view>
+        </view>
+      </view>
+
+      <!-- ==================== 访问情况（随日期筛选变化） ==================== -->
+      <view class="section">
+        <view class="section-head">
+          <view class="section-head-main">
+            <view class="section-title-row">
+              <text class="section-title">访问情况</text>
+              <text wx:if="{{activityLoading && activityLoaded}}" class="state-chip state-chip--busy" aria-role="status">更新中…</text>
+              <text wx:elif="{{activityError && activityLoaded}}" class="state-chip state-chip--warn" aria-role="status">刷新失败，正在显示上次成功结果</text>
+            </view>
+            <text class="section-note">统计网页端与微信小程序的页面访问，按北京时间自然日计算，不含管理后台与登录页。</text>
+          </view>
+          <view class="section-head-side">
+            <view
+              class="mini-button {{activityLoading ? 'is-disabled' : ''}}"
+              bindtap="onRefreshActivity"
+            >刷新访问数据</view>
+          </view>
+        </view>
+
+        <!-- 日期筛选：近 7 天 / 近 30 天 / 自定义日期 -->
+        <view class="segmented" aria-role="group">
+          <view
+            wx:for="{{presets}}"
+            wx:key="key"
+            class="segmented-item {{activePreset === item.key ? 'is-active' : ''}}"
+            data-preset="{{item.key}}"
+            bindtap="onSelectPreset"
+          >{{item.label}}</view>
+        </view>
+
+        <view wx:if="{{activePreset === 'custom'}}" class="custom-range">
+          <view class="date-field">
+            <text class="date-field-label">开始日期</text>
+            <picker
+              mode="date"
+              value="{{customStartDate}}"
+              end="{{today}}"
+              bindchange="onCustomStartChange"
+            >
+              <view class="date-field-value">{{customStartDate}}</view>
+            </picker>
+          </view>
+          <view class="date-field">
+            <text class="date-field-label">结束日期</text>
+            <picker
+              mode="date"
+              value="{{customEndDate}}"
+              start="{{customStartDate}}"
+              end="{{today}}"
+              bindchange="onCustomEndChange"
+            >
+              <view class="date-field-value">{{customEndDate}}</view>
+            </picker>
+          </view>
+          <view class="custom-actions">
+            <view
+              class="mini-button mini-button--primary {{!customValid || activityLoading ? 'is-disabled' : ''}}"
+              bindtap="onApplyCustomRange"
+            >查看</view>
+          </view>
+          <text wx:if="{{customHint}}" class="hint-error" aria-role="alert">{{customHint}}</text>
+        </view>
+
+        <!-- 首次加载 / 切换日期加载 -->
+        <view wx:if="{{activityLoading && !activityLoaded}}" class="state-card">
+          <view class="state-spinner"></view>
+          <text class="state-title">{{copy.loading}}</text>
+        </view>
+
+        <!-- 加载失败且没有可展示数据：错误 + 重试 -->
+        <view wx:elif="{{activityError && !activityLoaded}}" class="state-card state-card--error" aria-role="alert">
+          <text class="state-title">访问数据加载失败</text>
+          <text class="state-error">{{activityError}}</text>
+          <view class="mini-button mini-button--primary" bindtap="onActivityRetry">重试</view>
+        </view>
+
+        <block wx:elif="{{activity}}">
+          <!-- 同日期刷新失败：保留上次成功数据并在这里给出错误与重试 -->
+          <view wx:if="{{activityError}}" class="inline-error" aria-role="alert">
+            <text class="inline-error-text">访问数据刷新失败：{{activityError}}</text>
+            <view class="mini-button mini-button--primary" bindtap="onActivityRetry">重试</view>
+          </view>
+
+          <!-- 核心指标：浏览次数 / 访客人数 / 平均每天浏览 / 平均每天访客 -->
+          <view class="metric-grid">
+            <view wx:for="{{activity.metricCards}}" wx:key="key" class="metric-card">
+              <view class="metric-head">
+                <text class="metric-label">{{item.label}}</text>
+                <text wx:if="{{item.tag}}" class="metric-tag">{{item.tag}}</text>
+              </view>
+              <view class="metric-value-row">
+                <text class="metric-value">{{item.value}}</text>
+                <text class="metric-unit">{{item.unit}}</text>
+              </view>
+              <block wx:if="{{item.comparison}}">
+                <view class="metric-compare">
+                  <text class="metric-rate rate--{{item.rateTone}}">环比 {{item.rateText}}</text>
+                  <text class="compare-text compare-text--{{item.comparison.tone}}">{{item.comparison.directionIcon}} {{item.comparison.text}}</text>
+                </view>
+                <text wx:if="{{item.comparison.detail}}" class="metric-hint">{{item.comparison.detail}}</text>
+              </block>
+              <text wx:else class="metric-hint">{{item.hint}}</text>
+            </view>
+          </view>
+
+          <!-- 对比时段与上一区间 -->
+          <view class="summary-strip">
+            <text class="summary-strip-line">统计区间：{{activity.activityRangeText}}</text>
+            <text class="summary-strip-line">对比时段：{{activity.activityPreviousRange}}</text>
+            <text class="summary-strip-line">上一时段浏览次数：{{activity.previousTotalPvText}} 次 · 上一时段访客人数：{{activity.previousTotalUvText}} 人</text>
+          </view>
+
+          <!-- 空数据：totalPv=0 / daily 全为 0 -->
+          <view wx:if="{{activity.activityEmpty}}" class="empty-card" aria-role="status">
+            <text class="empty-title">{{activity.activityEmptyText}}</text>
+            <text class="empty-desc">所选时间内没有浏览记录，可切换日期或稍后刷新。</text>
+          </view>
+
+          <!-- 访问来源：网页端 / 微信小程序 -->
+          <view class="panel">
+            <view class="panel-head">
+              <text class="panel-title">访问来源</text>
+              <text class="panel-subtitle">网页端与微信小程序</text>
+            </view>
+            <block wx:if="{{activity.channelsUnavailable}}">
+              <view class="notice-card" aria-role="status">
+                <text class="notice-text">{{activity.channelsUnavailableText}}</text>
+              </view>
+            </block>
+            <block wx:else>
+              <view wx:for="{{activity.channels}}" wx:key="clientType" class="channel-card">
+                <view class="channel-head">
+                  <text class="channel-name">{{item.clientTypeText}}</text>
+                  <text wx:if="{{item.emptyText}}" class="channel-empty">{{item.emptyText}}</text>
+                </view>
+                <view class="channel-metrics">
+                  <view class="channel-metric">
+                    <text class="channel-metric-label">浏览次数</text>
+                    <text class="channel-metric-value">{{item.totalPvText}} 次</text>
+                    <text class="channel-metric-rate rate--{{item.pvChangeTone}}">环比 {{item.pvChangeText}}</text>
+                  </view>
+                  <view class="channel-metric">
+                    <text class="channel-metric-label">访客人数</text>
+                    <text class="channel-metric-value">{{item.totalUvText}} 人</text>
+                    <text class="channel-metric-rate rate--{{item.uvChangeTone}}">环比 {{item.uvChangeText}}</text>
+                  </view>
+                  <view class="channel-metric">
+                    <text class="channel-metric-label">平均每天浏览</text>
+                    <text class="channel-metric-value">{{item.averagePvText}} 次/天</text>
+                  </view>
+                  <view class="channel-metric">
+                    <text class="channel-metric-label">平均每天访客</text>
+                    <text class="channel-metric-value">{{item.averageUvText}} 人/天</text>
+                  </view>
+                </view>
+                <view class="channel-detail">
+                  <text class="channel-detail-line">浏览次数占比 {{item.pvShareText}} · 访客人数占比 {{item.uvShareText}}</text>
+                  <text class="channel-detail-line">上一时段浏览次数 {{item.previousTotalPvText}} 次 · 上一时段访客人数 {{item.previousTotalUvText}} 人</text>
+                  <text class="compare-text compare-text--{{item.pvComparison.tone}}">浏览次数：{{item.pvComparison.directionIcon}} {{item.pvComparison.text}}<text wx:if="{{item.pvComparison.detail}}">（{{item.pvComparison.detail}}）</text></text>
+                  <text class="compare-text compare-text--{{item.uvComparison.tone}}">访客人数：{{item.uvComparison.directionIcon}} {{item.uvComparison.text}}<text wx:if="{{item.uvComparison.detail}}">（{{item.uvComparison.detail}}）</text></text>
+                </view>
+              </view>
+            </block>
+          </view>
+
+          <!-- 每日明细 -->
+          <view class="panel">
+            <view class="panel-head">
+              <text class="panel-title">每日明细</text>
+              <text class="panel-subtitle">每日访客人数是当天去重值，不能相加得到所选时间的访客人数。</text>
+            </view>
+            <block wx:if="{{activity.dailyEmpty}}">
+              <view class="empty-card empty-card--inline" aria-role="status">
+                <text class="empty-title">所选时间没有每日数据。</text>
+              </view>
+            </block>
+            <block wx:else>
+              <view wx:for="{{activity.dailyRows}}" wx:key="date" class="daily-card">
+                <view class="daily-head">
+                  <text class="daily-date">{{item.date}}</text>
+                  <text wx:if="{{item.weekday}}" class="daily-weekday">{{item.weekday}}</text>
+                </view>
+                <view class="daily-grid">
+                  <view class="daily-group">
+                    <text class="daily-group-title">全部来源</text>
+                    <text class="daily-cell">浏览次数 {{item.pvText}} 次</text>
+                    <text class="daily-cell">访客人数 {{item.uvText}} 人</text>
+                  </view>
+                  <view class="daily-group">
+                    <text class="daily-group-title">网页端</text>
+                    <text class="daily-cell">浏览次数 {{item.webPvText}} 次</text>
+                    <text class="daily-cell">访客人数 {{item.webUvText}} 人</text>
+                  </view>
+                  <view class="daily-group">
+                    <text class="daily-group-title">微信小程序</text>
+                    <text class="daily-cell">浏览次数 {{item.miniprogramPvText}} 次</text>
+                    <text class="daily-cell">访客人数 {{item.miniprogramUvText}} 人</text>
+                  </view>
+                </view>
+              </view>
+            </block>
+          </view>
+
+          <!-- 数据说明 -->
+          <view class="panel notes-panel">
+            <text class="panel-title">数据说明</text>
+            <text class="section-note">日期按北京时间划分，含起止两天；同一访客只计一次，网页端与微信小程序的访客人数不能直接相加。</text>
+            <view class="notes-list">
+              <view wx:for="{{activity.noteItems}}" wx:key="key" class="note-row">
+                <text class="note-label">{{item.label}}</text>
+                <text class="note-value">{{item.text}}</text>
+              </view>
+            </view>
+            <text class="section-meta">数据更新时间：{{activity.activityGeneratedAt}}</text>
+          </view>
+        </block>
+      </view>
+    </block>
+  </view>
+</scroll-view>

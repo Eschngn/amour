@@ -950,3 +950,93 @@ button::after {
     padding-left: 26rpx;
   }
 }
+
+/* ============================ 管理控制台（仅平台管理员） ============================ */
+
+.admin-console-card {
+  margin-top: @space-4;
+  border-color: @rose-line-strong;
+}
+
+.admin-console-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 28rpx 30rpx 22rpx;
+}
+
+.admin-console-heading {
+  display: flex;
+  flex-direction: column;
+}
+
+.admin-console-badge {
+  flex: none;
+  margin-left: @space-3;
+  padding: 6rpx 16rpx;
+  border-radius: @radius-pill;
+  background: @rose-primary-light;
+  color: @rose-primary-dark;
+  font-size: @font-xs;
+  font-weight: 700;
+  letter-spacing: 1rpx;
+  line-height: 1.4;
+}
+
+.admin-entry-grid {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  padding: @space-2 @space-4 @space-4;
+  box-sizing: border-box;
+}
+
+.admin-entry-tile {
+  position: relative;
+  display: flex;
+  flex: 0 0 calc(50% - 10rpx);
+  width: calc(50% - 10rpx) !important;
+  min-height: 150rpx;
+  margin: 10rpx 0;
+  padding: 22rpx 24rpx;
+  align-items: flex-start;
+  flex-direction: column;
+  text-align: left;
+  border: 1rpx solid @rose-line;
+  border-radius: @radius-lg;
+  background: @bg-soft;
+  box-sizing: border-box;
+  line-height: 1.4;
+  overflow: hidden;
+}
+
+.admin-entry-tile-hover {
+  background: @bg-rose-soft;
+  border-color: @rose-primary-light;
+}
+
+.admin-entry-label {
+  display: block;
+  color: @text-primary;
+  font-size: @font-lg;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.admin-entry-desc {
+  display: block;
+  margin-top: 8rpx;
+  padding-right: 20rpx;
+  color: @text-tertiary;
+  font-size: @font-sm;
+  line-height: 1.5;
+}
+
+.admin-entry-arrow {
+  position: absolute;
+  right: 18rpx;
+  top: 20rpx;
+  color: @rose-faint;
+  font-size: @font-xl;
+  line-height: 1;
+}

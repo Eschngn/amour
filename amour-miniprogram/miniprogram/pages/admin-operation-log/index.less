@@ -1,0 +1,557 @@
+@import "../../styles/tokens.less";
+
+/* 管理控制台 · 操作日志（只读）样式：沿用全局设计 token 与既有管理页视觉。 */
+
+page {
+  display: flex;
+  height: 100vh;
+  flex-direction: column;
+  background: @bg-page;
+  color: @text-primary;
+}
+
+.page-scroll { flex: 1; min-height: 0; }
+
+.admin-page {
+  padding: @space-5 @page-gutter @space-6;
+  box-sizing: border-box;
+}
+
+.admin-header { margin-bottom: @space-4; }
+
+.admin-eyebrow {
+  display: block;
+  color: @rose-primary;
+  font-size: @font-xs;
+  font-weight: 700;
+  letter-spacing: 2.5rpx;
+  line-height: 1.3;
+}
+
+.admin-title {
+  display: block;
+  margin-top: 6rpx;
+  color: @text-primary;
+  font-family: Georgia, serif;
+  font-size: @font-xl;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.admin-subtitle {
+  display: block;
+  margin-top: @space-1;
+  color: @text-secondary;
+  font-size: @font-sm;
+  line-height: 1.6;
+}
+
+/* ------------------------------ 通用状态 ------------------------------ */
+
+.state-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 220rpx;
+  margin-bottom: @space-4;
+  padding: @space-5;
+  border: 1rpx solid @rose-line;
+  border-radius: @radius-xl;
+  background: @bg-card;
+  box-shadow: @shadow-card;
+  box-sizing: border-box;
+}
+
+.state-card--error {
+  border-color: fade(@danger, 32%);
+  background: @danger-soft;
+  .state-title { color: @danger; margin-bottom: @space-3; }
+  .state-hint { color: @danger; }
+}
+
+.state-spinner {
+  width: 36rpx;
+  height: 36rpx;
+  margin-bottom: @space-3;
+  border: 4rpx solid @rose-primary-light;
+  border-top-color: @rose-primary;
+  border-radius: @radius-pill;
+  animation: admin-spin 0.9s linear infinite;
+}
+
+.state-title {
+  color: @text-secondary;
+  font-size: @font-md;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.state-hint {
+  margin-top: @space-2;
+  color: @text-tertiary;
+  font-size: @font-sm;
+  line-height: 1.5;
+  text-align: center;
+}
+
+@keyframes admin-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+/* ------------------------------ 按钮 ------------------------------ */
+
+.mini-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 60rpx;
+  padding: 0 @space-4;
+  border: 1rpx solid @rose-line-strong;
+  border-radius: @radius-md;
+  background: @bg-card;
+  color: @text-secondary;
+  font-size: @font-sm;
+  font-weight: 600;
+  line-height: 1.4;
+  box-sizing: border-box;
+}
+
+.mini-button--primary {
+  border-color: @rose-primary;
+  background: @rose-primary;
+  color: @text-inverse;
+}
+
+.mini-button.is-disabled {
+  opacity: 0.45;
+}
+
+.action-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: @space-2;
+  margin-top: @space-1;
+  .mini-button { flex: 1; }
+}
+
+/* ------------------------------ 筛选表单 ------------------------------ */
+
+.panel {
+  margin-bottom: @space-4;
+  padding: @space-4;
+  border: 1rpx solid @rose-line;
+  border-radius: @radius-lg;
+  background: @bg-card;
+  box-shadow: @shadow-card;
+  box-sizing: border-box;
+}
+
+.panel-head {
+  display: flex;
+  flex-direction: column;
+  gap: @space-1;
+  margin-bottom: @space-3;
+}
+
+.section-title {
+  color: @rose-ink;
+  font-size: @font-md;
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+.section-hint {
+  color: @text-tertiary;
+  font-size: @font-xs;
+  line-height: 1.6;
+}
+
+.filter-panel {
+  display: flex;
+  flex-direction: column;
+  gap: @space-3;
+}
+
+.filter-item {
+  display: flex;
+  flex-direction: column;
+  gap: @space-1;
+}
+
+.field-label {
+  color: @text-secondary;
+  font-size: @font-sm;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.filter-input {
+  width: 100%;
+  height: 72rpx;
+  padding: 0 @space-3;
+  border: 1rpx solid @rose-line-strong;
+  border-radius: @radius-md;
+  background: @bg-page;
+  color: @text-primary;
+  font-size: @font-sm;
+  line-height: 72rpx;
+  box-sizing: border-box;
+}
+
+.input-placeholder { color: @text-tertiary; }
+
+.date-row,
+.method-row {
+  display: flex;
+  align-items: center;
+  gap: @space-2;
+}
+
+.date-cell {
+  flex: 1;
+  min-width: 0;
+}
+
+.method-cell {
+  flex: 1;
+  min-width: 0;
+}
+
+.method-input { flex: 1; min-width: 0; }
+
+.picker-value {
+  display: flex;
+  align-items: center;
+  min-height: 68rpx;
+  height: 68rpx;
+  padding: 0 @space-3;
+  border: 1rpx solid @rose-line-strong;
+  border-radius: @radius-md;
+  background: @bg-page;
+  color: @text-primary;
+  font-size: @font-sm;
+  line-height: 1.4;
+  box-sizing: border-box;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.date-suffix,
+.date-clear-row { flex-shrink: 0; }
+
+.date-suffix {
+  color: @text-tertiary;
+  font-size: @font-xs;
+  white-space: nowrap;
+}
+
+.date-clear-row {
+  display: flex;
+  justify-content: flex-start;
+  .mini-button { min-height: 52rpx; font-size: @font-xs; }
+}
+
+/* ------------------------------ 结果条与分页 ------------------------------ */
+
+.result-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: @space-2;
+}
+
+.result-count {
+  color: @text-secondary;
+  font-size: @font-xs;
+  line-height: 1.5;
+}
+
+.result-loading {
+  color: @rose-primary-dark;
+  font-size: @font-xs;
+}
+
+.pager {
+  margin-top: @space-2;
+  padding: @space-3 0 @space-2;
+  border-top: 1rpx solid @rose-line;
+}
+
+.pager-info {
+  display: block;
+  margin-bottom: @space-2;
+  color: @text-tertiary;
+  font-size: @font-xs;
+  text-align: center;
+}
+
+.pager-actions {
+  display: flex;
+  justify-content: center;
+  gap: @space-2;
+  .mini-button { flex: 1; }
+}
+
+.load-more-row {
+  display: flex;
+  justify-content: center;
+  margin-top: @space-2;
+  .mini-button { flex: 1; }
+}
+
+/* ------------------------------ 日志卡片 ------------------------------ */
+
+.log-card {
+  margin-bottom: @space-3;
+  padding: @space-4;
+  border: 1rpx solid @rose-line;
+  border-radius: @radius-lg;
+  background: @bg-card;
+  box-shadow: @shadow-soft;
+  box-sizing: border-box;
+}
+
+.log-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: @space-2;
+}
+
+.log-time {
+  color: @text-primary;
+  font-size: @font-sm;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.log-path-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: @space-1;
+  margin-top: @space-2;
+}
+
+.log-path {
+  flex: 1;
+  min-width: 0;
+  color: @rose-ink;
+  font-size: @font-sm;
+  font-weight: 600;
+  line-height: 1.5;
+  word-break: break-all;
+}
+
+.log-field-row,
+.log-summary-row {
+  display: flex;
+  align-items: flex-start;
+  gap: @space-2;
+  margin-top: @space-2;
+}
+
+.log-field-label {
+  flex: 0 0 140rpx;
+  color: @text-tertiary;
+  font-size: @font-xs;
+  line-height: 1.6;
+}
+
+.log-field-value {
+  flex: 1;
+  min-width: 0;
+  color: @text-primary;
+  font-size: @font-xs;
+  line-height: 1.6;
+  word-break: break-all;
+}
+
+.log-grid {
+  display: flex;
+  flex-wrap: wrap;
+  margin-top: @space-3;
+  padding-top: @space-2;
+  border-top: 1rpx dashed @rose-line;
+}
+
+.log-grid-cell {
+  width: 50%;
+  padding: @space-1 0;
+  box-sizing: border-box;
+}
+
+.log-grid-label {
+  display: block;
+  color: @text-tertiary;
+  font-size: @font-xs;
+  line-height: 1.5;
+}
+
+.log-grid-value {
+  display: block;
+  color: @text-primary;
+  font-size: @font-xs;
+  line-height: 1.6;
+  word-break: break-all;
+}
+
+.log-summary {
+  flex: 1;
+  min-width: 0;
+  color: @text-secondary;
+  font-size: @font-xs;
+  line-height: 1.6;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.log-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: @space-2;
+}
+
+.detail-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 52rpx;
+  padding: 0 @space-3;
+  border: 1rpx solid @rose-line-strong;
+  border-radius: @radius-pill;
+  background: @bg-rose-soft;
+  color: @rose-primary-dark;
+  font-size: @font-xs;
+  font-weight: 600;
+}
+
+/* ------------------------------ 徽标 ------------------------------ */
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4rpx 14rpx;
+  border-radius: @radius-pill;
+  font-size: @font-xs;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.badge--emerald { background: #e7f4ec; color: #3f7f5d; }
+.badge--rose { background: @bg-rose-soft; color: @rose-primary-dark; }
+.badge--sky { background: #e6f0f7; color: #3f6f95; }
+.badge--slate { background: #f1edea; color: @text-secondary; }
+
+/* ------------------------------ 详情子视图 ------------------------------ */
+
+.detail-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: @space-2;
+  margin-bottom: @space-3;
+}
+
+.back-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 60rpx;
+  padding: 0 @space-3;
+  border: 1rpx solid @rose-line-strong;
+  border-radius: @radius-pill;
+  background: @bg-card;
+  color: @rose-primary-dark;
+  font-size: @font-sm;
+  font-weight: 600;
+}
+
+.detail-bar-note {
+  flex: 1;
+  color: @text-tertiary;
+  font-size: @font-xs;
+  line-height: 1.5;
+  text-align: right;
+}
+
+.space-card {
+  margin-bottom: @space-3;
+  padding: @space-4;
+  border: 1rpx solid @rose-line;
+  border-radius: @radius-lg;
+  background: @bg-card;
+  box-shadow: @shadow-soft;
+  box-sizing: border-box;
+}
+
+.kv-row {
+  display: flex;
+  justify-content: space-between;
+  gap: @space-3;
+  padding: @space-2 0;
+  border-bottom: 1rpx dashed @rose-line;
+  &:last-child { border-bottom: none; }
+}
+
+.kv-label {
+  flex: 0 0 180rpx;
+  color: @text-tertiary;
+  font-size: @font-sm;
+  line-height: 1.6;
+}
+
+.kv-value {
+  flex: 1;
+  min-width: 0;
+  color: @text-primary;
+  font-size: @font-sm;
+  line-height: 1.6;
+  text-align: right;
+  word-break: break-all;
+}
+
+.block-label {
+  display: block;
+  margin-bottom: @space-2;
+  color: @rose-ink;
+  font-size: @font-sm;
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+.note-box {
+  margin-bottom: @space-3;
+  padding: @space-3;
+  border-radius: @radius-md;
+  background: @bg-soft;
+  color: @text-secondary;
+  font-size: @font-xs;
+  line-height: 1.7;
+}
+
+.body-block {
+  padding: @space-3;
+  border: 1rpx solid @rose-line;
+  border-radius: @radius-md;
+  background: @bg-page;
+  box-sizing: border-box;
+}
+
+/* 正文原样纯文本展示：保留换行与空白，不解析、不渲染 HTML。 */
+.body-text {
+  display: block;
+  color: @text-primary;
+  font-family: Menlo, Consolas, monospace;
+  font-size: @font-xs;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  word-break: break-all;
+  overflow-wrap: anywhere;
+}

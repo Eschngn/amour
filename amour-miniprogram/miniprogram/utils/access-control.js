@@ -28,6 +28,7 @@ const {
   SPACE_SETUP_ROUTE,
   SPACE_STUDIO_ROUTE,
   SPACE_REQUIRED_TOAST,
+  ADMIN_REQUIRED_TOAST,
   SESSION_LOG_PREFIX,
 } = require('./session-constants')
 const {
@@ -38,6 +39,7 @@ const {
   LAUNCH_ENTRY_ROUTE,
   resolveEntryLandingRoute,
 } = require('./session-rules')
+const { isAdminRoute } = require('./admin-access')
 const { buildSpaceSetupUrl } = require('./space-setup-route')
 
 /** 从当前页面栈顶取路由（不含 query）。 */
@@ -88,13 +90,19 @@ function toast(title) {
  * 3. 深链 / 分享 / 历史栈进入的其它受限页仍回「我的」（带 guide 参数），由
  *    「我的」用页面内引导说明，不再弹 toast。
  *
+ * 管理员页面（ADMIN 级别）被拦截时不走「情侣空间」文案：已登录非管理员 / 状态异常
+ * 回「我的」并带 guide=admin，由页面内提示条说明「仅平台管理员可访问」。
+ *
  * @param {string} status
- * @param {{ route?: string }} [options]
+ * @param {{ route?: string, access?: string }} [options]
  * @returns {{ url: string, notice: string }}
  */
 function resolveGuardedRedirect(status, options) {
-  const redirect = resolveAccessRedirect(status)
   const route = options && options.route ? normalizeRoute(options.route) : ''
+  const adminTarget = (options && options.access === PAGE_ACCESS.ADMIN) || isAdminRoute(route)
+  const redirect = adminTarget
+    ? resolveAccessRedirect(status, { access: PAGE_ACCESS.ADMIN })
+    : resolveAccessRedirect(status)
   if (route && normalizeRoute(LAUNCH_ENTRY_ROUTE) === route) {
     // 入口页交给纯规则决定落点（非 with_space 状态 → 恋爱广场）。
     return { url: resolveEntryLandingRoute(status) || redirect.url, notice: redirect.notice }
@@ -144,9 +152,13 @@ function guardPage(route, options) {
   // 状态未确认：先不放行也不跳转，由 ensureSessionReady() 完成后重新判断。
   if (snapshot.status === SESSION_STATUS.LOADING) return false
 
-  if (canAccessPage(access, snapshot.status)) return true
+  // 管理员资格读取 snapshot.auth（唯一状态源）：platformAdmin 撤销 / 退出登录 / ERROR
+  // 都会在 refreshSession 的 applyState 通知后由 guardPage 与全局守卫重新判定。
+  if (canAccessPage(access, snapshot.status, snapshot.auth)) return true
 
-  if (access === PAGE_ACCESS.AUTH && snapshot.status === SESSION_STATUS.UNAUTHENTICATED) {
+  // 未登录访问管理员页面：沿用登录跳转（保留 redirect，登录成功后回跳）。
+  if ((access === PAGE_ACCESS.AUTH || access === PAGE_ACCESS.ADMIN)
+    && snapshot.status === SESSION_STATUS.UNAUTHENTICATED) {
     redirectToLogin(target)
     return false
   }
@@ -184,7 +196,24 @@ function canNavigate(url, options) {
 
   const session = require('./session-state')
   const snapshot = session.getSnapshot()
-  if (canAccessPage(access, snapshot.status)) return true
+
+  if (access === PAGE_ACCESS.ADMIN) {
+    // 管理员页面：状态未确认时不放行、不弹提示、不跳转（等全局守卫在状态确认后处理）。
+    if (snapshot.status === SESSION_STATUS.LOADING) return false
+    if (canAccessPage(access, snapshot.status, snapshot.auth)) return true
+    // 未登录：沿用登录跳转。
+    if (snapshot.status === SESSION_STATUS.UNAUTHENTICATED) {
+      redirectToLogin(route)
+      return false
+    }
+    // 已登录但非管理员 / 状态异常：给出明确提示，回「我的」并带 guide=admin。
+    const adminToast = !(options && options.silent === true)
+    if (adminToast) toast(options && options.toastText ? options.toastText : ADMIN_REQUIRED_TOAST)
+    redirectToGuidedProfile(snapshot.status, { silent: true, route })
+    return false
+  }
+
+  if (canAccessPage(access, snapshot.status, snapshot.auth)) return true
 
   // 只在可以提示时弹一次 toast：redirectToGuidedProfile 自身不再重复提示。
   const shouldToast = !(options && options.silent === true)
@@ -305,7 +334,9 @@ function bindSessionNavigationGuard() {
     if (!route) return
     const access = resolvePageAccess(route)
     if (access === PAGE_ACCESS.PUBLIC) return
-    if (canAccessPage(access, snapshot.status)) return
+    // ADMIN 级别同样纳入检查（不是 PUBLIC）：退出登录、platformAdmin 变为 false、
+    // 状态变为 ERROR 都会在这里把管理员页面 reLaunch 回安全页面。
+    if (canAccessPage(access, snapshot.status, snapshot.auth)) return
     // 避免重入：跳转本身会切换页面栈，期间不再重复跳。
     redirecting = true
     // 静默改道：状态变化（token 失效 / 退出登录 / 历史栈恢复）不是用户主动

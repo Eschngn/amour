@@ -171,6 +171,7 @@ public class LoginServiceImpl implements LoginService {
                 .displayName(StrUtil.blankToDefault(user.getDisplayName(), DEFAULT_DISPLAY_NAME))
                 .avatar(StrUtil.blankToDefault(user.getAvatar(), ""))
                 .permissions(FrontendPermissionConstants.QUERY_PERMISSIONS)
+                .platformAdmin(Boolean.TRUE.equals(user.getIsPlatformAdmin()))
                 .build();
     }
 }

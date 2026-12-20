@@ -16,7 +16,11 @@
     "pages/profile-edit/profile-edit",
     "pages/login/login",
     "pages/space-setup/index",
-    "pages/logs/logs"
+    "pages/logs/logs",
+    "pages/admin-dashboard/index",
+    "pages/admin-space-review/index",
+    "pages/admin-space/index",
+    "pages/admin-operation-log/index"
   ],
   "window": {
     "backgroundColor": "#fcf8f5",

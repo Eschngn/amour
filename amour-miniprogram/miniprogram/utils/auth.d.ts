@@ -3,8 +3,11 @@ export interface AuthSession {
   username: string
   displayName: string
   avatar: string
+  email: string
   passwordSet: boolean
   permissions: string[]
+  /** 仅当后端确认 user.is_platform_admin=1 时为 true；缺省 / 旧缓存一律 false。 */
+  platformAdmin: boolean
 }
 
 export function hasFrontendQueryPermission(module: string): boolean

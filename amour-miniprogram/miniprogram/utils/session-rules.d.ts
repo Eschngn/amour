@@ -1,6 +1,7 @@
 /** utils/session-rules.js 的类型声明。 */
 import type { CoupleSpace } from '../types/space'
 import type { PageAccess, SessionBucket, SessionStatus, TabDefinition, TabId } from './session-constants'
+import type { AuthSession } from './auth'
 
 export interface SessionRuleInput {
   token?: string
@@ -43,5 +44,15 @@ export const LAUNCH_ENTRY_ROUTE: string
 export function resolveEntryLandingRoute(status: SessionStatus | string): string
 export const PAGE_ACCESS_BY_ROUTE: Record<string, PageAccess>
 export function resolvePageAccess(route: string | null | undefined): PageAccess
-export function canAccessPage(access: PageAccess, status: SessionStatus | string): boolean
-export function resolveAccessRedirect(status: SessionStatus | string): AccessRedirect
+export function canAccessPage(
+  access: PageAccess,
+  status: SessionStatus | string,
+  auth?: Partial<AuthSession> | null,
+): boolean
+export interface AccessRedirectOptions {
+  route?: string
+  access?: PageAccess
+}
+export function resolveAccessRedirect(status: SessionStatus | string, options?: AccessRedirectOptions): AccessRedirect
+export function resolveAdminRedirect(status: SessionStatus | string): AccessRedirect
+export function isPlatformAdmin(auth?: Partial<AuthSession> | null): boolean

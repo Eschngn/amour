@@ -1,0 +1,501 @@
+<!-- 管理控制台 · 空间审核：筛选列表 + 同页详情（审核项差异 / 图片 / 历史 + 整提交与项级通过、驳回）。 -->
+<navigation-bar title="空间审核" back="{{true}}" color="#623640" background="#fdf9f6"></navigation-bar>
+
+<scroll-view
+  class="page-scroll"
+  scroll-y
+  enhanced
+  bounces="{{false}}"
+  show-scrollbar="{{false}}"
+  type="list"
+  refresher-enabled="{{true}}"
+  refresher-triggered="{{refresherTriggered}}"
+  refresher-background="#fdf9f6"
+  refresher-default-style="black"
+  bindrefresherrefresh="onRefresherRefresh"
+>
+  <view class="admin-page">
+    <view class="admin-header">
+      <text class="admin-eyebrow">ADMIN CONSOLE</text>
+      <text class="admin-title">空间审核</text>
+      <text class="admin-subtitle">审核成员提交的公开申请与公开内容修改，通过或驳回整笔提交 / 单个审核项。</text>
+    </view>
+
+    <block wx:if="{{pageReady}}">
+      <!-- ============================ 详情子视图 ============================ -->
+      <block wx:if="{{detailVisible}}">
+        <view class="detail-bar">
+          <view class="back-button" bindtap="onCloseDetail">‹ 返回列表</view>
+          <text class="detail-bar-note">详情与操作接口与 Web 管理端一致</text>
+        </view>
+
+        <view wx:if="{{detailLoading && !detail}}" class="state-card">
+          <view class="state-spinner"></view>
+          <text class="state-title">详情加载中…</text>
+        </view>
+
+        <view wx:elif="{{detailError && !detail}}" class="state-card state-card--error">
+          <text class="state-title">{{detailError}}</text>
+          <view class="mini-button mini-button--primary" bindtap="onDetailRetry">重试</view>
+        </view>
+
+        <block wx:elif="{{detail}}">
+          <view wx:if="{{actionNotice}}" class="banner banner--success">
+            <text class="banner-text">{{actionNotice}}</text>
+          </view>
+          <view wx:if="{{actionError}}" class="banner banner--error">
+            <text class="banner-text">{{actionError}}</text>
+          </view>
+          <view wx:if="{{detailError}}" class="banner banner--warning">
+            <text class="banner-text">刷新失败：{{detailError}}</text>
+            <view class="mini-button mini-button--small" bindtap="onRefreshDetail">重试刷新</view>
+          </view>
+          <view wx:if="{{detailLoading && detail}}" class="inline-loading">
+            <view class="state-spinner state-spinner--small"></view>
+            <text class="inline-loading-text">正在刷新详情…</text>
+          </view>
+
+          <!-- 空间与提交信息 -->
+          <view class="space-card">
+            <view class="detail-head">
+              <view class="detail-head-main">
+                <text class="detail-title">{{detail.spaceNameText}}</text>
+                <view class="badge-row">
+                  <text class="badge badge--{{detail.visibilityTone}}">空间当前公开状态：{{detail.visibilityText}}</text>
+                  <text class="badge badge--{{detail.statusTone}}">提交审核状态：{{detail.statusText}}</text>
+                </view>
+                <text class="detail-meta">ID {{detail.spaceIdText}} · {{detail.spaceCodeText}}</text>
+                <text class="detail-desc">{{detail.descriptionText}}</text>
+              </view>
+              <view class="detail-head-side">
+                <text class="detail-submit-id">提交 {{detail.submissionIdText}}</text>
+                <view class="mini-button mini-button--small {{detailLoading || processing ? 'is-disabled' : ''}}" bindtap="onRefreshDetail">刷新详情</view>
+              </view>
+            </view>
+
+            <view class="kv-list">
+              <view class="kv-row">
+                <text class="kv-label">审核类型</text>
+                <text class="kv-value">{{detail.reviewTypeText}}</text>
+              </view>
+              <view class="kv-row">
+                <text class="kv-label">提交人</text>
+                <text class="kv-value">{{detail.submitterText}}</text>
+              </view>
+              <view class="kv-row">
+                <text class="kv-label">提交时间</text>
+                <text class="kv-value">{{detail.submittedAtText}}</text>
+              </view>
+              <view class="kv-row">
+                <text class="kv-label">处理信息</text>
+                <text class="kv-value">{{detail.handledInfoText}}</text>
+              </view>
+              <view class="kv-row">
+                <text class="kv-label">处理人恋语 ID</text>
+                <text class="kv-value">{{detail.handledByAmourIdText}}</text>
+              </view>
+              <view class="kv-row">
+                <text class="kv-label">空间状态</text>
+                <text class="kv-value">{{detail.spaceStatusText}}</text>
+              </view>
+              <view class="kv-row">
+                <text class="kv-label">恋爱开始日</text>
+                <text class="kv-value">{{detail.loveStartTimeText}}</text>
+              </view>
+              <view class="kv-row">
+                <text class="kv-label">公开时间</text>
+                <text class="kv-value">{{detail.publicAtText}}</text>
+              </view>
+              <view class="kv-row">
+                <text class="kv-label">空间成员</text>
+                <text class="kv-value">{{detail.membersText}}</text>
+              </view>
+              <view class="kv-row">
+                <text class="kv-label">已发布内容</text>
+                <text class="kv-value">{{detail.publishedCountsText}}</text>
+              </view>
+            </view>
+
+            <view wx:if="{{detail.hasRejectReason}}" class="reason-box">
+              <text class="reason-box-text">驳回原因：{{detail.rejectReasonText}}</text>
+            </view>
+            <view wx:elif="{{detail.hasChangeSummary}}" class="note-box change-box">
+              <text class="note-box-text">变更摘要：{{detail.changeSummaryText}}</text>
+            </view>
+          </view>
+
+          <!-- 整提交审核操作 -->
+          <view wx:if="{{detail.canProcess}}" class="panel action-panel">
+            <view class="panel-head">
+              <text class="section-title">审核操作（整笔提交）</text>
+              <text class="section-hint">通过可填写处理备注（选填）；驳回必须填写原因。原因最多 500 字，驳回原因会展示给空间成员。</text>
+            </view>
+            <view class="filter-item">
+              <text class="field-label">处理备注（选填 · 整提交 / 单项通过时提交）</text>
+              <textarea
+                class="reason-textarea"
+                value="{{approveReason}}"
+                maxlength="500"
+                cursor-spacing="120"
+                auto-height
+                placeholder="通过备注（选填，最多 500 字）"
+                placeholder-class="input-placeholder"
+                disabled="{{processing}}"
+                bindinput="onInputApproveReason"
+              ></textarea>
+            </view>
+            <view class="filter-item">
+              <text class="field-label">驳回原因（必填 · 整提交 / 单项驳回时提交）</text>
+              <textarea
+                class="reason-textarea"
+                value="{{rejectReason}}"
+                maxlength="500"
+                cursor-spacing="120"
+                auto-height
+                placeholder="请填写驳回原因（必填，最多 500 字）"
+                placeholder-class="input-placeholder"
+                disabled="{{processing}}"
+                bindinput="onInputRejectReason"
+              ></textarea>
+            </view>
+            <view class="action-row">
+              <view class="mini-button mini-button--primary {{processing ? 'is-disabled' : ''}}" bindtap="onApproveAll">
+                {{processingKey === 'approve-all' ? '全部通过中…' : '全部通过'}}
+              </view>
+              <view class="mini-button mini-button--danger {{processing ? 'is-disabled' : ''}}" bindtap="onRejectAll">
+                {{processingKey === 'reject-all' ? '全部驳回中…' : '全部驳回'}}
+              </view>
+            </view>
+            <text class="action-panel-hint">全部通过：待审核版本一次性替换当前广场展示；全部驳回：恋爱广场仍展示当前已发布版本。操作会写入审计记录。</text>
+          </view>
+          <view wx:elif="{{!detail.isPending}}" class="note-box action-closed-box">
+            <text class="note-box-text">该提交当前状态为「{{detail.statusText}}」，不可再审核；如需查看最新状态请刷新详情。</text>
+          </view>
+
+          <!-- 本次提交审核项 -->
+          <view class="panel">
+            <view class="panel-head">
+              <text class="section-title">本次提交（{{detail.itemCount}} 项）</text>
+              <text class="section-hint">待审核 {{detail.pendingItemCount}} · 已通过 {{detail.approvedItemCount}} · 已驳回 {{detail.rejectedItemCount}}</text>
+            </view>
+
+            <view wx:if="{{!detail.hasReviewItems}}" class="state-card state-card--plain">
+              <text class="state-title">该提交没有审核项。</text>
+            </view>
+
+            <view wx:else class="review-list">
+              <view wx:for="{{detail.reviewItems}}" wx:key="key" class="review-item {{item.isRejected ? 'review-item--rejected' : ''}}">
+                <view class="review-item-head">
+                  <text class="review-item-title">{{item.titleText}}</text>
+                  <text class="badge badge--{{item.statusTone}}">{{item.itemStatusText}}</text>
+                </view>
+                <text class="review-item-meta">{{item.metaLine}}</text>
+                <!-- 当前已发布摘要与待审核摘要（beforeSummary / afterSummary），仅待审核项展示差异提示。 -->
+                <view wx:if="{{item.isPending && (item.hasBeforeSummary || item.hasAfterSummary)}}" class="summary-compare">
+                  <view wx:if="{{item.hasBeforeSummary}}" class="summary-compare-row">
+                    <text class="summary-compare-caption">当前摘要</text>
+                    <text class="summary-compare-text summary-compare-text--before">{{item.beforeSummaryText}}</text>
+                  </view>
+                  <view wx:if="{{item.hasAfterSummary}}" class="summary-compare-row">
+                    <text class="summary-compare-caption">待审核摘要</text>
+                    <text class="summary-compare-text summary-compare-text--after">{{item.afterSummaryText}}</text>
+                  </view>
+                </view>
+
+                <view wx:if="{{item.isRejected}}" class="reason-box reason-box--item">
+                  <text class="reason-box-text">驳回原因：{{item.rejectReasonText}}</text>
+                </view>
+                <text wx:if="{{item.hasHandledLine}}" class="review-item-handled">{{item.handledLine}}</text>
+
+                <block wx:if="{{item.isPending}}">
+                  <view class="diff-line">
+                    <text class="badge badge--{{item.diffTone}}">{{item.diffStateText}}</text>
+                    <text wx:if="{{item.hasDiffSummary}}" class="diff-summary-text">{{item.diffSummaryText}}</text>
+                  </view>
+
+                  <block wx:if="{{item.hasChangedFields}}">
+                    <view class="field-diff-list">
+                      <view wx:for="{{item.changedFields}}" wx:for-item="field" wx:key="key" class="field-diff">
+                        <text class="field-diff-label">{{field.labelText}}</text>
+                        <view class="field-diff-pair">
+                          <view class="field-diff-cell">
+                            <text class="field-diff-caption">当前已发布版本</text>
+                            <text class="field-diff-text field-diff-text--before">{{field.beforeText}}</text>
+                          </view>
+                          <view class="field-diff-cell field-diff-cell--after">
+                            <text class="field-diff-caption">待审核版本</text>
+                            <text class="field-diff-text field-diff-text--after">{{field.afterText}}</text>
+                          </view>
+                        </view>
+                      </view>
+                    </view>
+                  </block>
+                  <text wx:else class="diff-empty-text">{{item.diffEmptyText}}</text>
+
+                  <view wx:if="{{item.hasReviewImages}}" class="review-images">
+                    <view class="review-image-group">
+                      <text class="review-image-caption">当前图片</text>
+                      <block wx:if="{{item.hasBeforeImages}}">
+                        <view class="review-image-row">
+                          <image
+                            wx:for="{{item.beforeImages}}"
+                            wx:for-item="img"
+                            wx:for-index="imgIndex"
+                            wx:key="src"
+                            class="review-image"
+                            src="{{img.src}}"
+                            mode="aspectFill"
+                            lazy-load
+                            data-item-index="{{item.index}}"
+                            data-group="before"
+                            data-image-index="{{imgIndex}}"
+                            bindtap="onPreviewImage"
+                          ></image>
+                        </view>
+                      </block>
+                      <text wx:else class="review-image-none">无</text>
+                    </view>
+                    <view class="review-image-group">
+                      <text class="review-image-caption">待审核图片</text>
+                      <block wx:if="{{item.hasAfterImages}}">
+                        <view class="review-image-row">
+                          <image
+                            wx:for="{{item.afterImages}}"
+                            wx:for-item="img"
+                            wx:for-index="imgIndex"
+                            wx:key="src"
+                            class="review-image"
+                            src="{{img.src}}"
+                            mode="aspectFill"
+                            lazy-load
+                            data-item-index="{{item.index}}"
+                            data-group="after"
+                            data-image-index="{{imgIndex}}"
+                            bindtap="onPreviewImage"
+                          ></image>
+                        </view>
+                      </block>
+                      <text wx:else class="review-image-none">无</text>
+                    </view>
+                  </view>
+
+                  <view wx:if="{{item.canAct}}" class="action-row review-item-actions">
+                    <view class="mini-button mini-button--primary {{processing ? 'is-disabled' : ''}}" data-index="{{item.index}}" bindtap="onApproveItem">
+                      {{processingKey === item.approveKey ? '通过中…' : '通过此项'}}
+                    </view>
+                    <view class="mini-button mini-button--danger {{processing ? 'is-disabled' : ''}}" data-index="{{item.index}}" bindtap="onRejectItem">
+                      {{processingKey === item.rejectKey ? '驳回中…' : '驳回此项'}}
+                    </view>
+                  </view>
+                  <text wx:if="{{item.canAct}}" class="action-panel-hint">通过此项仅替换该项在广场的展示，其他待审核项不受影响；驳回此项不会删除成员端内容。处理备注 / 驳回原因取自上方输入框。</text>
+                </block>
+              </view>
+            </view>
+          </view>
+
+          <!-- 当前已发布版本 -->
+          <view class="panel">
+            <view class="panel-head">
+              <text class="section-title">当前已发布版本（{{detail.publishedItemCount}} 项）</text>
+            </view>
+            <view wx:if="{{!detail.hasPublishedItems}}" class="state-card state-card--plain">
+              <text class="state-title">恋爱广场当前没有展示该空间的内容。</text>
+            </view>
+            <view wx:else class="published-list">
+              <view wx:for="{{detail.publishedItems}}" wx:key="key" class="published-item">
+                <text class="published-title">{{item.titleText}}</text>
+                <text class="published-meta">{{item.metaLine}}</text>
+              </view>
+            </view>
+          </view>
+
+          <!-- 历史审核 -->
+          <view class="panel">
+            <view class="panel-head">
+              <text class="section-title">历史审核记录</text>
+            </view>
+            <view wx:if="{{!detail.hasHistory}}" class="state-card state-card--plain">
+              <text class="state-title">暂无历史审核记录。</text>
+            </view>
+            <view wx:else class="history-list">
+              <view wx:for="{{detail.history}}" wx:key="key" class="history-item">
+                <view class="history-head">
+                  <text class="history-id">{{item.submissionIdText}}</text>
+                  <text class="history-type">{{item.reviewTypeText}}</text>
+                  <text class="badge badge--{{item.statusTone}}">{{item.statusText}}</text>
+                </view>
+                <text class="history-time">{{item.timeLine}}</text>
+                <text wx:if="{{item.hasRejectReason}}" class="history-reason">驳回原因：{{item.rejectReasonText}}</text>
+              </view>
+            </view>
+          </view>
+        </block>
+
+        <view wx:else class="state-card">
+          <text class="state-title">{{emptyDetailText}}</text>
+        </view>
+      </block>
+
+      <!-- ============================ 列表视图 ============================ -->
+      <block wx:else>
+        <view class="panel filter-panel">
+          <view class="panel-head">
+            <text class="section-title">筛选条件</text>
+            <text class="section-hint">{{timeFormatHint}}</text>
+          </view>
+
+          <view class="filter-item">
+            <text class="field-label">审核状态</text>
+            <picker mode="selector" range="{{statusRange}}" value="{{statusIndex}}" bindchange="onChangeStatus">
+              <view class="picker-value">{{statusRange[statusIndex]}}</view>
+            </picker>
+          </view>
+
+          <view class="filter-item">
+            <text class="field-label">审核类型</text>
+            <picker mode="selector" range="{{reviewTypeRange}}" value="{{reviewTypeIndex}}" bindchange="onChangeReviewType">
+              <view class="picker-value">{{reviewTypeRange[reviewTypeIndex]}}</view>
+            </picker>
+          </view>
+
+          <view class="filter-item">
+            <text class="field-label">空间名称或空间编码</text>
+            <input class="filter-input" type="text" value="{{filters.keyword}}" placeholder="空间名称 / spaceCode 关键字" placeholder-class="input-placeholder" bindinput="onInputKeyword" />
+          </view>
+
+          <view class="filter-item">
+            <text class="field-label">空间 ID</text>
+            <input class="filter-input" type="number" value="{{filters.spaceId}}" placeholder="空间 ID（正整数）" placeholder-class="input-placeholder" bindinput="onInputSpaceId" />
+          </view>
+
+          <view class="filter-item">
+            <text class="field-label">提交人恋语 ID</text>
+            <input class="filter-input" type="text" value="{{filters.submittedByAmourId}}" placeholder="提交人恋语 ID（精确）" placeholder-class="input-placeholder" bindinput="onInputSubmitter" />
+          </view>
+
+          <view class="filter-item">
+            <text class="field-label">提交开始日期</text>
+            <view class="date-row">
+              <picker class="date-cell" mode="date" value="{{startDate}}" bindchange="onChangeStartDate">
+                <view class="picker-value">{{startDate || '选择开始日期'}}</view>
+              </picker>
+              <text class="date-suffix">当天 00:00:00 起</text>
+            </view>
+          </view>
+
+          <view class="filter-item">
+            <text class="field-label">提交结束日期</text>
+            <view class="date-row">
+              <picker class="date-cell" mode="date" value="{{endDate}}" bindchange="onChangeEndDate">
+                <view class="picker-value">{{endDate || '选择结束日期'}}</view>
+              </picker>
+              <text class="date-suffix">当天 23:59:59 止</text>
+            </view>
+          </view>
+
+          <view class="date-clear-row">
+            <view class="mini-button" bindtap="onClearDates">清空时间</view>
+          </view>
+
+          <view class="action-row">
+            <view class="mini-button mini-button--primary" bindtap="onQuery">查询</view>
+            <view class="mini-button" bindtap="onReset">重置</view>
+            <view class="mini-button {{loading ? 'is-disabled' : ''}}" bindtap="onRefreshList">刷新</view>
+          </view>
+        </view>
+
+        <view class="result-bar">
+          <text class="result-count">共 {{total}} 条 · 第 {{current}} / {{totalPages}} 页</text>
+          <text wx:if="{{loading}}" class="result-loading">加载中…</text>
+        </view>
+
+        <view wx:if="{{error}}" class="state-card state-card--error">
+          <text class="state-title">{{error}}</text>
+          <view class="mini-button mini-button--primary" bindtap="onRetryList">重试</view>
+        </view>
+
+        <view wx:elif="{{loading && !rows.length}}" class="state-card">
+          <view class="state-spinner"></view>
+          <text class="state-title">加载中…</text>
+        </view>
+
+        <block wx:elif="{{rows.length}}">
+          <view wx:for="{{rows}}" wx:key="key" class="space-card review-card" data-id="{{item.submissionId}}" bindtap="onOpenDetail">
+            <view class="review-card-head">
+              <text class="review-card-title">{{item.spaceNameText}}</text>
+              <text class="badge badge--{{item.statusTone}}">{{item.statusText}}</text>
+            </view>
+            <text class="review-card-meta">{{item.spaceMeta}}</text>
+            <view class="badge-row review-card-badges">
+              <text class="badge badge--{{item.spaceVisibilityTone}}">公开状态：{{item.spaceVisibilityText}}</text>
+              <text class="badge badge--slate">{{item.reviewTypeText}}</text>
+              <text class="badge badge--slate">{{item.itemCountText}}</text>
+            </view>
+            <view class="kv-list review-card-kv">
+              <view class="kv-row">
+                <text class="kv-label">空间成员</text>
+                <text class="kv-value">{{item.memberSummaryText}}</text>
+              </view>
+              <view class="kv-row">
+                <text class="kv-label">空间状态</text>
+                <text class="kv-value">{{item.spaceStatusText}}</text>
+              </view>
+              <view class="kv-row">
+                <text class="kv-label">提交人</text>
+                <text class="kv-value">{{item.submittedLineText}}</text>
+              </view>
+              <view class="kv-row">
+                <text class="kv-label">提交时间</text>
+                <text class="kv-value">{{item.submittedAtText}}</text>
+              </view>
+              <view class="kv-row">
+                <text class="kv-label">项数统计</text>
+                <text class="kv-value">{{item.countsLineText}}</text>
+              </view>
+              <view class="kv-row">
+                <text class="kv-label">处理时间</text>
+                <text class="kv-value">{{item.handledAtText}}</text>
+              </view>
+              <view class="kv-row">
+                <text class="kv-label">更新时间</text>
+                <text class="kv-value">{{item.updateTimeText}}</text>
+              </view>
+            </view>
+            <view wx:if="{{item.hasRejectReason}}" class="reason-box reason-box--item">
+              <text class="reason-box-text">驳回原因：{{item.rejectReasonText}}</text>
+            </view>
+            <view class="review-card-actions">
+              <text class="detail-button">查看详情与审核 ›</text>
+            </view>
+          </view>
+        </block>
+
+        <view wx:elif="{{loading}}" class="state-card">
+          <view class="state-spinner"></view>
+          <text class="state-title">加载中…</text>
+        </view>
+
+        <view wx:else class="state-card">
+          <text class="state-title">{{emptyListText}}</text>
+          <text class="state-hint">{{emptyListHint}}</text>
+        </view>
+
+        <view wx:if="{{rows.length}}" class="pager">
+          <text class="pager-info">每页 {{size}} 条 · 共 {{total}} 条</text>
+          <view class="pager-actions">
+            <view class="mini-button {{loading || !hasPrev ? 'is-disabled' : ''}}" bindtap="onPrevPage">上一页</view>
+            <view class="mini-button {{loading || !hasNext ? 'is-disabled' : ''}}" bindtap="onNextPage">下一页</view>
+          </view>
+          <view wx:if="{{canLoadMore}}" class="load-more-row">
+            <view class="mini-button {{loading ? 'is-disabled' : ''}}" bindtap="onLoadMore">加载更多</view>
+          </view>
+        </view>
+      </block>
+    </block>
+
+    <view wx:else class="state-card">
+      <view class="state-spinner"></view>
+      <text class="state-title">加载中…</text>
+    </view>
+  </view>
+</scroll-view>

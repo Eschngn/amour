@@ -7,6 +7,8 @@ export interface GuardOptions {
   silent?: boolean
   /** 被拦截的目标路由：入口页（pages/index/index）会改道到恋爱广场 */
   route?: string
+  /** 目标页面的访问级别（管理员页面被拦截时回「我的」并带 guide=admin） */
+  access?: import('./session-constants').PageAccess
 }
 
 export interface NavigateOptions extends GuardOptions {

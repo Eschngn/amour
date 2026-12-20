@@ -22,4 +22,6 @@ public class UserProfileVO {
     private String email;
     private LocalDateTime usernameChangeAvailableAt;
     private Set<String> permissions;
+    /** 是否平台管理员（user.is_platform_admin），仅用于小程序端入口展示与客户端守卫。 */
+    private Boolean platformAdmin;
 }

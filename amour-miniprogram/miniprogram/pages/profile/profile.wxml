@@ -200,6 +200,35 @@
             <text class="row-chevron">›</text>
           </button>
         </view>
+        <!-- 管理控制台：仅已登录且 auth.platformAdmin === true 的平台管理员可见。
+             入口清单来自 utils/admin-access.js 的唯一声明，不在 WXML 中重复维护。 -->
+        <block wx:if="{{adminEntryVisible}}">
+          <view class="profile-card admin-console-card">
+            <view class="admin-console-header">
+              <view class="admin-console-heading">
+                <text class="panel-eyebrow">ADMIN CONSOLE</text>
+                <text class="settings-title">管理控制台</text>
+              </view>
+              <text class="admin-console-badge">平台管理员</text>
+            </view>
+            <view class="card-divider"></view>
+            <view class="admin-entry-grid">
+              <button
+                wx:for="{{adminEntries}}"
+                wx:key="id"
+                class="admin-entry-tile"
+                bindtap="onOpenAdminEntry"
+                data-id="{{item.id}}"
+                hover-class="admin-entry-tile-hover"
+                aria-label="{{item.label}}"
+              >
+                <text class="admin-entry-label">{{item.label}}</text>
+                <text class="admin-entry-desc">{{item.description}}</text>
+                <text class="admin-entry-arrow">›</text>
+              </button>
+            </view>
+          </view>
+        </block>
         <view class="safe-bottom"></view>
       </block>
     </view>

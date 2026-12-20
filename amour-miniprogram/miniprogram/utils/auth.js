@@ -7,6 +7,8 @@ const AVATAR_KEY = 'amour_avatar'
 const EMAIL_KEY = 'amour_email'
 const PASSWORD_SET_KEY = 'amour_password_set'
 const PERMISSIONS_KEY = 'amour_permissions'
+/** 平台管理员标志：后端只在 user.is_platform_admin=1 时下发 true；严格布尔存储。 */
+const PLATFORM_ADMIN_KEY = 'amour_platform_admin'
 const VALIDATION_CACHE_MS = 30000
 
 let loginPromise = null
@@ -39,6 +41,8 @@ function getStoredAuth() {
     email: readString(EMAIL_KEY),
     passwordSet: wx.getStorageSync(PASSWORD_SET_KEY) === true,
     permissions: Array.isArray(permissions) ? permissions.filter(item => typeof item === 'string') : [],
+    // 旧缓存没有该键时 getStorageSync 返回 ''，严格 === true 判定为非管理员。
+    platformAdmin: wx.getStorageSync(PLATFORM_ADMIN_KEY) === true,
   }
 }
 
@@ -51,6 +55,8 @@ function saveAuth(auth) {
   wx.setStorageSync(EMAIL_KEY, auth.email || '')
   wx.setStorageSync(PASSWORD_SET_KEY, Boolean(auth.passwordSet))
   wx.setStorageSync(PERMISSIONS_KEY, Array.isArray(auth.permissions) ? auth.permissions : [])
+  // 只持久化严格布尔：truthy 的字符串 / 数字一律存 false，避免误放管理入口。
+  wx.setStorageSync(PLATFORM_ADMIN_KEY, auth.platformAdmin === true)
   return getStoredAuth()
 }
 
@@ -66,6 +72,8 @@ function updateStoredProfile(profile = {}) {
       : current.email,
     passwordSet: typeof profile.passwordSet === 'boolean' ? profile.passwordSet : current.passwordSet,
     permissions: Array.isArray(profile.permissions) ? profile.permissions : current.permissions,
+    // 资料编辑等调用方不传 platformAdmin 时保留当前值；显式传布尔才覆盖。
+    platformAdmin: typeof profile.platformAdmin === 'boolean' ? profile.platformAdmin : current.platformAdmin,
   })
 }
 
@@ -77,6 +85,7 @@ function clearAuth() {
   wx.removeStorageSync(EMAIL_KEY)
   wx.removeStorageSync(PASSWORD_SET_KEY)
   wx.removeStorageSync(PERMISSIONS_KEY)
+  wx.removeStorageSync(PLATFORM_ADMIN_KEY)
   lastValidatedAt = 0
   const app = typeof getApp === 'function' ? getApp() : null
   if (app && app.globalData) {
@@ -134,6 +143,8 @@ async function exchangeWechatCode() {
     email: typeof result.email === 'string' ? result.email.trim() : '',
     passwordSet: result.passwordSet === true,
     permissions: Array.isArray(result.permissions) ? result.permissions : [],
+    // 微信登录响应：只有明确 true 才是管理员。
+    platformAdmin: result.platformAdmin === true,
   })
   lastValidatedAt = Date.now()
   return auth
@@ -150,6 +161,8 @@ async function validateStoredAuth(storedAuth) {
       email: profile && typeof profile.email === 'string' ? profile.email.trim() : '',
       passwordSet: Boolean(profile && profile.passwordSet),
       permissions: Array.isArray(profile && profile.permissions) ? profile.permissions : storedAuth.permissions,
+      // 以 /user/profile 最新下发为准：字段缺失或 false 都表示已不是管理员（撤销立即生效）。
+      platformAdmin: profile && profile.platformAdmin === true,
     })
     lastValidatedAt = Date.now()
     return auth

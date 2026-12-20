@@ -1,0 +1,593 @@
+<navigation-bar title="空间管理" back="{{true}}" color="#623640" background="#fdf9f6"></navigation-bar>
+
+<scroll-view class="page-scroll" scroll-y bounces="{{false}}" type="list" enhanced show-scrollbar="false">
+  <view class="admin-page">
+    <view class="admin-header">
+      <text class="admin-eyebrow">ADMIN CONSOLE · SPACE</text>
+      <text class="admin-title">空间管理</text>
+      <text class="admin-subtitle">只读查看平台情侣空间与已销毁空间留档。人工恢复与广场排序需在 Web 管理控制台完成。</text>
+    </view>
+
+    <!-- 守卫未放行：不渲染业务内容、不发请求 -->
+    <view wx:if="{{!pageReady}}" class="state-card">
+      <view class="state-spinner"></view>
+      <text class="state-title">正在校验管理员权限…</text>
+    </view>
+
+    <block wx:else>
+      <!-- 顶层视图切换：空间列表 / 已销毁空间（留档）；不含广场排序（写操作） -->
+      <view class="view-switch" aria-role="tablist">
+        <view
+          class="view-switch-item {{view === 'spaces' ? 'is-active' : ''}}"
+          data-view="spaces"
+          bindtap="onSwitchView"
+          aria-role="tab"
+        >空间列表</view>
+        <view
+          class="view-switch-item {{view === 'archives' ? 'is-active' : ''}}"
+          data-view="archives"
+          bindtap="onSwitchView"
+          aria-role="tab"
+        >已销毁空间（留档）</view>
+      </view>
+
+      <!-- ==================== 空间详情（同页子视图） ==================== -->
+      <block wx:if="{{view === 'spaces' && detailVisible}}">
+        <view class="detail-bar">
+          <view class="back-button" bindtap="onCloseSpaceDetail" aria-role="button">‹ 返回空间列表</view>
+          <text class="detail-bar-note">只读视图</text>
+        </view>
+
+        <view wx:if="{{detailLoading}}" class="state-card">
+          <view class="state-spinner"></view>
+          <text class="state-title">详情加载中…</text>
+        </view>
+
+        <view wx:elif="{{detailError}}" class="state-card state-card--error" aria-role="alert">
+          <text class="state-title">{{detailError}}</text>
+          <view class="mini-button mini-button--primary" bindtap="onSpaceDetailRetry">重试</view>
+          <view class="mini-button" bindtap="onCloseSpaceDetail">返回列表</view>
+        </view>
+
+        <view wx:elif="{{detail}}" class="detail-body">
+          <!-- 头部：基础信息与内容计数 -->
+          <view class="panel hero-panel">
+            <view class="hero-badges">
+              <text class="hero-name">{{detail.spaceName}}</text>
+              <text class="badge badge--{{detail.statusTone}}">{{detail.statusText}}</text>
+              <text class="badge badge--{{detail.visibilityTone}}">{{detail.visibilityText}}</text>
+            </view>
+            <text class="mono-line">ID {{detail.spaceId}} · {{detail.spaceCode}}</text>
+            <text class="hero-desc">{{detail.description}}</text>
+            <view class="tile-grid">
+              <view class="tile">
+                <text class="tile-label">故事</text>
+                <text class="tile-value">{{detail.counts.storyCount}}</text>
+              </view>
+              <view class="tile">
+                <text class="tile-label">照片</text>
+                <text class="tile-value">{{detail.counts.photoCount}}</text>
+              </view>
+              <view class="tile">
+                <text class="tile-label">留言</text>
+                <text class="tile-value">{{detail.counts.messageCount}}</text>
+              </view>
+              <view class="tile">
+                <text class="tile-label">纪念日</text>
+                <text class="tile-value">{{detail.counts.anniversaryCount}}</text>
+              </view>
+            </view>
+            <text class="muted-line">内容总计：{{detail.counts.contentCount}} 项 · 成员 {{detail.members.length}} 人</text>
+          </view>
+
+          <!-- 详情分组切换 -->
+          <view class="tab-bar">
+            <view
+              wx:for="{{detailTabs}}"
+              wx:key="key"
+              class="tab-item {{activeTab === item.key ? 'is-active' : ''}}"
+              data-tab="{{item.key}}"
+              bindtap="onSwitchDetailTab"
+            >{{item.label}}</view>
+          </view>
+
+          <!-- 概览 -->
+          <view wx:if="{{activeTab === 'overview'}}" class="tab-panel">
+            <view class="panel">
+              <text class="section-title">基础信息</text>
+              <view class="kv-list">
+                <view wx:for="{{detail.overviewFields}}" wx:key="label" class="kv-row">
+                  <text class="kv-label">{{item.label}}</text>
+                  <text class="kv-value">{{item.value}}</text>
+                </view>
+              </view>
+            </view>
+
+            <view class="panel">
+              <text class="section-title">公开审核</text>
+              <block wx:if="{{detail.review.pending}}">
+                <text class="line-strong">待审核 {{detail.review.pendingItemCount}} 项 · {{detail.review.reviewTypeText}}</text>
+                <text class="muted-line">提交时间：{{detail.review.submittedAt}}</text>
+              </block>
+              <block wx:elif="{{detail.review.lastReviewStatus}}">
+                <text class="line-strong">最近审核：{{detail.review.lastReviewStatusText}} · {{detail.review.lastReviewAt}}</text>
+                <text wx:if="{{detail.review.hasRejectReason}}" class="danger-line">驳回原因：{{detail.review.rejectReason}}</text>
+              </block>
+              <block wx:else>
+                <text class="empty-line">暂无公开审核记录</text>
+              </block>
+            </view>
+
+            <view class="panel">
+              <text class="section-title">生命周期摘要</text>
+              <block wx:if="{{detail.timeline.length}}">
+                <view wx:for="{{detail.timeline}}" wx:key="key" class="timeline-row">
+                  <text class="timeline-time">{{item.time}}</text>
+                  <view class="timeline-copy">
+                    <text class="timeline-title">{{item.title}}</text>
+                    <text wx:if="{{item.hasDescription}}" class="timeline-desc">{{item.description}}</text>
+                  </view>
+                </view>
+              </block>
+              <text wx:else class="empty-line">暂无生命周期记录</text>
+            </view>
+          </view>
+
+          <!-- 成员与邀请 -->
+          <view wx:elif="{{activeTab === 'members'}}" class="tab-panel">
+            <view class="panel">
+              <text class="section-title">成员关系（{{detail.members.length}}）</text>
+              <block wx:if="{{detail.hasMembers}}">
+                <view wx:for="{{detail.members}}" wx:key="key" class="member-row">
+                  <view class="avatar-circle">
+                    <image wx:if="{{item.avatar}}" class="avatar-img" src="{{item.avatar}}" mode="aspectFill"></image>
+                    <text wx:else class="avatar-initial">{{item.initial}}</text>
+                  </view>
+                  <view class="member-copy">
+                    <view class="member-name-line">
+                      <text class="member-name">{{item.displayName}}</text>
+                      <text class="member-role">{{item.roleText}}</text>
+                    </view>
+                    <text class="mono-line">{{item.amourId}}</text>
+                    <text class="muted-line">加入：{{item.joinedAt}}{{item.hasLeftAt ? ' · 退出：' + item.leftAt : ''}}</text>
+                  </view>
+                  <text class="badge badge--slate">{{item.statusText}}</text>
+                </view>
+              </block>
+              <text wx:else class="empty-line">暂无成员关系</text>
+            </view>
+
+            <view class="panel">
+              <text class="section-title">邀请记录（{{detail.invitations.length}}）</text>
+              <block wx:if="{{detail.hasInvitations}}">
+                <view wx:for="{{detail.invitations}}" wx:key="key" class="invitation-row">
+                  <view class="invitation-head">
+                    <text class="invitation-name">{{item.inviteeName}}</text>
+                    <text class="badge badge--slate">{{item.statusText}}</text>
+                  </view>
+                  <text class="muted-line">发起人：{{item.inviterName}}</text>
+                  <text class="muted-line">过期时间：{{item.expiresAt}}</text>
+                  <text class="muted-line">接受时间：{{item.acceptedAt}}</text>
+                  <text class="mono-line">令牌摘要：{{item.tokenMasked}}</text>
+                </view>
+              </block>
+              <text wx:else class="empty-line">暂无邀请记录</text>
+            </view>
+          </view>
+
+          <!-- 内容索引 -->
+          <view wx:elif="{{activeTab === 'content'}}" class="tab-panel">
+            <view wx:for="{{detail.contentGroups}}" wx:key="key" class="panel">
+              <text class="section-title">{{item.label}}（{{item.count}}）</text>
+              <block wx:if="{{item.hasItems}}">
+                <view wx:for="{{item.items}}" wx:for-item="entry" wx:key="key" class="content-row">
+                  <view class="content-main">
+                    <text class="content-title">{{entry.title}}</text>
+                    <text class="content-meta">{{entry.authorName}} · {{entry.updateTime}}</text>
+                  </view>
+                  <view class="content-badges">
+                    <text class="badge badge--{{entry.visibilityTone}}">{{entry.visibilityText}}</text>
+                    <text wx:if="{{entry.deleted}}" class="badge badge--rose">已删除</text>
+                  </view>
+                </view>
+              </block>
+              <text wx:else class="empty-line">暂无内容</text>
+            </view>
+          </view>
+
+          <!-- 生命周期与恢复 -->
+          <view wx:elif="{{activeTab === 'lifecycle'}}" class="tab-panel">
+            <view class="panel">
+              <text class="section-title">解绑申请</text>
+              <block wx:if="{{detail.unbind.pending}}">
+                <text class="line-strong">待同意 · 发起人 {{detail.unbind.requesterName}}（{{detail.unbind.requesterAmourId}}）</text>
+                <text class="muted-line">申请时间：{{detail.unbind.requestedAt}}</text>
+              </block>
+              <block wx:elif="{{detail.unbind.latest}}">
+                <text class="line-strong">最近一次申请：{{detail.unbind.latestStatusText}}</text>
+                <text class="muted-line">处理时间：{{detail.unbind.latestResolvedAt}}</text>
+              </block>
+              <text wx:else class="empty-line">无解绑申请记录</text>
+            </view>
+
+            <view class="panel">
+              <text class="section-title">恢复资格（仅供查看）</text>
+              <text class="line-strong">恢复条件：{{detail.restore.conditionText}}</text>
+              <text class="muted-line">双方恢复确认：{{detail.restore.confirmedCount}} / {{detail.restore.requiredCount}}</text>
+              <block wx:if="{{detail.restore.hasConfirmations}}">
+                <view wx:for="{{detail.restore.confirmations}}" wx:key="key" class="plain-row">{{item.line}}</view>
+              </block>
+              <block wx:if="{{detail.restore.hasConflictSpaces}}">
+                <view class="warn-box">
+                  <text class="warn-title">检测到 {{detail.restore.conflictSpaces.length}} 个冲突空间</text>
+                  <view wx:for="{{detail.restore.conflictSpaces}}" wx:key="key" class="warn-item">
+                    <text class="warn-line">{{item.line}}</text>
+                    <text class="warn-note warn-note--{{item.noteTone}}">{{item.note}}</text>
+                  </view>
+                </view>
+              </block>
+              <text class="note-box">冻结/归档空间需由双方成员在用户端确认恢复；后台人工恢复仅处理 status=5 且成员关系完整的历史空间，恢复后保持私密。人工恢复操作请在 Web 管理控制台完成，本页只读展示。</text>
+            </view>
+          </view>
+        </view>
+      </block>
+
+      <!-- ==================== 空间列表（默认视图） ==================== -->
+      <block wx:elif="{{view === 'spaces'}}">
+        <view class="panel filter-panel">
+          <input
+            class="filter-input"
+            type="text"
+            confirm-type="search"
+            placeholder="搜索空间名、spaceCode 或成员恋语 ID"
+            value="{{spaceQuery.keyword}}"
+            bindinput="onSpaceKeywordInput"
+            bindconfirm="onSpaceKeywordConfirm"
+          />
+          <view class="picker-row">
+            <picker
+              class="picker-cell"
+              mode="selector"
+              range="{{statusFilters}}"
+              range-key="label"
+              value="{{statusIndex}}"
+              bindchange="onStatusChange"
+            >
+              <view class="picker-value">{{statusLabel}}</view>
+            </picker>
+            <picker
+              class="picker-cell"
+              mode="selector"
+              range="{{visibilityFilters}}"
+              range-key="label"
+              value="{{visibilityIndex}}"
+              bindchange="onVisibilityChange"
+            >
+              <view class="picker-value">{{visibilityLabel}}</view>
+            </picker>
+          </view>
+          <view class="action-row">
+            <view class="mini-button mini-button--primary" bindtap="applySpaceFilters">查询</view>
+            <view class="mini-button" bindtap="onSpaceReset">重置</view>
+            <view class="mini-button" bindtap="onSpaceRefresh">刷新</view>
+          </view>
+        </view>
+
+        <view wx:if="{{spaceLoading && !spaceRows.length}}" class="state-card">
+          <view class="state-spinner"></view>
+          <text class="state-title">{{copy.loading}}</text>
+        </view>
+
+        <view wx:elif="{{spaceError && !spaceRows.length}}" class="state-card state-card--error" aria-role="alert">
+          <text class="state-title">{{spaceError}}</text>
+          <view class="mini-button mini-button--primary" bindtap="onSpaceRetry">重试</view>
+        </view>
+
+        <view wx:elif="{{!spaceRows.length}}" class="state-card">
+          <text class="state-title">暂无符合条件的情侣空间</text>
+          <text class="state-note">调整关键字、状态或公开状态后再查询。</text>
+        </view>
+
+        <block wx:else>
+          <view class="result-bar">
+            <text class="result-count">共 {{spaceTotal}} 条 · 第 {{spaceCurrent}} / {{spaceTotalPages}} 页</text>
+            <text wx:if="{{spaceLoading}}" class="result-loading">{{copy.loading}}</text>
+          </view>
+          <view wx:if="{{spaceError}}" class="inline-error" aria-role="alert">
+            <text class="danger-line">{{spaceError}}</text>
+            <view class="mini-button" bindtap="onSpaceRetry">重试</view>
+          </view>
+
+          <view wx:for="{{spaceRows}}" wx:key="spaceId" class="space-card">
+            <view class="space-card-head">
+              <view class="space-card-title">
+                <text class="space-name">{{item.spaceName}}</text>
+                <text class="mono-line">ID {{item.spaceId}} · {{item.spaceCode}}</text>
+              </view>
+              <view class="space-card-badges">
+                <text class="badge badge--{{item.statusTone}}">{{item.statusText}}</text>
+                <text class="badge badge--{{item.visibilityTone}}">公开：{{item.visibilityText}}</text>
+              </view>
+            </view>
+
+            <view class="space-block">
+              <text class="block-label">成员（{{item.members.length}}）</text>
+              <block wx:if="{{item.hasMembers}}">
+                <view wx:for="{{item.members}}" wx:for-item="member" wx:key="key" class="member-mini-row">
+                  <view class="avatar-circle avatar-circle--sm">
+                    <image wx:if="{{member.avatar}}" class="avatar-img" src="{{member.avatar}}" mode="aspectFill"></image>
+                    <text wx:else class="avatar-initial">{{member.initial}}</text>
+                  </view>
+                  <view class="member-copy">
+                    <text class="member-mini-name">{{member.displayName}}</text>
+                    <text class="member-mini-meta">{{member.amourId}} · {{member.roleText}}</text>
+                  </view>
+                  <text wx:if="{{member.showStatus}}" class="badge badge--slate">{{member.statusText}}</text>
+                </view>
+              </block>
+              <text wx:else class="danger-line">缺少成员关系</text>
+            </view>
+
+            <view class="space-block">
+              <text class="block-label">公开审核</text>
+              <view class="review-line">
+                <text class="badge badge--{{item.review.tone}}">{{item.review.line}}</text>
+                <text class="review-sub">{{item.review.sub}}</text>
+              </view>
+              <text wx:if="{{item.review.rejectReason}}" class="danger-line">驳回原因：{{item.review.rejectReason}}</text>
+            </view>
+
+            <view class="space-block">
+              <text class="block-label">内容与恢复</text>
+              <text class="line-strong">{{item.contentCount}} 项 <text class="muted-inline">{{item.contentBreakdown}}</text></text>
+              <view class="review-line">
+                <text class="badge badge--{{item.restoreTone}}">{{item.restoreLabel}}</text>
+                <text wx:if="{{!item.restorable}}" class="danger-line">{{item.restoreBlockReason}}</text>
+              </view>
+              <text wx:if="{{item.conflictSpaceCount > 0}}" class="muted-line">冲突空间 {{item.conflictSpaceCount}} 个，其中可自动安全关闭 {{item.autoClosableConflictSpaceCount}} 个</text>
+            </view>
+
+            <view class="card-actions">
+              <view class="mini-button mini-button--primary" data-space-id="{{item.spaceId}}" bindtap="onOpenSpaceDetail">查看详情</view>
+            </view>
+          </view>
+
+          <view class="pager">
+            <text class="pager-info">共 {{spaceTotal}} 条 · 第 {{spaceCurrent}} / {{spaceTotalPages}} 页</text>
+            <view class="pager-actions">
+              <view wx:if="{{spaceHasPrev}}" class="mini-button" bindtap="onSpacePrev">上一页</view>
+              <view wx:if="{{spaceCanLoadMore}}" class="mini-button mini-button--primary" bindtap="onSpaceLoadMore">加载更多</view>
+              <view wx:if="{{spaceHasNext}}" class="mini-button" bindtap="onSpaceNext">下一页</view>
+            </view>
+          </view>
+        </block>
+      </block>
+
+      <!-- ==================== 留档详情（同页子视图） ==================== -->
+      <block wx:elif="{{view === 'archives' && archiveDetailVisible}}">
+        <view class="detail-bar">
+          <view class="back-button" bindtap="onCloseArchiveDetail" aria-role="button">‹ 返回留档列表</view>
+          <text class="detail-bar-note">只读视图</text>
+        </view>
+
+        <view wx:if="{{archiveDetailLoading}}" class="state-card">
+          <view class="state-spinner"></view>
+          <text class="state-title">留档详情加载中…</text>
+        </view>
+
+        <view wx:elif="{{archiveDetailError}}" class="state-card state-card--error" aria-role="alert">
+          <text class="state-title">{{archiveDetailError}}</text>
+          <view class="mini-button mini-button--primary" bindtap="onArchiveDetailRetry">重试</view>
+          <view class="mini-button" bindtap="onCloseArchiveDetail">返回列表</view>
+        </view>
+
+        <view wx:elif="{{archiveDetail}}" class="detail-body">
+          <view class="panel hero-panel">
+            <view class="hero-badges">
+              <text class="hero-name">{{archiveDetail.spaceName}}</text>
+              <text class="badge badge--{{archiveDetail.statusTone}}">{{archiveDetail.statusLabel}}</text>
+            </view>
+            <text class="mono-line">ID {{archiveDetail.spaceId}} · {{archiveDetail.spaceCode}} · 第 {{archiveDetail.archiveRound}} 次留档 · 留档 ID {{archiveDetail.archiveId}}</text>
+            <text class="hero-desc">{{archiveDetail.description}}</text>
+            <view class="tile-grid">
+              <view class="tile">
+                <text class="tile-label">故事</text>
+                <text class="tile-value">{{archiveDetail.counts.storyCount}}</text>
+              </view>
+              <view class="tile">
+                <text class="tile-label">照片</text>
+                <text class="tile-value">{{archiveDetail.counts.photoCount}}</text>
+              </view>
+              <view class="tile">
+                <text class="tile-label">留言</text>
+                <text class="tile-value">{{archiveDetail.counts.messageCount}}</text>
+              </view>
+              <view class="tile">
+                <text class="tile-label">纪念日</text>
+                <text class="tile-value">{{archiveDetail.counts.anniversaryCount}}</text>
+              </view>
+            </view>
+          </view>
+
+          <view wx:if="{{archiveDetail.hasBlockBanner}}" class="state-card state-card--error" aria-role="status">
+            <text class="state-title">{{archiveDetail.blockBanner}}</text>
+          </view>
+
+          <view class="panel">
+            <text class="section-title">留档基础信息</text>
+            <view class="kv-list">
+              <view wx:for="{{archiveDetail.basicFields}}" wx:key="label" class="kv-row">
+                <text class="kv-label">{{item.label}}</text>
+                <text class="kv-value">{{item.value}}</text>
+              </view>
+            </view>
+          </view>
+
+          <view class="panel">
+            <text class="section-title">留档完整性</text>
+            <view class="tile-grid">
+              <view wx:for="{{archiveDetail.integrityItems}}" wx:key="label" class="tile">
+                <text class="tile-label">{{item.label}}</text>
+                <text class="tile-value">{{item.value}}</text>
+              </view>
+            </view>
+          </view>
+
+          <view wx:if="{{archiveDetail.hasConflicts}}" class="panel panel--warn">
+            <text class="section-title">恢复冲突（必须全部处理）</text>
+            <view wx:for="{{archiveDetail.conflicts}}" wx:key="key" class="warn-item">
+              <text class="warn-line">· {{item.line}}</text>
+              <text wx:if="{{item.hasSpace}}" class="mono-line">　（{{item.conflictSpaceLine}}）</text>
+            </view>
+          </view>
+
+          <view class="panel">
+            <text class="section-title">留档成员（{{archiveDetail.members.length}}）</text>
+            <block wx:if="{{archiveDetail.hasMembers}}">
+              <view wx:for="{{archiveDetail.members}}" wx:key="key" class="member-row">
+                <view class="avatar-circle">
+                  <image wx:if="{{item.avatar}}" class="avatar-img" src="{{item.avatar}}" mode="aspectFill"></image>
+                  <text wx:else class="avatar-initial">{{item.initial}}</text>
+                </view>
+                <view class="member-copy">
+                  <view class="member-name-line">
+                    <text class="member-name">{{item.displayName}}</text>
+                    <text class="member-role">{{item.roleText}}</text>
+                  </view>
+                  <text class="mono-line">{{item.amourId}}</text>
+                  <text class="muted-line">加入：{{item.joinedAt}}{{item.hasLeftAt ? ' · 退出：' + item.leftAt : ''}}</text>
+                </view>
+                <text class="badge badge--slate">{{item.statusText}}</text>
+              </view>
+            </block>
+            <text wx:else class="empty-line">留档中没有成员记录</text>
+          </view>
+
+          <view class="panel">
+            <text class="section-title">生命周期</text>
+            <block wx:if="{{archiveDetail.hasTimeline}}">
+              <view wx:for="{{archiveDetail.timeline}}" wx:key="key" class="timeline-row">
+                <text class="timeline-time">{{item.time}}</text>
+                <view class="timeline-copy">
+                  <text class="timeline-title">{{item.title}}</text>
+                  <text wx:if="{{item.hasDescription}}" class="timeline-desc">{{item.description}}</text>
+                </view>
+              </view>
+            </block>
+            <text wx:else class="empty-line">暂无生命周期记录</text>
+          </view>
+
+          <text class="note-box">恢复会把空间还原为「等待绑定」并保持私密，由创建者重新邀请另一半完成绑定；故事、照片、纪念日、留言等按留档恢复，图片资源引用保持不变。若成员已加入其他未销毁空间，系统会拒绝恢复且不覆盖现存数据。恢复操作需在 Web 管理控制台完成，本页不提供恢复入口。</text>
+        </view>
+      </block>
+
+      <!-- ==================== 已销毁空间留档列表 ==================== -->
+      <block wx:elif="{{view === 'archives'}}">
+        <view class="panel filter-panel">
+          <input
+            class="filter-input"
+            type="text"
+            confirm-type="search"
+            placeholder="搜索空间名或 spaceCode"
+            value="{{archiveQuery.keyword}}"
+            bindinput="onArchiveKeywordInput"
+            bindconfirm="onArchiveKeywordConfirm"
+          />
+          <view class="picker-row">
+            <picker
+              class="picker-cell picker-cell--full"
+              mode="selector"
+              range="{{archiveRestoredFilters}}"
+              range-key="label"
+              value="{{archiveRestoredIndex}}"
+              bindchange="onArchiveRestoredChange"
+            >
+              <view class="picker-value">{{archiveRestoredLabel}}</view>
+            </picker>
+          </view>
+          <view class="action-row">
+            <view class="mini-button mini-button--primary" bindtap="applyArchiveFilters">查询</view>
+            <view class="mini-button" bindtap="onArchiveReset">重置</view>
+            <view class="mini-button" bindtap="onArchiveRefresh">刷新</view>
+          </view>
+        </view>
+
+        <view wx:if="{{archiveLoading && !archiveRows.length}}" class="state-card">
+          <view class="state-spinner"></view>
+          <text class="state-title">{{copy.loading}}</text>
+        </view>
+
+        <view wx:elif="{{archiveError && !archiveRows.length}}" class="state-card state-card--error" aria-role="alert">
+          <text class="state-title">{{archiveError}}</text>
+          <view class="mini-button mini-button--primary" bindtap="onArchiveRetry">重试</view>
+        </view>
+
+        <view wx:elif="{{!archiveRows.length}}" class="state-card">
+          <text class="state-title">暂无已销毁空间留档</text>
+          <text class="state-note">创建者在另一半加入前销毁空间后，留档会出现在这里。</text>
+        </view>
+
+        <block wx:else>
+          <view class="result-bar">
+            <text class="result-count">共 {{archiveTotal}} 条 · 第 {{archiveCurrent}} / {{archiveTotalPages}} 页</text>
+            <text wx:if="{{archiveLoading}}" class="result-loading">{{copy.loading}}</text>
+          </view>
+          <view wx:if="{{archiveError}}" class="inline-error" aria-role="alert">
+            <text class="danger-line">{{archiveError}}</text>
+            <view class="mini-button" bindtap="onArchiveRetry">重试</view>
+          </view>
+
+          <view wx:for="{{archiveRows}}" wx:key="archiveId" class="space-card">
+            <view class="space-card-head">
+              <view class="space-card-title">
+                <text class="space-name">{{item.spaceName}}</text>
+                <text class="mono-line">ID {{item.spaceId}} · {{item.spaceCode}}</text>
+                <text class="muted-line">第 {{item.archiveRound}} 次留档 · 留档 ID {{item.archiveId}}</text>
+              </view>
+              <view class="space-card-badges">
+                <text class="badge badge--{{item.statusTone}}">{{item.statusLabel}}</text>
+                <text class="badge badge--slate">销毁前：{{item.statusBeforeText}}</text>
+              </view>
+            </view>
+
+            <view class="space-block">
+              <text class="block-label">公开信息</text>
+              <text class="muted-line">创建者：{{item.creatorDisplayName}}（{{item.creatorAmourId}}）</text>
+              <text class="muted-line">销毁人：{{item.destroyedByDisplayName}}（{{item.destroyedByAmourId}}）</text>
+              <text class="muted-line">销毁时间：{{item.destroyedAt}}</text>
+              <text wx:if="{{item.hasRestoredAt}}" class="success-line">{{item.restoredLine}}</text>
+            </view>
+
+            <view class="space-block">
+              <text class="block-label">留档内容与恢复资格</text>
+              <text class="line-strong">{{item.totalContent}} 项 <text class="muted-inline">{{item.contentBreakdown}}</text></text>
+              <text class="muted-line">留档成员 {{item.archiveMemberCount}} 人 · 图片资源引用 {{item.fileResourceCount}} 个</text>
+              <view class="review-line">
+                <text class="badge badge--{{item.statusTone}}">{{item.statusLabel}}</text>
+                <text class="muted-inline">可恢复：{{item.restorable ? '是' : '否'}} · 空间仍为已销毁：{{item.spaceDestroyed ? '是' : '否'}}</text>
+              </view>
+              <text wx:if="{{item.hasBlockReason}}" class="danger-line">{{item.blockReason}}</text>
+              <block wx:if="{{item.hasConflicts}}">
+                <text class="block-label">恢复冲突（{{item.conflictsCount}}）</text>
+                <text wx:for="{{item.conflicts}}" wx:for-item="conflict" wx:key="key" class="danger-line">· {{conflict.line}}</text>
+              </block>
+            </view>
+
+            <view class="card-actions">
+              <view class="mini-button mini-button--primary" data-archive-id="{{item.archiveId}}" bindtap="onOpenArchiveDetail">查看留档详情</view>
+            </view>
+          </view>
+
+          <view class="pager">
+            <text class="pager-info">共 {{archiveTotal}} 条 · 第 {{archiveCurrent}} / {{archiveTotalPages}} 页</text>
+            <view class="pager-actions">
+              <view wx:if="{{archiveHasPrev}}" class="mini-button" bindtap="onArchivePrev">上一页</view>
+              <view wx:if="{{archiveCanLoadMore}}" class="mini-button mini-button--primary" bindtap="onArchiveLoadMore">加载更多</view>
+              <view wx:if="{{archiveHasNext}}" class="mini-button" bindtap="onArchiveNext">下一页</view>
+            </view>
+          </view>
+        </block>
+      </block>
+    </block>
+  </view>
+</scroll-view>

@@ -11,7 +11,7 @@ export type SessionBucket = 'guest' | 'logged_in_no_space' | 'logged_in_with_spa
 
 export type TabId = 'plaza' | 'home' | 'story' | 'photo' | 'message' | 'profile'
 
-export type PageAccess = 'public' | 'auth' | 'space'
+export type PageAccess = 'public' | 'auth' | 'space' | 'admin'
 
 export interface TabDefinition {
   id: TabId
@@ -65,6 +65,7 @@ export const PAGE_ACCESS: {
   PUBLIC: 'public'
   AUTH: 'auth'
   SPACE: 'space'
+  ADMIN: 'admin'
 }
 
 export const LOGIN_ROUTE: string
@@ -77,3 +78,4 @@ export const LOGGED_OUT_KEY: string
 export const SESSION_LOG_PREFIX: string
 export const SPACE_STATUS_ERROR_MESSAGE: string
 export const SPACE_REQUIRED_TOAST: string
+export const ADMIN_REQUIRED_TOAST: string

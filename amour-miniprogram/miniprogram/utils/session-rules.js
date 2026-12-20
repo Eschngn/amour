@@ -21,7 +21,14 @@ const {
   PLAZA_ROUTE,
   PROFILE_ROUTE,
   SPACE_REQUIRED_TOAST,
+  ADMIN_REQUIRED_TOAST,
 } = require('./session-constants')
+const {
+  ADMIN_ENTRIES,
+  isPlatformAdmin,
+  hasAdminAccess,
+  isAdminRoute,
+} = require('./admin-access')
 
 /**
  * 小程序默认入口页面：app.json 的 pages[0] 就是情侣空间首页。
@@ -267,6 +274,12 @@ const PAGE_ACCESS_BY_ROUTE = {
   'pages/photo/photo': PAGE_ACCESS.SPACE,
   'pages/photo-detail/photo-detail': PAGE_ACCESS.SPACE,
   'pages/message/message': PAGE_ACCESS.SPACE,
+  // 平台管理员专属页面：以 platformAdmin === true 为准，不要求情侣空间。
+  // 路由来自 admin-access.js 的唯一入口定义，避免两处清单漂移。
+  ...ADMIN_ENTRIES.reduce((routes, entry) => {
+    routes[normalizeRoute(entry.route)] = PAGE_ACCESS.ADMIN
+    return routes
+  }, {}),
 }
 
 /** 查询页面访问级别；未声明的页面按 AUTH 兜底。 */
@@ -303,10 +316,20 @@ function resolveEntryLandingRoute(status) {
  * 给定状态是否可以访问某个级别的页面。
  *
  * loading 状态一律 false：状态未确认前不放行，由调用方等待或展示骨架。
+ *
+ * @param {string} access 页面访问级别
+ * @param {string} status 会话状态
+ * @param {{ token?: string, platformAdmin?: boolean } | null} [auth] 当前登录凭据
+ *   —— 仅 ADMIN 级别使用；缺省按非管理员处理（向后兼容旧的二参调用）。
  */
-function canAccessPage(access, status) {
+function canAccessPage(access, status, auth) {
   if (access === PAGE_ACCESS.PUBLIC) return true
   if (status === SESSION_STATUS.LOADING) return false
+  if (access === PAGE_ACCESS.ADMIN) {
+    // 管理员资格：已确认登录（非 loading / 未登录 / error）、有 token 且 platformAdmin === true。
+    // 管理员页面不要求情侣空间，因此 status === AUTHENTICATED_WITHOUT_SPACE 也放行。
+    return hasAdminAccess(status, auth)
+  }
   if (access === PAGE_ACCESS.SPACE) return status === SESSION_STATUS.AUTHENTICATED_WITH_SPACE
   return isLoggedInStatus(status)
 }
@@ -315,11 +338,23 @@ function canAccessPage(access, status) {
  * 受限页面被拦截后的跳转目标。
  *
  * - 未登录：回「我的」，由「我的」展示微信登录入口；
- * - 已登录但没有空间 / 状态查询失败：回「我的」，展示创建 / 绑定或重试入口。
+ * - 已登录但没有空间 / 状态查询失败：回「我的」，展示创建 / 绑定或重试入口；
+ * - 管理员页面（options.access === 'admin'，或 options.route 是管理员路由）：
+ *   已登录但非管理员 / 状态异常 → 回「我的」并带 guide=admin 明确说明「仅平台管理员可访问」；
+ *   未登录仍按登录引导处理。
  *
  * 统一使用 reLaunch（清空页面栈），避免用户通过返回键回到受限页面。
  */
-function resolveAccessRedirect(status) {
+function resolveAccessRedirect(status, options) {
+  const access = options && options.access
+  const adminTarget = access === PAGE_ACCESS.ADMIN
+    || (access === undefined && isAdminRoute(options && options.route))
+  if (adminTarget && status !== SESSION_STATUS.UNAUTHENTICATED) {
+    return {
+      url: `${PROFILE_ROUTE}?guide=admin`,
+      notice: ADMIN_REQUIRED_TOAST,
+    }
+  }
   if (status === SESSION_STATUS.UNAUTHENTICATED) {
     return {
       url: `${PROFILE_ROUTE}?guide=login`,
@@ -329,6 +364,20 @@ function resolveAccessRedirect(status) {
   return {
     url: `${PROFILE_ROUTE}?guide=space`,
     notice: SPACE_REQUIRED_TOAST,
+  }
+}
+
+/**
+ * 管理员页面被拦截时的跳转目标（显式语义，便于调用方与测试直接使用）。
+ * 未登录仍走登录引导；已登录非管理员 / 状态异常回「我的」并展示 guide=admin 说明。
+ */
+function resolveAdminRedirect(status) {
+  if (status === SESSION_STATUS.UNAUTHENTICATED) {
+    return resolveAccessRedirect(status)
+  }
+  return {
+    url: `${PROFILE_ROUTE}?guide=admin`,
+    notice: ADMIN_REQUIRED_TOAST,
   }
 }
 
@@ -356,4 +405,6 @@ module.exports = {
   canAccessPage,
   resolveEntryLandingRoute,
   resolveAccessRedirect,
+  resolveAdminRedirect,
+  isPlatformAdmin,
 }

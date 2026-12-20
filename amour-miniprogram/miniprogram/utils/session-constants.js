@@ -98,12 +98,14 @@ const FULL_TAB_IDS = Object.freeze(TAB_DEFINITIONS.map(item => item.id))
  * 页面访问级别。
  * - public：恋爱广场、登录、我的等公开页；
  * - auth：只要求登录；
- * - space：必须已登录且存在情侣空间。
+ * - space：必须已登录且存在情侣空间；
+ * - admin：必须是已确认登录且 platformAdmin === true 的平台管理员（不要求情侣空间）。
  */
 const PAGE_ACCESS = Object.freeze({
   PUBLIC: 'public',
   AUTH: 'auth',
   SPACE: 'space',
+  ADMIN: 'admin',
 })
 
 /** 登录页路由（未登录访问受限页时的统一落点之一）。 */
@@ -131,6 +133,9 @@ const SPACE_STATUS_ERROR_MESSAGE = '情侣空间状态加载失败，请稍后�
 /** 未登录 / 无情侣空间时，受限 Tab 被拦截的提示文案。 */
 const SPACE_REQUIRED_TOAST = '创建或绑定情侣空间后才能使用这个功能'
 
+/** 已登录非管理员（或状态异常）访问管理员页面时的提示文案（与 admin-access 保持一致）。 */
+const ADMIN_REQUIRED_TOAST = '该页面仅平台管理员可访问'
+
 module.exports = {
   SESSION_STATUS,
   SESSION_STATUS_LIST,
@@ -151,4 +156,5 @@ module.exports = {
   SESSION_LOG_PREFIX,
   SPACE_STATUS_ERROR_MESSAGE,
   SPACE_REQUIRED_TOAST,
+  ADMIN_REQUIRED_TOAST,
 }

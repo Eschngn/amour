@@ -9,7 +9,8 @@ const { withComponentPageViewTracking } = require('../../utils/page-view-lifecyc
 const sessionState = require('../../utils/session-state')
 const { SESSION_STATUS } = require('../../utils/session-constants')
 const { isWaitingForPartner, deriveHasSpace } = require('../../utils/session-rules')
-const { openSpaceSetup, openSpaceStudio } = require('../../utils/access-control')
+const { openSpaceSetup, openSpaceStudio, navigateWithGuard } = require('../../utils/access-control')
+const { ADMIN_ENTRIES, findAdminEntry, hasAdminAccess } = require('../../utils/admin-access')
 
 /**
  * 被守卫拦回「我的」时的页面内说明文案。
@@ -20,6 +21,7 @@ const { openSpaceSetup, openSpaceStudio } = require('../../utils/access-control'
 const GUIDE_NOTICES = {
   login: '登录后才能访问这个页面',
   space: '这个页面需要一个情侣空间，创建或绑定后就能回来',
+  admin: '该页面仅平台管理员可访问',
 }
 
 function getInitial(value) {
@@ -89,6 +91,12 @@ Component(withComponentPageViewTracking({
     spaceStateError: false,
     /** 从受限页面被拦截跳转过来时的提示 */
     guideNotice: '',
+    /** 平台管理员标志（唯一来源：auth.platformAdmin === true 且会话已确认登录） */
+    platformAdmin: false,
+    /** 管理控制台入口区是否可见：仅已登录平台管理员可见 */
+    adminEntryVisible: false,
+    /** 管理控制台入口（唯一声明来自 utils/admin-access） */
+    adminEntries: ADMIN_ENTRIES,
 
     /* —— 账号信息 —— */
     authenticating: false,
@@ -192,6 +200,9 @@ Component(withComponentPageViewTracking({
         avatarError: false,
         initial: getInitial(displayName),
         passwordSet: Boolean(auth && auth.passwordSet),
+        // 仅已确认登录（非 loading / 未登录 / error）且 platformAdmin 严格为 true 才展示管理员入口。
+        platformAdmin: hasAdminAccess(status, auth),
+        adminEntryVisible: Boolean(loggedIn) && hasAdminAccess(status, auth),
       }
       if (!loggedIn) {
         // 掉线后关闭未完成的密码面板，避免重新登录时带着旧状态重新弹出。
@@ -234,7 +245,9 @@ Component(withComponentPageViewTracking({
       }
       if (!guide || guide === this.lastGuide) return
       this.lastGuide = guide
-      const notice = guide === 'login' ? GUIDE_NOTICES.login : GUIDE_NOTICES.space
+      const notice = guide === 'login'
+        ? GUIDE_NOTICES.login
+        : (guide === 'admin' ? GUIDE_NOTICES.admin : GUIDE_NOTICES.space)
       this.setData({ guideNotice: notice })
       // 提示只展示一次：清掉 query，避免返回时重复展示。
       try {
@@ -337,6 +350,21 @@ Component(withComponentPageViewTracking({
     onOpenSpaceStudio() {
       if (this.data.authenticating) return
       openSpaceStudio()
+    },
+
+    /**
+     * 管理控制台入口点击：按入口 id 查找唯一入口定义，再走带守卫的跳转。
+     *
+     * 守卫会再次确认管理员资格（canNavigate），即使入口区因状态滞后一度可见，
+     * 非管理员也不会真正进入管理员页面。
+     */
+    onOpenAdminEntry(event) {
+      if (this.data.authenticating) return
+      if (!this.data.adminEntryVisible) return
+      const dataset = (event && event.currentTarget && event.currentTarget.dataset) || {}
+      const entry = findAdminEntry(dataset.id)
+      if (!entry) return
+      navigateWithGuard(entry.route)
     },
 
     /* ===================== 账号资料 ===================== */

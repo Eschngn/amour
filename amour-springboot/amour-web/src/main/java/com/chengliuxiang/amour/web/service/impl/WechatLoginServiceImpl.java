@@ -82,6 +82,7 @@ public class WechatLoginServiceImpl implements WechatLoginService {
                 .avatar(StrUtil.blankToDefault(user.getAvatar(), ""))
                 .passwordSet(StrUtil.isNotBlank(user.getPassword()))
                 .permissions(FrontendPermissionConstants.QUERY_PERMISSIONS)
+                .platformAdmin(Boolean.TRUE.equals(user.getIsPlatformAdmin()))
                 .build());
     }
 
