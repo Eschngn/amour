@@ -12,6 +12,10 @@ const {
   resolveRequestTimeout,
 } = require('./api-config')
 
+// 与后端约定的请求端标识，所有实际网络请求（含探活与上传）都必须携带。
+const CLIENT_TYPE_HEADER = 'X-Client-Type'
+const CLIENT_TYPE = 'miniprogram'
+
 function getWechatEnvVersion() {
   try {
     const accountInfo = wx.getAccountInfoSync()
@@ -93,6 +97,7 @@ function probeBaseUrl(baseUrl, timeout) {
       url: `${baseUrl}${DEV_PROBE_PATH}`,
       method: 'GET',
       timeout,
+      header: { [CLIENT_TYPE_HEADER]: CLIENT_TYPE },
       success: (response) => {
         const statusCode = (response && response.statusCode) || 0
         // 网关层 5xx 说明是代理挡在前面，真身没通，继续试下一个。
@@ -180,8 +185,8 @@ function parseResponseBody(data) {
   }
 }
 
-function buildAuthHeader() {
-  const header = {}
+function buildRequestHeader() {
+  const header = { [CLIENT_TYPE_HEADER]: CLIENT_TYPE }
   const token = wx.getStorageSync('amour_token')
   if (typeof token === 'string' && token.trim()) {
     const normalizedToken = token.trim()
@@ -375,7 +380,7 @@ function requestWithProbe(options) {
 }
 
 function post(path, data = {}) {
-  const header = Object.assign({ 'content-type': 'application/json' }, buildAuthHeader())
+  const header = Object.assign({ 'content-type': 'application/json' }, buildRequestHeader())
   const envVersion = getWechatEnvVersion()
   return requestWithProbe({
     path,
@@ -393,7 +398,7 @@ function post(path, data = {}) {
  * 需要 query 参数时直接拼进 path（与现有 /message/page 的调用方式一致）。
  */
 function get(path, data = {}) {
-  const header = buildAuthHeader()
+  const header = buildRequestHeader()
   const envVersion = getWechatEnvVersion()
   return requestWithProbe({
     path,
@@ -406,7 +411,7 @@ function get(path, data = {}) {
 
 function uploadFile(path, filePath, name = 'file') {
   // uploadFile 不支持自动切换候选地址（文件流不便重放），固定用首选地址。
-  const header = buildAuthHeader()
+  const header = buildRequestHeader()
   const baseUrl = getApiBaseUrl()
   return new Promise((resolve, reject) => {
     wx.uploadFile({

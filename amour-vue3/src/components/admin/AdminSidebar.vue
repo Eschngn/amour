@@ -178,6 +178,7 @@ const groups = [
     label: '后台安全',
     items: [
       { to: '/admin/audit', label: '操作审计', icon: Document, permission: ADMIN_PERMISSIONS.AUDIT_QUERY },
+      { to: '/admin/operation-log', label: '操作日志', icon: Files, permission: ADMIN_PERMISSIONS.AUDIT_QUERY },
     ],
   },
 ]

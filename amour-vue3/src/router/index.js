@@ -5,6 +5,7 @@ import AdminContentGovernance from '@/pages/admin/AdminContentGovernance.vue'
 import AdminDashboard from '@/pages/admin/AdminDashboard.vue'
 import AdminDictManage from '@/pages/admin/AdminDictManage.vue'
 import AdminLogin from '@/pages/admin/AdminLogin.vue'
+import AdminOperationLogManage from '@/pages/admin/AdminOperationLogManage.vue'
 import AdminSpaceManage from '@/pages/admin/AdminSpaceManage.vue'
 import AdminSpaceReviewManage from '@/pages/admin/AdminSpaceReviewManage.vue'
 import AdminUserManage from '@/pages/admin/AdminUserManage.vue'
@@ -238,6 +239,16 @@ const routes = [
         meta: {
           title: '操作审计 · 后台',
           pageTitle: '操作审计',
+          adminPermission: ADMIN_PERMISSIONS.AUDIT_QUERY,
+        },
+      },
+      {
+        path: 'operation-log',
+        name: 'admin-operation-log',
+        component: AdminOperationLogManage,
+        meta: {
+          title: '操作日志 · 后台',
+          pageTitle: '操作日志',
           adminPermission: ADMIN_PERMISSIONS.AUDIT_QUERY,
         },
       },

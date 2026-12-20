@@ -147,6 +147,7 @@ public enum ResponseCodeEnum implements BaseExceptionInterface {
     USERNAME_FORMAT_INVALID("20113", "用户名需为 4-20 位英文字母、数字或下划线，且至少包含一个英文字母"),
     SPACE_PLAZA_ORDER_INVALID("20114", "广场排序值必须是 0-999999 的整数"),
     SPACE_PLAZA_ORDER_TARGET_CHANGED("20115", "部分空间已不再公开或状态已变化，请刷新后重试"),
+    OPERATION_LOG_NOT_EXIST("20116", "操作日志不存在"),
 
     ;
 

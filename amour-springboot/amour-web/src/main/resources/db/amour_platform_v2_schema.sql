@@ -693,3 +693,49 @@ CREATE INDEX `idx_page_view_date_client_visitor` ON `page_view_event` (`view_dat
 CREATE INDEX `idx_page_view_date_client_page` ON `page_view_event` (`view_date`, `client_type`, `page_key`);
 
 -- 后台管理员由 user.is_platform_admin 标识，不建角色/权限表；
+
+-- 全量 HTTP 请求的操作日志（Web / 小程序）。与仅记录管理员动作的 admin_audit_log 分开，
+-- 用于接口排障与按用户、客户端、traceId、时间追溯；不作为登录或权限判断依据。
+-- 参数和响应只存脱敏、截断后的文本；上传只存元数据；禁止写入真实令牌、密码、验证码、openid。
+CREATE TABLE `request_operation_log` (
+    -- 请求日志主键ID
+    `id` INTEGER PRIMARY KEY AUTOINCREMENT,
+    -- 端到端链路ID，复用 TraceIdFilter/TraceContext 的 MDC traceId，不另行生成
+    `trace_id` TEXT NOT NULL,
+    -- 请求端来源（X-Client-Type 白名单）：web / miniprogram / unknown（缺省或非法）
+    -- 直接来自客户端请求头，仅作观察维度，不可用于鉴权
+    `client_type` TEXT NOT NULL DEFAULT 'unknown',
+    -- HTTP 方法：GET/POST 等，未知时为 UNKNOWN
+    `http_method` TEXT NOT NULL DEFAULT 'UNKNOWN',
+    -- 应用内请求路径（不含域名和查询串），仅保留安全字符
+    `request_path` TEXT NOT NULL DEFAULT '',
+    -- HTTP 响应状态码
+    `http_status` INTEGER NOT NULL DEFAULT 0,
+    -- 业务响应错误码（JSON errorCode），成功或非业务响应为空字符串
+    `business_error_code` TEXT NOT NULL DEFAULT '',
+    -- 登录用户内部ID（包括管理员），匿名、认证失败或无法解析时为空。不存 token 或 openid。
+    `user_id` INTEGER DEFAULT NULL,
+    -- 请求输入摘要：脱敏并截断的 JSON；表单/上传只存标量参数与文件元数据，未知或超限只存说明
+    `request_body` TEXT NOT NULL DEFAULT '',
+    -- 响应输出摘要：脱敏并截断的文本，非文本或超限只存说明；不存原始二进制
+    `response_body` TEXT NOT NULL DEFAULT '',
+    -- 真实客户端来源 IP：只信任 loopback 或显式配置的代理来源的转发头；直连取 remoteAddr
+    `client_ip` TEXT NOT NULL DEFAULT '',
+    -- 服务端耗时（毫秒），从请求进入日志过滤器到业务写出完毕（不包含日志落库耗时）
+    `duration_ms` INTEGER NOT NULL DEFAULT 0,
+    -- 异常摘要：仅异常类名及脱敏后的有限消息，不存堆栈和敏感数据
+    `exception_summary` TEXT NOT NULL DEFAULT '',
+    -- 记录成功写入时的服务端时间（Asia/Shanghai）
+    `create_time` TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+-- 时间线分页、按端筛选；覆盖 idx_request_operation_log_client_time
+CREATE INDEX `idx_request_operation_log_time` ON `request_operation_log` (`create_time` DESC, `id` DESC);
+-- 按用户追溯，配合时间范围查询
+CREATE INDEX `idx_request_operation_log_user_time` ON `request_operation_log` (`user_id`, `create_time` DESC);
+-- 关联同一条前端/后端链路
+CREATE INDEX `idx_request_operation_log_trace` ON `request_operation_log` (`trace_id`);
+-- 缓慢/失败接口分析：先筛选状态或业务错误码，再按时间排序
+CREATE INDEX `idx_request_operation_log_status_time` ON `request_operation_log` (`http_status`, `create_time` DESC);
+CREATE INDEX `idx_request_operation_log_error_time` ON `request_operation_log` (`business_error_code`, `create_time` DESC);
+-- 分客户端查看一段时间内的请求
+CREATE INDEX `idx_request_operation_log_client_time` ON `request_operation_log` (`client_type`, `create_time` DESC);

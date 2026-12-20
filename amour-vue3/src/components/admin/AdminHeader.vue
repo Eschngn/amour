@@ -54,7 +54,7 @@
 <script setup>
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
-import { Calendar, ChatDotRound, Collection, CollectionTag, Connection, DataBoard, Document, Expand, Fold, Menu, Picture, User, UserFilled } from '@element-plus/icons-vue'
+import { Calendar, ChatDotRound, Collection, CollectionTag, Connection, DataBoard, Document, Expand, Files, Fold, Menu, Picture, User, UserFilled } from '@element-plus/icons-vue'
 
 defineProps({
   sidebarCollapsed: { type: Boolean, default: false },
@@ -72,6 +72,7 @@ const pageIcons = {
   '/admin/anniversary': Calendar,
   '/admin/space-review': Document,
   '/admin/audit': Document,
+  '/admin/operation-log': Files,
   '/admin/dict': CollectionTag,
   '/admin/user': User,
   '/admin/space': Connection,
@@ -85,6 +86,7 @@ const pageIconTones = {
   '/admin/anniversary': 'bg-amber-50 text-amber-600 ring-1 ring-amber-100',
   '/admin/space-review': 'bg-rose-50 text-rose-600 ring-1 ring-rose-100',
   '/admin/audit': 'bg-stone-100 text-stone-600 ring-1 ring-stone-200',
+  '/admin/operation-log': 'bg-stone-100 text-stone-600 ring-1 ring-stone-200',
   '/admin/dict': 'bg-indigo-50 text-indigo-600 ring-1 ring-indigo-100',
   '/admin/user': 'bg-sky-50 text-sky-600 ring-1 ring-sky-100',
   '/admin/space': 'bg-emerald-50 text-emerald-600 ring-1 ring-emerald-100',
@@ -102,6 +104,7 @@ const pageIconTone = computed(() => pageIconTones[route.path] || 'bg-stone-100 t
 const descriptions = {
   '/admin/space-review': '审核首次公开与公开内容修改',
   '/admin/audit': '查询后台敏感操作与读取记录',
+  '/admin/operation-log': '查询请求链路与接口异常日志',
   '/admin/dict': '维护业务字典与运行配置',
   '/admin/user': '账号状态与平台管理员标识',
   '/admin/space': '生命周期、成员、邀请与内容索引',

@@ -144,6 +144,7 @@ sqlite3 /path/to/amour.db < 20261118_space_destroy_archive_sqlite.sql
 sqlite3 /path/to/amour.db < 20261119_space_destroy_governance_sqlite.sql
 sqlite3 /path/to/amour.db < 20261206_space_plaza_sort_priority_sqlite.sql
 sqlite3 /path/to/amour.db < 20261210_photo_note_images_sqlite.sql
+sqlite3 /path/to/amour.db < 20261217_request_operation_log_sqlite.sql
 ```
 
 - `20261114_space_review_item_decision_*`：审核项增加 `reject_reason`、`handled_by`、`handled_at`。
@@ -173,6 +174,12 @@ sqlite3 /path/to/amour.db < 20261210_photo_note_images_sqlite.sql
     多图笔记不会被重复计数；
   - SQLite / MySQL 脚本都做了幂等处理（`IF NOT EXISTS` / `information_schema` 存在性检查
     + 回填 `NOT EXISTS` 去重），可安全重跑。
+- `20261217_request_operation_log_sqlite.sql`：新增请求操作日志表
+  `request_operation_log`（14 列，记录 traceId、请求端、方法、路径、状态码、业务错误码、
+  用户、脱敏后的请求/响应摘要、IP、耗时、异常摘要与时间）及 6 个查询索引。
+  **仅有 SQLite 版本**，没有 MySQL 脚本；脚本用 `CREATE TABLE/INDEX IF NOT EXISTS`，
+  可重复执行，不改动任何业务表与既有数据。全新库直接用全量 schema（已包含该表）。
+  设计与采集口径见 [`docs/request-operation-log.md`](docs/request-operation-log.md)。
 - SQLite 不支持 `ADD COLUMN IF NOT EXISTS`，重复执行会报 duplicate column，属预期且发生在
   任何写操作之前；执行前建议用 SQLite Backup API 备份（能正确处理 WAL）：
   `sqlite3 amour.db ".backup 'amour-before-migrations.db'"`。
@@ -209,6 +216,22 @@ sqlite3 /path/to/amour.db < 20261210_photo_note_images_sqlite.sql
 | `20114` | 排序值不是 0-999999 的整数 |
 | `20115` | 部分空间已不再公开或状态已变化，请刷新后重试 |
 
+
+## 请求操作日志
+
+所有进入后端的 HTTP 请求（Web 端与微信小程序端）会在响应完成后写入 SQLite 表
+`request_operation_log`：`trace_id`（复用现有 `TraceIdFilter` / `TraceContext` 的 MDC
+链路 ID）、`client_type`（`X-Client-Type`，`web` / `miniprogram` / `unknown`）、
+方法、路径、状态码、业务错误码、用户、脱敏并截断的请求/响应摘要、客户端 IP、耗时、
+异常摘要与写入时间。写入使用独立连接、不参与业务事务，写失败只告警不影响业务响应；
+`OPTIONS` 预检请求不记录。
+
+- 过滤器、采集规则、字段含义、索引与风险见
+  [`docs/request-operation-log.md`](docs/request-operation-log.md)。
+- 管理控制台只读查询（筛选、分页、详情）见
+  [`docs/admin-operation-log.md`](docs/admin-operation-log.md)。
+- 存量库需执行 `amour-springboot/amour-web/src/main/resources/db/migrations/20261217_request_operation_log_sqlite.sql`
+  （仅 SQLite 版本，可重复执行；全新库用全量 schema 已含该表）。
 
 ## 访问渠道统计
 
@@ -247,5 +270,4 @@ sqlite3 /path/to/amour.db < 20261210_photo_note_images_sqlite.sql
 ### 管理控制台
 
 ![](https://chengliuxiang.oss-cn-hangzhou.aliyuncs.com/amour/amour-admin.png)
-
 

@@ -98,6 +98,10 @@ public class AdminPermissionInterceptor implements HandlerInterceptor {
         if (path.startsWith("/admin/audit/list")) {
             return AdminPermissionConstants.AUDIT_QUERY;
         }
+        if (path.startsWith("/admin/operation-log/list")
+                || path.startsWith("/admin/operation-log/detail")) {
+            return AdminPermissionConstants.AUDIT_QUERY;
+        }
         if (path.startsWith("/admin/user/list")) {
             return AdminPermissionConstants.USER_QUERY;
         }

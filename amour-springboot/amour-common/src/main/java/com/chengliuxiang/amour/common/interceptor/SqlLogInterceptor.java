@@ -3,6 +3,7 @@ package com.chengliuxiang.amour.common.interceptor;
 import com.baomidou.mybatisplus.core.toolkit.Constants;
 import com.chengliuxiang.amour.common.utils.LogSensitiveMasker;
 import com.chengliuxiang.amour.common.utils.SqlLogSupport;
+import com.chengliuxiang.amour.common.web.RequestLogWriteGate;
 import org.apache.ibatis.executor.Executor;
 import org.apache.ibatis.mapping.BoundSql;
 import org.apache.ibatis.mapping.MappedStatement;
@@ -52,6 +53,10 @@ public class SqlLogInterceptor implements Interceptor {
 
     @Override
     public Object intercept(Invocation invocation) throws Throwable {
+        if (RequestLogWriteGate.isWriting()) {
+            // 请求操作日志自身的写入不进入 SQL 日志管道，杜绝递归或重复记录。
+            return invocation.proceed();
+        }
         String methodName = invocation.getMethod().getName();
         Object[] args = invocation.getArgs();
         if (args.length < 2 || !(args[0] instanceof MappedStatement)) {

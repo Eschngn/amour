@@ -1,6 +1,7 @@
 package com.chengliuxiang.amour.common.p6spy;
 
 import com.chengliuxiang.amour.common.utils.SqlLogSupport;
+import com.chengliuxiang.amour.common.web.RequestLogWriteGate;
 import com.p6spy.engine.spy.appender.MessageFormattingStrategy;
 
 /**
@@ -16,6 +17,10 @@ public class SqlParameterMaskingP6SpyLogger implements MessageFormattingStrategy
     @Override
     public String formatMessage(int connectionId, String now, long elapsed, String category,
                                 String prepared, String sql, String url) {
+        if (RequestLogWriteGate.isWriting()) {
+            // 请求操作日志自身的 INSERT 不输出到 P6Spy（含慢 SQL），避免日志自记录/递归。
+            return null;
+        }
         StringBuilder message = new StringBuilder();
         message.append("[P6Spy][").append(category == null ? "UNKNOWN" : category).append(']');
         if ("outage".equalsIgnoreCase(category)) {

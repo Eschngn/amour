@@ -2,6 +2,9 @@ import axios from 'axios'
 import { clearAdminSession, getAdminToken } from '@/utils/adminAuth.js'
 import { clearFrontendSession, getFrontendToken } from '@/utils/auth.js'
 
+// 与后端约定的请求端标识，所有 Web 请求都复用同一个 axios 实例。
+const CLIENT_TYPE = 'web'
+
 /**
  * 默认统一请求同源 /api：
  * - 开发环境由 Vite 代理到 http://localhost:8080（见 vite.config.js）
@@ -22,6 +25,7 @@ const instance = axios.create({
   timeout: 15000,
   headers: {
     'Content-Type': 'application/json',
+    'X-Client-Type': CLIENT_TYPE,
   },
 })
 
@@ -31,6 +35,8 @@ function isAdminRequest(config) {
 }
 
 instance.interceptors.request.use((config) => {
+  // 兜底覆盖调用方自定义的头（例如 adminFetch / multipart），避免标识被改写或丢失。
+  config.headers['X-Client-Type'] = CLIENT_TYPE
   const token = isAdminRequest(config) ? getAdminToken() : getFrontendToken()
   if (token) {
     const t = token.trim()
