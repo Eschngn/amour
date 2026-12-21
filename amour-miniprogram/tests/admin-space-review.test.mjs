@@ -36,6 +36,11 @@ const navigations = []
 const toasts = []
 const previews = []
 let pageOptions = null
+/** 模拟真实页面栈：默认停留在「我的」→ 空间审核；可临时替换以覆盖栈底直达场景。 */
+let currentPages = [
+  { route: 'pages/profile/profile' },
+  { route: 'pages/admin-space-review/index' },
+]
 
 const PAGE_ROUTE = 'pages/admin-space-review/index'
 const LIST_PATH = '/admin/space-review/list'
@@ -96,7 +101,7 @@ function installWx() {
       navigations.push({ type: 'switchTab', url: options.url })
     },
     navigateBack(options) {
-      navigations.push({ type: 'navigateBack', url: '' })
+      navigations.push({ type: 'navigateBack', delta: options && options.delta, url: '' })
       if (options && options.success) options.success()
     },
     login(options) {
@@ -105,7 +110,7 @@ function installWx() {
     setClipboardData() {},
   }
   globalThis.getApp = () => ({ globalData: {} })
-  globalThis.getCurrentPages = () => [{ route: PAGE_ROUTE }]
+  globalThis.getCurrentPages = () => currentPages
 }
 
 installWx()
@@ -413,6 +418,10 @@ async function openDetailOn(page, detail, submissionId = 5001) {
 
 test.beforeEach(() => {
   installWx()
+  currentPages = [
+    { route: 'pages/profile/profile' },
+    { route: PAGE_ROUTE },
+  ]
   auth.clearAuth()
   sessionState.resetForTests()
   storage.clear()
@@ -1947,4 +1956,125 @@ test('全流程只访问审核相关 Web 同源接口（POST），无 unpublish 
   requests.filter(r => r.path.startsWith('/admin/')).forEach((record) => {
     assert.equal(record.options.method, 'POST')
   })
+})
+
+/* ============================ 返回层级（逐级返回） ============================ */
+
+test('返回层级结构：导航栏返回交给页面自定义（delta=0 + bind:back），详情态由 page-container 接管右滑 / 物理返回', () => {
+  const wxml = readFileSync(WXML_FILE, 'utf8')
+  assert.match(
+    wxml,
+    /<navigation-bar[^>]*back="\{\{true\}\}"[^>]*delta="\{\{0\}\}"[^>]*bind:back="onNavBack"/,
+    '导航栏返回不能默认弹出一整页，需由 onNavBack 按详情 / 列表层级处理',
+  )
+  const containers = wxml.match(/<page-container[\s>]/g) || []
+  assert.equal(containers.length, 1, '每页最多一个 page-container')
+  assert.match(wxml, /<page-container[^>]*show="\{\{detailVisible\}\}"/, '仅详情打开时接管系统返回')
+  assert.match(wxml, /<page-container[^>]*overlay="\{\{false\}\}"/, '不显示遮罩、不遮挡详情内容')
+  assert.match(wxml, /<page-container[^>]*bind:beforeleave="onDetailBeforeLeave"/)
+})
+
+test('返回层级：审核详情打开时导航栏返回 / 右滑返回只关闭详情回到审核列表，列表态再次返回才退出本页', async () => {
+  const page = await openDetailReady()
+  assert.equal(page.data.detailVisible, true)
+  navigations.length = 0
+
+  // 右滑手势 / 安卓返回键被 page-container 接管：只关闭审核详情，留在当前菜单页（审核列表）。
+  page.onDetailBeforeLeave()
+  assert.equal(page.data.detailVisible, false)
+  assert.equal(page.data.detail, null)
+  assert.equal(page.data.detailTargetId, null)
+  assert.equal(page.data.rows.length, 1, '列表数据与页码保持不变')
+  assert.equal(page.data.current, 1)
+  assert.equal(navigations.length, 0, '详情态返回不能离开空间审核页')
+
+  // 导航栏返回同样先关闭详情。
+  await openDetailOn(page, reviewDetail())
+  page.onNavBack()
+  assert.equal(page.data.detailVisible, false)
+  assert.equal(page.data.rows.length, 1)
+  assert.equal(navigations.length, 0)
+
+  // 列表态返回才退出到上一级菜单（「我的」），只弹出一层。
+  page.onNavBack()
+  assert.deepEqual(navigations, [{ type: 'navigateBack', delta: 1, url: '' }])
+
+  // 列表态下误触系统返回钩子不改变任何状态。
+  page.onDetailBeforeLeave()
+  assert.equal(page.data.detailVisible, false)
+  assert.equal(navigations.length, 1)
+})
+
+test('返回层级：直达空间审核（页面栈仅本页）时，详情返回仍只关详情，列表态返回兜底回「我的」', async () => {
+  const page = await mountWithFirstPage([reviewRow()], 1)
+  currentPages = [{ route: PAGE_ROUTE }]
+  await openDetailOn(page, reviewDetail())
+  navigations.length = 0
+
+  page.onDetailBeforeLeave()
+  assert.equal(page.data.detailVisible, false)
+  assert.equal(navigations.length, 0)
+
+  page.onNavBack()
+  assert.deepEqual(navigations, [{ type: 'reLaunch', url: '/pages/profile/profile' }])
+})
+
+/* ============================ 右滑返回跟手手势 ============================ */
+
+test('右滑返回结构：列表层常驻 + 详情覆盖层，详情层绑定跟手位移与触摸事件', () => {
+  const wxml = readFileSync(WXML_FILE, 'utf8')
+  assert.match(wxml, /class="page-stage"/)
+  assert.match(wxml, /class="page-layer page-layer--list"/)
+  assert.match(wxml, /class="page-layer page-layer--detail[^"]*"/)
+  assert.match(wxml, /wx:if="\{\{pageReady && \(detailVisible \|\| detailClosing\)\}\}"/)
+  assert.match(wxml, /<template name="space-review-detail-view">/)
+  assert.match(wxml, /style="transform: translateX\(\{\{detailOffset\}\}px\);"/)
+  assert.match(wxml, /bindtouchstart="onDetailTouchStart"/)
+  assert.match(wxml, /bindtouchmove="onDetailTouchMove"/)
+  assert.match(wxml, /bindtouchend="onDetailTouchEnd"/)
+  assert.match(wxml, /bindtouchcancel="onDetailTouchCancel"/)
+  assert.doesNotMatch(wxml, /duration="\{\{0\}\}"/)
+  assert.doesNotMatch(wxml, /height:0;overflow:hidden/)
+})
+
+test('右滑返回手势：审核详情跟随手指位移；未达阈值回弹；达到阈值关闭并保留列表筛选、页码与数据', async () => {
+  const page = await mountWithFirstPage([reviewRow()], 45)
+  page.onChangeStatus({ detail: { value: 1 } })
+  page.onQuery()
+  ok(takeHeld(LIST_PATH).options, { current: 1, size: 20, total: 45, records: [reviewRow()] })
+  await settle()
+  page.onNextPage()
+  ok(takeHeld(LIST_PATH).options, { current: 2, size: 20, total: 45, records: [reviewRow({ submissionId: 5005 })] })
+  await settle()
+  await openDetailOn(page, reviewDetail({ submissionId: 5005 }), 5005)
+  navigations.length = 0
+
+  // 跟手位移
+  page.onDetailTouchStart({ touches: [{ clientX: 20, clientY: 200 }], timeStamp: 1000 })
+  page.onDetailTouchMove({ touches: [{ clientX: 70, clientY: 202 }], timeStamp: 1200 })
+  assert.equal(page.data.detailOffset, 50)
+  assert.equal(page.data.detailTransition, false)
+
+  // 未达阈值：回弹复位
+  page.onDetailTouchEnd({ changedTouches: [{ clientX: 70, clientY: 202 }], timeStamp: 1300 })
+  assert.equal(page.data.detailOffset, 0)
+  assert.equal(page.data.detailVisible, true)
+  assert.equal(page.data.detailClosing, false)
+
+  // 达到距离阈值：关闭审核详情，停留在审核列表并保留筛选 / 页码 / 数据
+  page.onDetailTouchStart({ touches: [{ clientX: 20, clientY: 200 }], timeStamp: 2000 })
+  page.onDetailTouchMove({ touches: [{ clientX: 170, clientY: 200 }], timeStamp: 2200 })
+  assert.equal(page.data.detailOffset, 150)
+  page.onDetailTouchEnd({ changedTouches: [{ clientX: 170, clientY: 200 }], timeStamp: 2300 })
+  assert.equal(page.data.detailVisible, false)
+  assert.equal(page.data.detail, null)
+  assert.equal(page.data.detailTargetId, null)
+  assert.equal(page.data.detailClosing, true)
+  assert.equal(page.data.detailClosingView.detail.submissionId, 5005)
+  assert.equal(page.data.rows.length, 1)
+  assert.equal(page.data.rows[0].submissionId, 5005)
+  assert.equal(page.data.current, 2)
+  assert.equal(page.data.total, 45)
+  assert.equal(page.data.filters.status, 'PENDING')
+  assert.equal(navigations.length, 0)
 })

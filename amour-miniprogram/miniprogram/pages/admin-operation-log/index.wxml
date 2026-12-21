@@ -1,17 +1,17 @@
 <!-- 管理控制台 · 操作日志（只读）：筛选查询 + 分页列表 + 单条详情（含请求/响应正文）。 -->
-<navigation-bar title="操作日志" back="{{true}}" color="#623640" background="#fdf9f6"></navigation-bar>
+<navigation-bar title="操作日志" back="{{true}}" delta="{{0}}" color="#623640" background="#fdf9f6" bind:back="onNavBack"></navigation-bar>
 
-<scroll-view class="page-scroll" scroll-y bounces="{{false}}" type="list" enhanced show-scrollbar="false">
-  <view class="admin-page">
-    <view class="admin-header">
-      <text class="admin-eyebrow">ADMIN CONSOLE</text>
-      <text class="admin-title">操作日志</text>
-      <text class="admin-subtitle">只读查询管理员操作留痕，条件与 Web 管理控制台一致。</text>
-    </view>
+<!-- 详情为同页子视图：打开期间由 page-container 接管系统返回（右滑手势 / 安卓返回键），先关闭详情回到日志列表，再次返回才退出本页 -->
+<page-container
+  show="{{detailVisible}}"
+  overlay="{{false}}"
+  duration="{{240}}"
+  custom-style="height:1px;overflow:hidden;background:transparent;"
+  bind:beforeleave="onDetailBeforeLeave"
+></page-container>
 
-    <block wx:if="{{pageReady}}">
-      <!-- 详情子视图（同页切换，关闭后列表状态保持） -->
-      <block wx:if="{{detailVisible}}">
+<!-- 详情模板：正常显示与返回过渡共用同一份结构，返回时用离开瞬间的快照渲染，避免内容闪烁 -->
+<template name="operation-log-detail-view">
         <view class="detail-bar">
           <view class="back-button" bindtap="onCloseDetail">‹ 返回列表</view>
           <text class="detail-bar-note">日志详情仅供只读查看</text>
@@ -29,14 +29,45 @@
 
         <block wx:elif="{{detail}}">
           <view class="space-card">
-            <view class="kv-list">
+            <view class="log-detail-top">
+              <view class="log-detail-top-main">
+                <text class="field-caption">具体请求名称</text>
+                <text class="log-detail-name">{{detail.requestNameText}}</text>
+              </view>
+              <text class="badge badge--{{detail.httpStatusTone}}">{{detail.httpStatusText}}</text>
+            </view>
+
+            <view class="log-detail-path-block">
+              <text class="field-caption">请求路径</text>
+              <view class="log-detail-path-row">
+                <text class="badge badge--slate">{{detail.httpMethodText}}</text>
+                <text class="log-detail-path">{{detail.requestPathText}}</text>
+              </view>
+            </view>
+
+            <view class="meta-grid meta-panel log-detail-meta">
+              <view class="meta-cell">
+                <text class="meta-label">请求时间</text>
+                <text class="meta-value">{{detail.createTimeText}}</text>
+              </view>
+              <view class="meta-cell">
+                <text class="meta-label">耗时</text>
+                <text class="meta-value">{{detail.durationText}}</text>
+              </view>
+              <view class="meta-cell">
+                <text class="meta-label">业务错误码</text>
+                <text class="meta-value">{{detail.businessErrorCodeText}}</text>
+              </view>
+              <view class="meta-cell">
+                <text class="meta-label">HTTP 状态码</text>
+                <text class="meta-value">{{detail.httpStatusText}}</text>
+              </view>
+            </view>
+
+            <view class="kv-list log-detail-kv">
               <view class="kv-row">
                 <text class="kv-label">记录 ID</text>
                 <text class="kv-value">{{detail.idText}}</text>
-              </view>
-              <view class="kv-row">
-                <text class="kv-label">请求时间</text>
-                <text class="kv-value">{{detail.createTimeText}}</text>
               </view>
               <view class="kv-row">
                 <text class="kv-label">用户</text>
@@ -55,30 +86,8 @@
                 <text class="kv-value">{{detail.httpMethodText}}</text>
               </view>
               <view class="kv-row">
-                <text class="kv-label">具体请求名称</text>
-                <text class="kv-value">{{detail.requestNameText}}</text>
-              </view>
-              <view class="kv-row">
-                <text class="kv-label">HTTP 状态码</text>
-                <text class="kv-value">
-                  <text class="badge badge--{{detail.httpStatusTone}}">{{detail.httpStatusText}}</text>
-                </text>
-              </view>
-              <view class="kv-row">
-                <text class="kv-label">业务错误码</text>
-                <text class="kv-value">{{detail.businessErrorCodeText}}</text>
-              </view>
-              <view class="kv-row">
-                <text class="kv-label">耗时</text>
-                <text class="kv-value">{{detail.durationText}}</text>
-              </view>
-              <view class="kv-row">
                 <text class="kv-label">客户端 IP</text>
                 <text class="kv-value">{{detail.clientIpText}}</text>
-              </view>
-              <view class="kv-row">
-                <text class="kv-label">请求路径</text>
-                <text class="kv-value">{{detail.requestPathText}}</text>
               </view>
               <view class="kv-row">
                 <text class="kv-label">traceId</text>
@@ -111,83 +120,101 @@
         <view wx:else class="state-card">
           <text class="state-title">{{emptyDetailText}}</text>
         </view>
-      </block>
+</template>
 
-      <!-- 筛选表单 + 分页列表 -->
-      <block wx:else>
+<view class="page-stage">
+  <!-- 列表层常驻：打开详情期间不卸载，返回后滚动位置、筛选条件、分页与已加载数据保持不变 -->
+  <view class="page-layer page-layer--list">
+    <scroll-view class="page-scroll" scroll-y bounces="{{false}}" type="list" enhanced show-scrollbar="false">
+      <view class="admin-page admin-log">
+        <view class="admin-header">
+          <text class="admin-eyebrow">ADMIN CONSOLE</text>
+          <text class="admin-title">操作日志</text>
+          <text class="admin-subtitle">只读查询管理员操作留痕，条件与 Web 管理控制台一致。</text>
+        </view>
+
+        <block wx:if="{{pageReady}}">
         <view class="panel filter-panel">
-          <view class="panel-head">
-            <text class="section-title">筛选条件</text>
-            <text class="section-hint">{{timeFormatHint}}</text>
-          </view>
-
-          <view class="filter-item">
-            <text class="field-label">开始日期</text>
-            <view class="date-row">
-              <picker class="date-cell" mode="date" value="{{startDate}}" bindchange="onChangeStartDate">
-                <view class="picker-value">{{startDate || '选择开始日期'}}</view>
-              </picker>
-              <text class="date-suffix">当天 00:00:00 起</text>
+          <view class="filter-head">
+            <view class="filter-head-main">
+              <text class="section-title">筛选条件</text>
+              <text class="filter-head-hint">{{timeFormatHint}}</text>
+            </view>
+            <view class="filter-toggle" bindtap="onToggleFilters" aria-role="button">
+              <text>{{filtersExpanded ? '收起筛选' : '更多筛选'}}</text>
+              <text class="filter-toggle-arrow {{filtersExpanded ? 'is-open' : ''}}">▾</text>
             </view>
           </view>
 
-          <view class="filter-item">
-            <text class="field-label">结束日期</text>
-            <view class="date-row">
+          <view class="filter-grid">
+            <view class="filter-item filter-item--half">
+              <text class="field-label">开始日期</text>
+              <picker class="date-cell" mode="date" value="{{startDate}}" bindchange="onChangeStartDate">
+                <view class="picker-value">{{startDate || '选择开始日期'}}</view>
+              </picker>
+              <text class="field-hint">当天 00:00:00 起</text>
+            </view>
+
+            <view class="filter-item filter-item--half">
+              <text class="field-label">结束日期</text>
               <picker class="date-cell" mode="date" value="{{endDate}}" bindchange="onChangeEndDate">
                 <view class="picker-value">{{endDate || '选择结束日期'}}</view>
               </picker>
-              <text class="date-suffix">当天 23:59:59 止</text>
+              <text class="field-hint">当天 23:59:59 止</text>
+            </view>
+
+            <view class="filter-item filter-item--full">
+              <text class="field-label">请求路径关键字</text>
+              <input class="filter-input" type="text" value="{{filters.requestPath}}" placeholder="请求路径关键字（包含匹配）" placeholder-class="input-placeholder" bindinput="onInputRequestPath" />
+            </view>
+
+            <view class="filter-item filter-item--half">
+              <text class="field-label">请求端</text>
+              <picker class="date-cell" mode="selector" range="{{clientTypeRange}}" value="{{clientTypeIndex}}" bindchange="onChangeClientType">
+                <view class="picker-value">{{clientTypeRange[clientTypeIndex]}}</view>
+              </picker>
+            </view>
+
+            <view class="filter-item filter-item--half">
+              <text class="field-label">用户 ID</text>
+              <input class="filter-input" type="number" value="{{filters.userId}}" placeholder="用户 ID（正整数）" placeholder-class="input-placeholder" bindinput="onInputUserId" />
             </view>
           </view>
 
           <view class="date-clear-row">
-            <view class="mini-button" bindtap="onClearDates">清空时间</view>
+            <view class="mini-button mini-button--small mini-button--ghost" bindtap="onClearDates">清空时间</view>
           </view>
 
-          <view class="filter-item">
-            <text class="field-label">用户 ID</text>
-            <input class="filter-input" type="number" value="{{filters.userId}}" placeholder="用户 ID（正整数）" placeholder-class="input-placeholder" bindinput="onInputUserId" />
-          </view>
+          <view wx:if="{{filtersExpanded}}" class="filter-expand">
+            <view class="filter-grid">
+              <view class="filter-item filter-item--full">
+                <text class="field-label">请求方法</text>
+                <view class="method-row">
+                  <picker class="method-cell" mode="selector" range="{{httpMethodRange}}" value="{{httpMethodIndex}}" bindchange="onChangeHttpMethod">
+                    <view class="picker-value">{{httpMethodRange[httpMethodIndex]}}</view>
+                  </picker>
+                  <input class="filter-input method-input" type="text" value="{{filters.httpMethod}}" placeholder="或输入自定义方法" placeholder-class="input-placeholder" bindinput="onInputHttpMethod" />
+                </view>
+              </view>
 
-          <view class="filter-item">
-            <text class="field-label">请求端</text>
-            <picker mode="selector" range="{{clientTypeRange}}" value="{{clientTypeIndex}}" bindchange="onChangeClientType">
-              <view class="picker-value">{{clientTypeRange[clientTypeIndex]}}</view>
-            </picker>
-          </view>
+              <view class="filter-item filter-item--half">
+                <text class="field-label">HTTP 状态码</text>
+                <input class="filter-input" type="number" value="{{filters.httpStatus}}" placeholder="状态码（100-599）" placeholder-class="input-placeholder" bindinput="onInputHttpStatus" />
+              </view>
 
-          <view class="filter-item">
-            <text class="field-label">请求方法</text>
-            <view class="method-row">
-              <picker class="method-cell" mode="selector" range="{{httpMethodRange}}" value="{{httpMethodIndex}}" bindchange="onChangeHttpMethod">
-                <view class="picker-value">{{httpMethodRange[httpMethodIndex]}}</view>
-              </picker>
-              <input class="filter-input method-input" type="text" value="{{filters.httpMethod}}" placeholder="或输入自定义方法" placeholder-class="input-placeholder" bindinput="onInputHttpMethod" />
+              <view class="filter-item filter-item--half">
+                <text class="field-label">业务错误码</text>
+                <input class="filter-input" type="text" value="{{filters.businessErrorCode}}" placeholder="业务错误码" placeholder-class="input-placeholder" bindinput="onInputBusinessErrorCode" />
+              </view>
+
+              <view class="filter-item filter-item--full">
+                <text class="field-label">traceId</text>
+                <input class="filter-input" type="text" value="{{filters.traceId}}" placeholder="traceId（精确）" placeholder-class="input-placeholder" bindinput="onInputTraceId" />
+              </view>
             </view>
           </view>
 
-          <view class="filter-item">
-            <text class="field-label">HTTP 状态码</text>
-            <input class="filter-input" type="number" value="{{filters.httpStatus}}" placeholder="状态码（100-599）" placeholder-class="input-placeholder" bindinput="onInputHttpStatus" />
-          </view>
-
-          <view class="filter-item">
-            <text class="field-label">业务错误码</text>
-            <input class="filter-input" type="text" value="{{filters.businessErrorCode}}" placeholder="业务错误码" placeholder-class="input-placeholder" bindinput="onInputBusinessErrorCode" />
-          </view>
-
-          <view class="filter-item">
-            <text class="field-label">traceId</text>
-            <input class="filter-input" type="text" value="{{filters.traceId}}" placeholder="traceId（精确）" placeholder-class="input-placeholder" bindinput="onInputTraceId" />
-          </view>
-
-          <view class="filter-item">
-            <text class="field-label">请求路径关键字</text>
-            <input class="filter-input" type="text" value="{{filters.requestPath}}" placeholder="请求路径关键字（包含匹配）" placeholder-class="input-placeholder" bindinput="onInputRequestPath" />
-          </view>
-
-          <view class="action-row">
+          <view class="action-row filter-actions">
             <view class="mini-button mini-button--primary" bindtap="onQuery">查询</view>
             <view class="mini-button" bindtap="onReset">重置</view>
             <view class="mini-button {{loading ? 'is-disabled' : ''}}" bindtap="onRefresh">刷新</view>
@@ -211,6 +238,7 @@
 
         <block wx:elif="{{rows.length}}">
           <view wx:for="{{rows}}" wx:key="id" class="log-card" data-id="{{item.id}}" bindtap="onOpenDetail">
+            <view class="log-card-accent log-card-accent--{{item.httpStatusTone}}"></view>
             <view class="log-card-head">
               <text class="log-time">{{item.createTimeText}}</text>
               <text class="badge badge--{{item.httpStatusTone}}">{{item.httpStatusText}}</text>
@@ -257,7 +285,7 @@
             </view>
 
             <view class="log-actions">
-              <view class="detail-button" data-id="{{item.id}}" catchtap="onOpenDetail">查看详情</view>
+              <view class="detail-button" data-id="{{item.id}}" catchtap="onOpenDetail">查看详情 ›</view>
             </view>
           </view>
         </block>
@@ -282,12 +310,33 @@
             <view class="mini-button {{loading ? 'is-disabled' : ''}}" bindtap="onLoadMore">加载更多</view>
           </view>
         </view>
-      </block>
-    </block>
+        </block>
 
-    <view wx:else class="state-card">
-      <view class="state-spinner"></view>
-      <text class="state-title">加载中…</text>
-    </view>
+        <view wx:else class="state-card">
+          <view class="state-spinner"></view>
+          <text class="state-title">加载中…</text>
+        </view>
+      </view>
+    </scroll-view>
   </view>
-</scroll-view>
+
+  <!-- 详情层：同页子视图覆盖在列表之上；右滑手势驱动跟手位移，松手按阈值完成返回或回弹 -->
+  <view
+    wx:if="{{pageReady && (detailVisible || detailClosing)}}"
+    class="page-layer page-layer--detail {{detailClosing ? 'is-leaving' : 'is-entering'}} {{detailTransition ? 'is-swipe-transition' : ''}}"
+    style="transform: translateX({{detailOffset}}px);"
+    bindtouchstart="onDetailTouchStart"
+    bindtouchmove="onDetailTouchMove"
+    bindtouchend="onDetailTouchEnd"
+    bindtouchcancel="onDetailTouchCancel"
+  >
+    <scroll-view class="page-scroll" scroll-y bounces="{{false}}" type="list" enhanced show-scrollbar="false">
+      <view class="admin-page admin-log">
+        <template
+          is="operation-log-detail-view"
+          data="{{detail: detailClosing ? detailClosingView.detail : detail, detailLoading: detailClosing ? detailClosingView.detailLoading : detailLoading, detailError: detailClosing ? detailClosingView.detailError : detailError, bodyNotice: bodyNotice, emptyDetailText: emptyDetailText}}"
+        />
+      </view>
+    </scroll-view>
+  </view>
+</view>

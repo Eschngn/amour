@@ -28,6 +28,11 @@ const routes = new Map()
 const navigations = []
 const toasts = []
 let pageOptions = null
+/** 模拟真实页面栈：默认停留在「我的」→ 空间管理；可临时替换以覆盖栈底直达场景。 */
+let currentPages = [
+  { route: 'pages/profile/profile' },
+  { route: 'pages/admin-space/index' },
+]
 
 function installWx() {
   globalThis.wx = {
@@ -61,12 +66,16 @@ function installWx() {
     switchTab(options) {
       navigations.push({ type: 'switchTab', url: options.url })
     },
+    navigateBack(options) {
+      navigations.push({ type: 'navigateBack', delta: options && options.delta, url: '' })
+      if (options && options.success) options.success()
+    },
     login(options) {
       if (options && options.success) options.success({ code: 'mock-wechat-code' })
     },
   }
   globalThis.getApp = () => ({ globalData: {} })
-  globalThis.getCurrentPages = () => [{ route: 'pages/admin-space/index' }]
+  globalThis.getCurrentPages = () => currentPages
 }
 
 installWx()
@@ -565,6 +574,10 @@ function archiveDetail(overrides = {}) {
 
 test.beforeEach(() => {
   installWx()
+  currentPages = [
+    { route: 'pages/profile/profile' },
+    { route: 'pages/admin-space/index' },
+  ]
   // 先清理本地凭证（会触发 auth-cleared 订阅），再重置会话状态，避免残留 UNAUTHENTICATED。
   auth.clearAuth()
   sessionState.resetForTests()
@@ -2584,4 +2597,193 @@ test('视图切换会关闭留档详情并使其在途请求失效', async () =>
   assert.equal(page.data.archiveDetailVisible, false)
   assert.equal(page.data.archiveDetail, null)
   assert.equal(page.data.archiveDetailLoading, false)
+})
+
+/* ============================ 返回层级（逐级返回） ============================ */
+
+test('返回层级结构：导航栏返回交给页面自定义（delta=0 + bind:back），任一详情打开时由 page-container 接管右滑 / 物理返回', () => {
+  const wxml = readFileSync(WXML_FILE, 'utf8')
+  assert.match(
+    wxml,
+    /<navigation-bar[^>]*back="\{\{true\}\}"[^>]*delta="\{\{0\}\}"[^>]*bind:back="onNavBack"/,
+    '导航栏返回不能默认弹出一整页，需由 onNavBack 按详情 / 列表层级处理',
+  )
+  const containers = wxml.match(/<page-container[\s>]/g) || []
+  assert.equal(containers.length, 1, '每页最多一个 page-container')
+  assert.match(
+    wxml,
+    /<page-container[^>]*show="\{\{detailVisible \|\| archiveDetailVisible\}\}"/,
+    '空间详情与留档详情打开时都要接管系统返回',
+  )
+  assert.match(wxml, /<page-container[^>]*overlay="\{\{false\}\}"/, '不显示遮罩、不遮挡详情内容')
+  assert.match(wxml, /<page-container[^>]*bind:beforeleave="onDetailBeforeLeave"/)
+})
+
+test('返回层级：空间详情打开时导航栏返回 / 右滑返回只关闭详情回到空间列表，列表态再次返回才退出本页', async () => {
+  const page = await mountAdminPage()
+  ok(takeHeld('/admin/space/list').options, { records: [spaceRow()], total: 1 })
+  await settle()
+  page.onOpenSpaceDetail({ currentTarget: { dataset: { spaceId: 101 } } })
+  ok(takeHeld('/admin/space/detail').options, spaceDetail())
+  await settle()
+  assert.equal(page.data.detailVisible, true)
+  navigations.length = 0
+
+  // 右滑手势 / 安卓返回键被 page-container 接管：只关闭空间详情，留在当前菜单页（空间列表）。
+  page.onDetailBeforeLeave()
+  assert.equal(page.data.detailVisible, false)
+  assert.equal(page.data.detail, null)
+  assert.equal(page.data.detailSpaceId, null)
+  assert.equal(page.data.view, 'spaces')
+  assert.equal(page.data.spaceRows.length, 1, '列表数据与筛选保持不变')
+  assert.equal(page.data.spaceCurrent, 1)
+  assert.equal(navigations.length, 0, '详情态返回不能离开空间管理页')
+
+  // 导航栏返回同样先关闭详情。
+  page.onOpenSpaceDetail({ currentTarget: { dataset: { spaceId: 101 } } })
+  ok(takeHeld('/admin/space/detail').options, spaceDetail())
+  await settle()
+  page.onNavBack()
+  assert.equal(page.data.detailVisible, false)
+  assert.equal(page.data.spaceRows.length, 1)
+  assert.equal(navigations.length, 0)
+
+  // 列表态返回才退出到上一级菜单（「我的」），只弹出一层。
+  page.onNavBack()
+  assert.deepEqual(navigations, [{ type: 'navigateBack', delta: 1, url: '' }])
+
+  // 列表态下误触系统返回钩子不改变任何状态。
+  page.onDetailBeforeLeave()
+  assert.equal(page.data.detailVisible, false)
+  assert.equal(navigations.length, 1)
+})
+
+test('返回层级：留档详情打开时返回只关闭留档详情并留在「已销毁空间（留档）」菜单，再次返回才退出本页', async () => {
+  const page = await mountAdminPage()
+  ok(takeHeld('/admin/space/list').options, { records: [], total: 0 })
+  await settle()
+  page.onSwitchView({ currentTarget: { dataset: { view: 'archives' } } })
+  ok(takeHeld('/admin/space/archive/list').options, { records: [archiveRow()], total: 1 })
+  await settle()
+  page.onOpenArchiveDetail({ currentTarget: { dataset: { archiveId: 501 } } })
+  ok(takeHeld('/admin/space/archive/detail').options, archiveDetail())
+  await settle()
+  assert.equal(page.data.archiveDetailVisible, true)
+  navigations.length = 0
+
+  page.onDetailBeforeLeave()
+  assert.equal(page.data.archiveDetailVisible, false)
+  assert.equal(page.data.archiveDetail, null)
+  assert.equal(page.data.archiveDetailId, null)
+  assert.equal(page.data.view, 'archives', '返回后仍停留在留档菜单视图')
+  assert.equal(page.data.archiveRows.length, 1, '留档列表数据与页码保持不变')
+  assert.equal(navigations.length, 0)
+
+  page.onOpenArchiveDetail({ currentTarget: { dataset: { archiveId: 501 } } })
+  ok(takeHeld('/admin/space/archive/detail').options, archiveDetail())
+  await settle()
+  page.onNavBack()
+  assert.equal(page.data.archiveDetailVisible, false)
+  assert.equal(page.data.view, 'archives')
+  assert.equal(navigations.length, 0)
+
+  page.onNavBack()
+  assert.deepEqual(navigations, [{ type: 'navigateBack', delta: 1, url: '' }])
+})
+
+test('返回层级：直达空间管理（页面栈仅本页）时，详情返回仍只关详情，列表态返回兜底回「我的」', async () => {
+  const page = await mountAdminPage()
+  ok(takeHeld('/admin/space/list').options, { records: [spaceRow()], total: 1 })
+  await settle()
+  currentPages = [{ route: 'pages/admin-space/index' }]
+  page.onOpenSpaceDetail({ currentTarget: { dataset: { spaceId: 101 } } })
+  ok(takeHeld('/admin/space/detail').options, spaceDetail())
+  await settle()
+  navigations.length = 0
+
+  page.onDetailBeforeLeave()
+  assert.equal(page.data.detailVisible, false)
+  assert.equal(navigations.length, 0)
+
+  page.onNavBack()
+  assert.deepEqual(navigations, [{ type: 'reLaunch', url: '/pages/profile/profile' }])
+})
+
+/* ============================ 右滑返回跟手手势 ============================ */
+
+test('右滑返回结构：移除零高度瞬时 page-container，空间 / 留档详情层均绑定跟手位移与触摸事件', () => {
+  const wxml = readFileSync(WXML_FILE, 'utf8')
+  assert.match(wxml, /style="transform: translateX\(\{\{detailOffset\}\}px\);"/)
+  assert.match(wxml, /style="transform: translateX\(\{\{archiveDetailOffset\}\}px\);"/)
+  ;[
+    'onSpaceDetailTouchStart', 'onSpaceDetailTouchMove', 'onSpaceDetailTouchEnd', 'onSpaceDetailTouchCancel',
+    'onArchiveDetailTouchStart', 'onArchiveDetailTouchMove', 'onArchiveDetailTouchEnd', 'onArchiveDetailTouchCancel',
+  ].forEach((name) => {
+    assert.match(wxml, new RegExp(`bindtouch(?:start|move|end|cancel)="${name}"`), `缺少手势绑定 ${name}`)
+  })
+  assert.doesNotMatch(wxml, /duration="\{\{0\}\}"/)
+  assert.doesNotMatch(wxml, /height:0;overflow:hidden/)
+})
+
+test('右滑返回手势：空间详情跟手位移 / 回弹 / 完成返回保留菜单与列表状态；留档详情同样逐级关闭', async () => {
+  const page = await mountAdminPage()
+  ok(takeHeld('/admin/space/list').options, { records: [spaceRow()], total: 25 })
+  await settle()
+  page.onSpaceNext()
+  ok(takeHeld('/admin/space/list').options, { records: [spaceRow({ spaceId: 111 })], total: 25 })
+  await settle()
+  page.onSpaceKeywordInput({ detail: { value: '星河' } })
+  page.onSpaceKeywordConfirm()
+  ok(takeHeld('/admin/space/list').options, { records: [spaceRow({ spaceId: 101 })], total: 25 })
+  await settle()
+  page.onOpenSpaceDetail({ currentTarget: { dataset: { spaceId: 101 } } })
+  ok(takeHeld('/admin/space/detail').options, spaceDetail())
+  await settle()
+  navigations.length = 0
+
+  // 跟手位移
+  page.onSpaceDetailTouchStart({ touches: [{ clientX: 20, clientY: 200 }], timeStamp: 1000 })
+  page.onSpaceDetailTouchMove({ touches: [{ clientX: 70, clientY: 201 }], timeStamp: 1200 })
+  assert.equal(page.data.detailOffset, 50)
+  assert.equal(page.data.detailTransition, false)
+
+  // 未达阈值：回弹复位
+  page.onSpaceDetailTouchEnd({ changedTouches: [{ clientX: 70, clientY: 201 }], timeStamp: 1300 })
+  assert.equal(page.data.detailOffset, 0)
+  assert.equal(page.data.detailVisible, true)
+  assert.equal(page.data.detailClosing, false)
+
+  // 达到距离阈值：关闭空间详情，仍停留在空间列表且筛选 / 页码 / 数据不变
+  page.onSpaceDetailTouchStart({ touches: [{ clientX: 20, clientY: 200 }], timeStamp: 2000 })
+  page.onSpaceDetailTouchMove({ touches: [{ clientX: 170, clientY: 200 }], timeStamp: 2200 })
+  assert.equal(page.data.detailOffset, 150)
+  page.onSpaceDetailTouchEnd({ changedTouches: [{ clientX: 170, clientY: 200 }], timeStamp: 2300 })
+  assert.equal(page.data.detailVisible, false)
+  assert.equal(page.data.detail, null)
+  assert.equal(page.data.detailClosing, true)
+  assert.equal(page.data.view, 'spaces')
+  assert.equal(page.data.spaceCurrent, 1)
+  assert.equal(page.data.spaceQuery.keyword, '星河')
+  assert.equal(page.data.spaceRows[0].spaceId, 101)
+  assert.equal(navigations.length, 0)
+
+  // 留档详情：同样支持跟手位移与阈值关闭，返回后仍停留在「已销毁空间（留档）」视图
+  page.onSwitchView({ currentTarget: { dataset: { view: 'archives' } } })
+  ok(takeHeld('/admin/space/archive/list').options, { records: [archiveRow()], total: 1 })
+  await settle()
+  page.onOpenArchiveDetail({ currentTarget: { dataset: { archiveId: 501 } } })
+  ok(takeHeld('/admin/space/archive/detail').options, archiveDetail())
+  await settle()
+  navigations.length = 0
+  page.onArchiveDetailTouchStart({ touches: [{ clientX: 20, clientY: 200 }], timeStamp: 3000 })
+  page.onArchiveDetailTouchMove({ touches: [{ clientX: 170, clientY: 200 }], timeStamp: 3200 })
+  assert.equal(page.data.archiveDetailOffset, 150)
+  page.onArchiveDetailTouchEnd({ changedTouches: [{ clientX: 170, clientY: 200 }], timeStamp: 3300 })
+  assert.equal(page.data.archiveDetailVisible, false)
+  assert.equal(page.data.archiveDetail, null)
+  assert.equal(page.data.archiveDetailClosing, true)
+  assert.equal(page.data.view, 'archives')
+  assert.equal(page.data.archiveRows.length, 1)
+  assert.equal(page.data.archiveRows[0].archiveId, 501)
+  assert.equal(navigations.length, 0)
 })

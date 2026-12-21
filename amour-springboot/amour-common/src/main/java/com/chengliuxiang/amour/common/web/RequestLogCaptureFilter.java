@@ -54,6 +54,12 @@ public class RequestLogCaptureFilter extends OncePerRequestFilter {
             chain.doFilter(request, response);
             return;
         }
+        String path = request.getRequestURI() == null ? "" : request.getRequestURI();
+        if (isHealthCheckPath(path)) {
+            // 健康检查 / 小程序开发版探活不属于业务操作，直接透传、不采集。
+            chain.doFilter(request, response);
+            return;
+        }
         String traceId = TraceContext.currentTraceId();
         if (traceId == null || traceId.trim().isEmpty()) {
             // 允许单独部署过滤器时仍按请求序号进入，但不生成任何 traceId；不阻断业务。
@@ -64,7 +70,6 @@ public class RequestLogCaptureFilter extends OncePerRequestFilter {
         final long startNanos = System.nanoTime();
         final Long userOnEnter = currentLoginUserId();
         String method = request.getMethod() == null ? "UNKNOWN" : request.getMethod().toUpperCase(Locale.ROOT);
-        String path = request.getRequestURI() == null ? "" : request.getRequestURI();
         String clientType = RequestLogSupport.clientType(request.getHeader(RequestLogSupport.CLIENT_HEADER));
         String clientIp = RequestLogSupport.clientIp(request.getRemoteAddr(), request.getHeader("X-Forwarded-For"));
         String contentType = request.getContentType() == null ? "" : request.getContentType().toLowerCase(Locale.ROOT);
@@ -180,6 +185,12 @@ public class RequestLogCaptureFilter extends OncePerRequestFilter {
         } catch (Exception e) {
             return RequestLogSupport.OMITTED;
         }
+    }
+
+    /** 健康检查路径：仅精确匹配 /health、/api/health 及其子路径，不影响 /health-check 等业务路径。 */
+    private static boolean isHealthCheckPath(String path) {
+        return "/health".equals(path) || "/api/health".equals(path)
+                || path.startsWith("/health/") || path.startsWith("/api/health/");
     }
 
     private Long userId(Long userOnEnter) {

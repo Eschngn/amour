@@ -1,7 +1,7 @@
 <navigation-bar title="数据看板" back="{{true}}" color="#623640" background="#fdf9f6"></navigation-bar>
 
 <scroll-view class="page-scroll" scroll-y bounces="{{false}}" type="list" enhanced show-scrollbar="false">
-  <view class="admin-page">
+  <view class="admin-page admin-dashboard">
     <view class="admin-header">
       <text class="admin-eyebrow">ADMIN CONSOLE · DASHBOARD</text>
       <text class="admin-title">数据看板</text>
@@ -25,7 +25,7 @@
           <view class="section-head-side">
             <text wx:if="{{summaryLoaded}}" class="section-meta">数据更新时间：{{summary.generatedAt}}</text>
             <view
-              class="mini-button {{summaryLoading ? 'is-disabled' : ''}}"
+              class="mini-button mini-button--small {{summaryLoading ? 'is-disabled' : ''}}"
               bindtap="onRefreshSummary"
             >{{summaryLoading ? '更新中…' : '刷新'}}</view>
           </view>
@@ -35,14 +35,18 @@
         <view wx:if="{{summaryError}}" class="inline-error" aria-role="alert">
           <text class="inline-error-text">平台概况加载失败：{{summaryError}}</text>
           <view
-            class="mini-button mini-button--primary {{summaryLoading ? 'is-disabled' : ''}}"
+            class="mini-button mini-button--small mini-button--primary {{summaryLoading ? 'is-disabled' : ''}}"
             bindtap="onSummaryRetry"
           >重试</view>
         </view>
 
         <!-- 4 张概览卡：待审核空间 / 待审核内容 / 空间总数 / 公开空间 -->
         <view class="overview-grid">
-          <view wx:for="{{summary.cards}}" wx:key="key" class="overview-card">
+          <view
+            wx:for="{{summary.cards}}"
+            wx:key="key"
+            class="overview-card {{item.key === 'pendingSpaceReviewCount' || item.key === 'pendingContentReviewCount' ? 'overview-card--notice' : ''}}"
+          >
             <text class="overview-label">{{item.label}}</text>
             <view wx:if="{{summaryLoading && !summaryLoaded}}" class="skeleton-line"></view>
             <text wx:else class="overview-value">{{item.value}}</text>
@@ -52,7 +56,9 @@
 
         <!-- 空间状态 6 项 -->
         <view class="panel">
-          <text class="panel-title">空间状态</text>
+          <view class="panel-head panel-head--inline">
+            <text class="panel-title">空间状态</text>
+          </view>
           <view class="stat-grid">
             <view wx:for="{{summary.spaceStatus}}" wx:key="key" class="stat-cell">
               <text class="stat-label">{{item.label}}</text>
@@ -63,22 +69,26 @@
 
         <!-- 待办与用户 -->
         <view class="panel">
-          <view class="panel-head">
+          <view class="panel-head panel-head--inline">
             <text class="panel-title">待办与用户</text>
             <text wx:if="{{summary.pendingBadge}}" class="pending-badge">{{summary.pendingBadge}}</text>
           </view>
-          <text class="field-caption">待办数字</text>
-          <view class="stat-grid stat-grid--3">
-            <view wx:for="{{summary.todoStats}}" wx:key="key" class="stat-cell">
-              <text class="stat-label">{{item.label}}</text>
-              <text class="stat-value">{{summaryLoading && !summaryLoaded ? '—' : item.value}}</text>
+          <view class="stat-group">
+            <text class="field-caption">待办数字</text>
+            <view class="stat-grid stat-grid--3">
+              <view wx:for="{{summary.todoStats}}" wx:key="key" class="stat-cell">
+                <text class="stat-label">{{item.label}}</text>
+                <text class="stat-value">{{summaryLoading && !summaryLoaded ? '—' : item.value}}</text>
+              </view>
             </view>
           </view>
-          <text class="field-caption">用户与空间</text>
-          <view class="stat-grid">
-            <view wx:for="{{summary.userStats}}" wx:key="key" class="stat-cell">
-              <text class="stat-label">{{item.label}}</text>
-              <text class="stat-value">{{summaryLoading && !summaryLoaded ? '—' : item.value}}</text>
+          <view class="stat-group">
+            <text class="field-caption">用户与空间</text>
+            <view class="stat-grid stat-grid--2">
+              <view wx:for="{{summary.userStats}}" wx:key="key" class="stat-cell">
+                <text class="stat-label">{{item.label}}</text>
+                <text class="stat-value">{{summaryLoading && !summaryLoaded ? '—' : item.value}}</text>
+              </view>
             </view>
           </view>
         </view>
@@ -97,7 +107,7 @@
           </view>
           <view class="section-head-side">
             <view
-              class="mini-button {{activityLoading ? 'is-disabled' : ''}}"
+              class="mini-button mini-button--small {{activityLoading ? 'is-disabled' : ''}}"
               bindtap="onRefreshActivity"
             >刷新访问数据</view>
           </view>
@@ -164,7 +174,7 @@
           <!-- 同日期刷新失败：保留上次成功数据并在这里给出错误与重试 -->
           <view wx:if="{{activityError}}" class="inline-error" aria-role="alert">
             <text class="inline-error-text">访问数据刷新失败：{{activityError}}</text>
-            <view class="mini-button mini-button--primary" bindtap="onActivityRetry">重试</view>
+            <view class="mini-button mini-button--small mini-button--primary" bindtap="onActivityRetry">重试</view>
           </view>
 
           <!-- 核心指标：浏览次数 / 访客人数 / 平均每天浏览 / 平均每天访客 -->
@@ -269,18 +279,36 @@
                 <view class="daily-grid">
                   <view class="daily-group">
                     <text class="daily-group-title">全部来源</text>
-                    <text class="daily-cell">浏览次数 {{item.pvText}} 次</text>
-                    <text class="daily-cell">访客人数 {{item.uvText}} 人</text>
+                    <view class="daily-pair">
+                      <text class="daily-pair-label">浏览</text>
+                      <text class="daily-pair-value">{{item.pvText}}</text>
+                    </view>
+                    <view class="daily-pair">
+                      <text class="daily-pair-label">访客</text>
+                      <text class="daily-pair-value">{{item.uvText}}</text>
+                    </view>
                   </view>
                   <view class="daily-group">
                     <text class="daily-group-title">网页端</text>
-                    <text class="daily-cell">浏览次数 {{item.webPvText}} 次</text>
-                    <text class="daily-cell">访客人数 {{item.webUvText}} 人</text>
+                    <view class="daily-pair">
+                      <text class="daily-pair-label">浏览</text>
+                      <text class="daily-pair-value">{{item.webPvText}}</text>
+                    </view>
+                    <view class="daily-pair">
+                      <text class="daily-pair-label">访客</text>
+                      <text class="daily-pair-value">{{item.webUvText}}</text>
+                    </view>
                   </view>
                   <view class="daily-group">
                     <text class="daily-group-title">微信小程序</text>
-                    <text class="daily-cell">浏览次数 {{item.miniprogramPvText}} 次</text>
-                    <text class="daily-cell">访客人数 {{item.miniprogramUvText}} 人</text>
+                    <view class="daily-pair">
+                      <text class="daily-pair-label">浏览</text>
+                      <text class="daily-pair-value">{{item.miniprogramPvText}}</text>
+                    </view>
+                    <view class="daily-pair">
+                      <text class="daily-pair-label">访客</text>
+                      <text class="daily-pair-value">{{item.miniprogramUvText}}</text>
+                    </view>
                   </view>
                 </view>
               </view>

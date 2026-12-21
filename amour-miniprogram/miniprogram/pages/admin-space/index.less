@@ -1,4 +1,7 @@
 @import "../../styles/tokens.less";
+@import "../../styles/admin.less";
+
+/* 管理控制台 · 空间管理：共用样式来自 styles/admin.less，此处只保留本页内容样式。 */
 
 page {
   display: flex;
@@ -8,381 +11,71 @@ page {
   color: @text-primary;
 }
 
-.page-scroll { flex: 1; min-height: 0; }
-
-.admin-page {
-  padding: @space-5 @page-gutter @space-6;
-  box-sizing: border-box;
-}
-
-.admin-header { margin-bottom: @space-4; }
-
-.admin-eyebrow {
-  display: block;
-  color: @rose-primary;
-  font-size: @font-xs;
-  font-weight: 700;
-  letter-spacing: 2.5rpx;
-  line-height: 1.3;
-}
-
-.admin-title {
-  display: block;
-  margin-top: 6rpx;
-  color: @text-primary;
-  font-family: Georgia, serif;
-  font-size: @font-xl;
-  font-weight: 700;
-  line-height: 1.35;
-}
-
-.state-card {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  min-height: 220rpx;
-  padding: @space-5;
-  border: 1rpx solid @rose-line;
-  border-radius: @radius-xl;
-  background: @bg-card;
-  box-sizing: border-box;
-}
-
-.state-spinner {
-  width: 36rpx;
-  height: 36rpx;
-  margin-bottom: @space-3;
-  border: 4rpx solid @rose-primary-light;
-  border-top-color: @rose-primary;
-  border-radius: @radius-pill;
-  animation: admin-spin 0.9s linear infinite;
-}
-
-.state-title {
-  color: @text-secondary;
-  font-size: @font-md;
-  line-height: 1.5;
-}
-
-@keyframes admin-spin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-}
-
-/* ============================ 页面头部 ============================ */
-
-.admin-subtitle {
-  display: block;
-  margin-top: @space-2;
-  color: @text-secondary;
-  font-size: @font-sm;
-  line-height: 1.6;
-}
-
-/* ============================ 视图切换与图标按钮 ============================ */
-
-.view-switch {
-  display: flex;
-  gap: @space-1;
-  margin-bottom: @space-4;
-  padding: 6rpx;
-  border: 1rpx solid @rose-line;
-  border-radius: @radius-lg;
-  background: @bg-card;
-}
-
-.view-switch-item {
+/* 列表层与详情层叠放：列表层常驻保留滚动位置，详情层滑入 / 滑出模拟原生转场 */
+.page-stage {
+  position: relative;
   flex: 1;
-  padding: @space-2 @space-1;
-  border-radius: @radius-md;
-  color: @text-secondary;
-  font-size: @font-sm;
-  font-weight: 600;
-  line-height: 1.4;
-  text-align: center;
+  min-height: 0;
+  overflow: hidden;
 }
 
-.view-switch-item.is-active {
-  background: @rose-primary;
-  color: @text-inverse;
-  box-shadow: @shadow-soft;
+.page-layer {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  background: @bg-page;
 }
 
-.mini-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 60rpx;
-  padding: 0 @space-4;
-  border: 1rpx solid @rose-line-strong;
-  border-radius: @radius-md;
-  background: @bg-card;
-  color: @text-secondary;
-  font-size: @font-sm;
-  font-weight: 600;
-  line-height: 1.2;
-  box-sizing: border-box;
+.page-scroll {
+  width: 100%;
+  height: 100%;
 }
 
-.mini-button--primary {
-  border-color: @rose-primary;
-  background: @rose-primary;
-  color: @text-inverse;
+.page-layer--list { z-index: 1; }
+
+.page-layer--detail {
+  z-index: 2;
+  box-shadow: -12rpx 0 28rpx rgba(98, 54, 64, 0.08);
+  will-change: transform;
 }
 
-/* ============================ 状态卡 / 空态 / 错误态 ============================ */
-
-.state-card--error {
-  border-color: fade(@danger, 32%);
-  background: @danger-soft;
+.page-layer--detail.is-entering {
+  animation: admin-space-detail-in 280ms cubic-bezier(0.25, 0.46, 0.45, 0.94);
 }
 
-.state-card--error .state-title {
+/* 右滑手势松手后的滑出 / 回弹过渡：位移由 JS 按手指进度写入 translateX，只在释放时开启过渡 */
+.page-layer--detail.is-swipe-transition {
+  transition: transform 240ms cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+.page-layer--detail.is-leaving {
+  pointer-events: none;
+}
+
+@keyframes admin-space-detail-in {
+  from { transform: translate3d(100%, 0, 0); }
+  to { transform: translate3d(0, 0, 0); }
+}
+
+.admin-space-page .view-switch { margin-bottom: @space-3; }
+
+.admin-space-page .panel { margin-bottom: @space-3; }
+
+.admin-space-page .state-card { margin-bottom: @space-3; }
+
+.admin-space-page .inline-error {
+  margin-top: 0;
   margin-bottom: @space-3;
-  color: @danger;
-  text-align: center;
-  word-break: break-word;
 }
 
-.state-card--error .mini-button + .mini-button {
-  margin-top: @space-2;
-}
-
-.state-note {
-  margin-top: @space-2;
-  color: @text-tertiary;
-  font-size: @font-sm;
-  line-height: 1.5;
-  text-align: center;
-}
-
-.empty-line {
-  display: block;
-  margin-top: @space-2;
-  color: @text-tertiary;
-  font-size: @font-sm;
-  line-height: 1.6;
-}
-
-.inline-error {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: @space-3;
-  margin-bottom: @space-3;
-  padding: @space-3 @space-4;
-  border: 1rpx solid fade(@danger, 30%);
-  border-radius: @radius-md;
-  background: @danger-soft;
-}
-
-.inline-error .danger-line {
+.admin-space-page .inline-error .danger-line {
   flex: 1;
   margin-top: 0;
 }
 
-/* ============================ 通用面板与文本 ============================ */
-
-.panel {
-  margin-bottom: @space-4;
-  padding: @space-4;
-  border: 1rpx solid @rose-line;
-  border-radius: @radius-lg;
-  background: @bg-card;
-  box-shadow: @shadow-soft;
-  box-sizing: border-box;
-}
-
-.panel--warn {
-  border-color: fade(@danger, 30%);
-  background: @danger-soft;
-}
-
-.section-title {
-  display: block;
-  margin-bottom: @space-3;
-  color: @rose-ink;
-  font-size: @font-md;
-  font-weight: 700;
-  line-height: 1.4;
-}
-
-.block-label {
-  display: block;
-  margin-bottom: 6rpx;
-  color: @text-tertiary;
-  font-size: @font-xs;
-  font-weight: 600;
-  letter-spacing: 1rpx;
-  line-height: 1.4;
-}
-
-.mono-line {
-  display: block;
-  color: @rose-faint;
-  font-family: Menlo, Consolas, monospace;
-  font-size: @font-xs;
-  line-height: 1.6;
-  word-break: break-all;
-}
-
-.muted-line {
-  display: block;
-  color: @text-secondary;
-  font-size: @font-sm;
-  line-height: 1.7;
-}
-
-.muted-inline {
-  color: @text-tertiary;
-  font-size: @font-xs;
-  font-weight: 400;
-}
-
-.line-strong {
-  display: block;
-  color: @text-primary;
-  font-size: @font-sm;
-  font-weight: 600;
-  line-height: 1.6;
-}
-
-.danger-line {
-  display: block;
-  margin-top: 4rpx;
-  color: @danger;
-  font-size: @font-sm;
-  line-height: 1.6;
-  word-break: break-word;
-}
-
-.success-line {
-  display: block;
-  color: @success;
-  font-size: @font-sm;
-  line-height: 1.6;
-}
-
-.note-box {
-  display: block;
-  margin-top: @space-3;
-  padding: @space-3;
-  border-radius: @radius-md;
-  background: @bg-soft;
-  color: @text-secondary;
-  font-size: @font-xs;
-  line-height: 1.7;
-}
-
-/* ============================ 徽标 ============================ */
-
-.badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 4rpx 14rpx;
-  border-radius: @radius-pill;
-  font-size: @font-xs;
-  font-weight: 600;
-  line-height: 1.5;
-  white-space: nowrap;
-}
-
-.badge--slate { background: #f1edea; color: @text-secondary; }
-.badge--emerald { background: #e7f4ec; color: #3f7f5d; }
-.badge--amber { background: #fdf3e0; color: #a56a1f; }
-.badge--sky { background: #e6f0f7; color: #3f6f95; }
-.badge--orange { background: #fdeee3; color: #b0642c; }
-.badge--rose { background: @bg-rose-soft; color: @rose-primary-dark; }
-.badge--stone { background: #eeeae7; color: #7a6d65; }
-.badge--none { background: #f4f0ee; color: @text-tertiary; }
-
-/* ============================ 筛选区 ============================ */
-
-.filter-panel {
-  display: flex;
-  flex-direction: column;
-  gap: @space-3;
-}
-
-.filter-input {
-  height: 72rpx;
-  padding: 0 @space-3;
-  border: 1rpx solid @rose-line-strong;
-  border-radius: @radius-md;
-  background: @bg-page;
-  color: @text-primary;
-  font-size: @font-sm;
-  box-sizing: border-box;
-}
-
-.picker-row {
-  display: flex;
-  gap: @space-2;
-}
-
-.picker-cell {
-  flex: 1;
-  min-width: 0;
-  height: 68rpx;
-  padding: 0 @space-3;
-  border: 1rpx solid @rose-line-strong;
-  border-radius: @radius-md;
-  background: @bg-page;
-  box-sizing: border-box;
-}
-
-.picker-cell--full { flex: 1 1 100%; }
-
-.picker-value {
-  display: flex;
-  align-items: center;
-  height: 100%;
-  overflow: hidden;
-  color: @text-secondary;
-  font-size: @font-sm;
-  line-height: 1.4;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.action-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: @space-2;
-}
-
-.action-row .mini-button { flex: 1; }
-
-/* ============================ 列表与分页 ============================ */
-
-.result-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: @space-2;
-  padding: 0 4rpx;
-}
-
-.result-count {
-  color: @text-tertiary;
-  font-size: @font-xs;
-}
-
-.result-loading {
-  color: @rose-primary;
-  font-size: @font-xs;
-}
-
-.space-card {
-  margin-bottom: @space-4;
-  padding: @space-4;
-  border: 1rpx solid @rose-line;
-  border-radius: @radius-lg;
-  background: @bg-card;
-  box-shadow: @shadow-card;
-  box-sizing: border-box;
-}
+/* ============================ 列表卡片 ============================ */
 
 .space-card-head {
   display: flex;
@@ -390,7 +83,6 @@ page {
   align-items: flex-start;
   justify-content: space-between;
   gap: @space-2;
-  margin-bottom: @space-3;
 }
 
 .space-card-title {
@@ -400,7 +92,7 @@ page {
 
 .space-name {
   display: block;
-  margin-bottom: 6rpx;
+  margin-bottom: 4rpx;
   color: @text-primary;
   font-size: @font-lg;
   font-weight: 700;
@@ -415,16 +107,16 @@ page {
 }
 
 .space-block {
-  margin-top: @space-2;
+  margin-top: @space-3;
   padding-top: @space-3;
-  border-top: 1rpx solid @rose-line;
+  border-top: 1rpx dashed @rose-line;
 }
 
 .member-mini-row {
   display: flex;
   align-items: center;
   gap: @space-2;
-  margin-top: @space-1;
+  margin-top: @space-2;
 }
 
 .member-copy {
@@ -467,63 +159,23 @@ page {
 
 .card-actions {
   display: flex;
-  justify-content: flex-end;
   margin-top: @space-3;
   padding-top: @space-3;
   border-top: 1rpx solid @rose-line;
 }
 
-.pager {
-  margin-top: @space-2;
-  padding: @space-3 0 @space-2;
-  border-top: 1rpx solid @rose-line;
+.card-actions .detail-button {
+  flex: 1;
+  min-height: 64rpx;
 }
 
-.pager-info {
-  display: block;
-  margin-bottom: @space-2;
-  color: @text-tertiary;
-  font-size: @font-xs;
-  text-align: center;
-}
-
-.pager-actions {
-  display: flex;
-  justify-content: center;
-  gap: @space-2;
-}
-
-/* ============================ 详情子视图 ============================ */
-
-.detail-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: @space-3;
-}
-
-.back-button {
-  display: inline-flex;
-  align-items: center;
-  min-height: 60rpx;
-  padding: 0 @space-3;
-  border: 1rpx solid @rose-line-strong;
-  border-radius: @radius-pill;
-  background: @bg-card;
-  color: @rose-primary-dark;
-  font-size: @font-sm;
-  font-weight: 600;
-}
-
-.detail-bar-note {
-  color: @text-tertiary;
-  font-size: @font-xs;
-}
+/* ============================ 详情头部 ============================ */
 
 .detail-body { display: block; }
 
 .hero-panel {
-  background: linear-gradient(135deg, @bg-rose-soft 0%, @bg-card 70%);
+  border-color: @rose-line-strong;
+  background: linear-gradient(135deg, #fdf0ee 0%, #fffaf8 64%, @bg-card 100%);
 }
 
 .hero-badges {
@@ -536,7 +188,7 @@ page {
 
 .hero-name {
   color: @text-primary;
-  font-family: Georgia, serif;
+  font-family: Georgia, "Songti SC", serif;
   font-size: @font-xl;
   font-weight: 700;
   line-height: 1.35;
@@ -553,6 +205,8 @@ page {
   word-break: break-word;
 }
 
+.hero-total { margin-top: @space-2; }
+
 .tile-grid {
   display: flex;
   flex-wrap: wrap;
@@ -561,13 +215,20 @@ page {
 }
 
 .tile {
-  flex: 1 1 44%;
+  display: flex;
+  flex: 1 1 calc(50% - 6rpx);
   min-width: 0;
+  flex-direction: column;
   padding: @space-2 @space-3;
   border: 1rpx solid @rose-line;
   border-radius: @radius-md;
-  background: fade(@bg-card, 80%);
+  background: fade(@bg-card, 82%);
   box-sizing: border-box;
+}
+
+.tile-grid--4 .tile {
+  flex: 1 1 calc(25% - 9rpx);
+  padding: @space-2;
 }
 
 .tile-label {
@@ -581,69 +242,33 @@ page {
   display: block;
   margin-top: 4rpx;
   color: @text-primary;
+  font-family: Georgia, "Songti SC", serif;
   font-size: @font-lg;
   font-weight: 700;
-  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
   word-break: break-all;
 }
 
+.tile-grid--4 .tile-value { font-size: 34rpx; }
+
+/* ============================ 详情标签页 ============================ */
+
 .tab-bar {
-  display: flex;
   flex-wrap: wrap;
-  gap: @space-1;
   margin-bottom: @space-3;
-  padding: 6rpx;
-  border: 1rpx solid @rose-line;
-  border-radius: @radius-lg;
-  background: @bg-card;
 }
 
-.tab-item {
-  flex: 1 1 40%;
+.tab-bar .tab-item {
+  flex: 1 1 calc(50% - 4rpx);
   padding: @space-2 @space-1;
-  border-radius: @radius-md;
-  color: @text-secondary;
-  font-size: @font-sm;
-  font-weight: 600;
-  line-height: 1.4;
-  text-align: center;
-}
-
-.tab-item.is-active {
-  background: @rose-primary;
-  color: @text-inverse;
 }
 
 .tab-panel { display: block; }
 
-.kv-list { display: block; }
-
-.kv-row {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: @space-3;
-  padding: @space-2 0;
-  border-bottom: 1rpx dashed @rose-line;
-}
-
-.kv-row:last-child { border-bottom: none; }
-
-.kv-label {
-  flex: 0 0 180rpx;
-  color: @text-tertiary;
-  font-size: @font-sm;
-  line-height: 1.6;
-}
-
-.kv-value {
-  flex: 1;
-  min-width: 0;
-  color: @text-primary;
-  font-size: @font-sm;
-  line-height: 1.6;
-  text-align: right;
-  word-break: break-all;
+.panel > .section-title {
+  display: block;
+  margin-bottom: @space-2;
 }
 
 .timeline-row {
@@ -658,6 +283,7 @@ page {
 .timeline-time {
   flex: 0 0 200rpx;
   color: @text-tertiary;
+  font-family: Menlo, Consolas, monospace;
   font-size: @font-xs;
   line-height: 1.6;
 }
@@ -695,11 +321,11 @@ page {
 
 .avatar-circle {
   display: flex;
-  align-items: center;
-  justify-content: center;
   flex: 0 0 64rpx;
   width: 64rpx;
   height: 64rpx;
+  align-items: center;
+  justify-content: center;
   overflow: hidden;
   border-radius: @radius-pill;
   background: @rose-primary-light;
@@ -797,10 +423,10 @@ page {
 
 .content-badges {
   display: flex;
+  flex: 0 0 auto;
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 6rpx;
-  flex: 0 0 auto;
 }
 
 .plain-row {
@@ -808,6 +434,18 @@ page {
   color: @text-secondary;
   font-size: @font-xs;
   line-height: 1.6;
+}
+
+/* ============================ 恢复冲突与提示 ============================ */
+
+.panel--warn {
+  border-color: fade(@danger, 28%);
+  background: @danger-soft;
+}
+
+.panel--warn .section-title {
+  border-left-color: @danger;
+  color: @danger;
 }
 
 .warn-box {
@@ -821,18 +459,16 @@ page {
 .warn-title {
   display: block;
   margin-bottom: 4rpx;
-  color: #a56a1f;
+  color: #85580f;
   font-size: @font-xs;
   font-weight: 700;
 }
 
-.warn-item {
-  padding: @space-1 0;
-}
+.warn-item { padding: @space-1 0; }
 
 .warn-line {
   display: block;
-  color: #8a5a1a;
+  color: #7d5216;
   font-size: @font-xs;
   line-height: 1.6;
   word-break: break-word;
@@ -846,5 +482,5 @@ page {
   line-height: 1.5;
 }
 
-.warn-note--emerald { color: #3f7f5d; }
+.warn-note--emerald { color: #36734f; }
 .warn-note--rose { color: @danger; }

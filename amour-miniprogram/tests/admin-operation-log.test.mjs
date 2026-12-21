@@ -28,6 +28,11 @@ const routes = new Map()
 const navigations = []
 const toasts = []
 let pageOptions = null
+/** 模拟真实页面栈：默认停留在「我的」→ 操作日志；可临时替换以覆盖栈底直达场景。 */
+let currentPages = [
+  { route: 'pages/profile/profile' },
+  { route: 'pages/admin-operation-log/index' },
+]
 
 function installWx() {
   globalThis.wx = {
@@ -65,12 +70,16 @@ function installWx() {
     switchTab(options) {
       navigations.push({ type: 'switchTab', url: options.url })
     },
+    navigateBack(options) {
+      navigations.push({ type: 'navigateBack', delta: options && options.delta, url: '' })
+      if (options && options.success) options.success()
+    },
     login(options) {
       if (options && options.success) options.success({ code: 'mock-wechat-code' })
     },
   }
   globalThis.getApp = () => ({ globalData: {} })
-  globalThis.getCurrentPages = () => [{ route: 'pages/admin-operation-log/index' }]
+  globalThis.getCurrentPages = () => currentPages
 }
 
 installWx()
@@ -269,6 +278,10 @@ function fillFilters(page, overrides = {}) {
 
 test.beforeEach(() => {
   installWx()
+  currentPages = [
+    { route: 'pages/profile/profile' },
+    { route: 'pages/admin-operation-log/index' },
+  ]
   // 先清理本地凭证（会触发 auth-cleared 订阅），再重置会话状态，避免残留 UNAUTHENTICATED。
   auth.clearAuth()
   sessionState.resetForTests()
@@ -1227,4 +1240,155 @@ test('整行点击与「查看详情」按钮共用 onOpenDetail；无 id 的点
   const wxml = readFileSync(WXML_FILE, 'utf8')
   assert.match(wxml, /class="log-card"[^>]*bindtap="onOpenDetail"/)
   assert.match(wxml, /catchtap="onOpenDetail"/)
+})
+
+/* ============================ 返回层级（逐级返回） ============================ */
+
+test('返回层级结构：导航栏返回交给页面自定义（delta=0 + bind:back），详情态由 page-container 接管右滑 / 物理返回', () => {
+  const wxml = readFileSync(WXML_FILE, 'utf8')
+  assert.match(
+    wxml,
+    /<navigation-bar[^>]*back="\{\{true\}\}"[^>]*delta="\{\{0\}\}"[^>]*bind:back="onNavBack"/,
+    '导航栏返回不能默认弹出一整页，需由 onNavBack 按详情 / 列表层级处理',
+  )
+  const containers = wxml.match(/<page-container[\s>]/g) || []
+  assert.equal(containers.length, 1, '每页最多一个 page-container')
+  assert.match(wxml, /<page-container[^>]*show="\{\{detailVisible\}\}"/, '仅详情打开时接管系统返回')
+  assert.match(wxml, /<page-container[^>]*overlay="\{\{false\}\}"/, '不显示遮罩、不遮挡详情内容')
+  assert.match(wxml, /<page-container[^>]*bind:beforeleave="onDetailBeforeLeave"/)
+})
+
+test('返回层级：日志详情打开时导航栏返回 / 右滑返回只关闭详情回到日志列表，列表态再次返回才退出本页', async () => {
+  const page = await mountWithFirstPage([logRow({ id: 1001 }), logRow({ id: 1002 })], 2)
+  page.onOpenDetail({ currentTarget: { dataset: { id: 1001 } } })
+  ok(takeHeld(DETAIL_PATH).options, logDetail({ id: 1001 }))
+  await settle()
+  assert.equal(page.data.detailVisible, true)
+  navigations.length = 0
+
+  // 右滑手势 / 安卓返回键被 page-container 接管：只关闭详情，不弹栈、不回「我的」。
+  page.onDetailBeforeLeave()
+  assert.equal(page.data.detailVisible, false)
+  assert.equal(page.data.detail, null)
+  assert.equal(page.data.detailTargetId, null)
+  assert.equal(page.data.rows.length, 2, '列表数据与页码保持不变')
+  assert.equal(page.data.total, 2)
+  assert.equal(navigations.length, 0, '详情态返回不能离开操作日志页')
+
+  // 导航栏返回同样先关闭详情。
+  page.onOpenDetail({ currentTarget: { dataset: { id: 1002 } } })
+  ok(takeHeld(DETAIL_PATH).options, logDetail({ id: 1002 }))
+  await settle()
+  assert.equal(page.data.detailVisible, true)
+  page.onNavBack()
+  assert.equal(page.data.detailVisible, false)
+  assert.equal(page.data.rows.length, 2)
+  assert.equal(navigations.length, 0)
+
+  // 列表态返回才退出到上一级菜单（「我的」），只弹出一层。
+  page.onNavBack()
+  assert.deepEqual(navigations, [{ type: 'navigateBack', delta: 1, url: '' }])
+
+  // 列表态下误触系统返回钩子不改变任何状态。
+  page.onDetailBeforeLeave()
+  assert.equal(page.data.detailVisible, false)
+  assert.equal(navigations.length, 1)
+})
+
+test('返回层级：直达操作日志（页面栈仅本页）时，详情返回仍只关详情，列表态返回兜底回「我的」', async () => {
+  const page = await mountWithFirstPage([logRow({ id: 1001 })], 1)
+  currentPages = [{ route: 'pages/admin-operation-log/index' }]
+  page.onOpenDetail({ currentTarget: { dataset: { id: 1001 } } })
+  ok(takeHeld(DETAIL_PATH).options, logDetail({ id: 1001 }))
+  await settle()
+  navigations.length = 0
+
+  page.onDetailBeforeLeave()
+  assert.equal(page.data.detailVisible, false)
+  assert.equal(navigations.length, 0)
+
+  page.onNavBack()
+  assert.deepEqual(navigations, [{ type: 'reLaunch', url: '/pages/profile/profile' }])
+})
+
+/* ============================ 右滑返回跟手手势 ============================ */
+
+test('右滑返回结构：移除零高度瞬时 page-container，详情层绑定跟手位移与触摸事件', () => {
+  const wxml = readFileSync(WXML_FILE, 'utf8')
+  assert.match(wxml, /style="transform: translateX\(\{\{detailOffset\}\}px\);"/)
+  assert.match(wxml, /bindtouchstart="onDetailTouchStart"/)
+  assert.match(wxml, /bindtouchmove="onDetailTouchMove"/)
+  assert.match(wxml, /bindtouchend="onDetailTouchEnd"/)
+  assert.match(wxml, /bindtouchcancel="onDetailTouchCancel"/)
+  assert.doesNotMatch(wxml, /duration="\{\{0\}\}"/)
+  assert.doesNotMatch(wxml, /height:0;overflow:hidden/)
+})
+
+test('右滑返回手势：详情跟随手指位移；未达阈值回弹；达距离/速度阈值关闭并保留列表筛选、页码与数据', async () => {
+  const page = await mountWithFirstPage([logRow({ id: 1001 })], 45)
+  fillFilters(page)
+  page.onQuery()
+  ok(takeHeld(LIST_PATH).options, { current: 1, size: 20, total: 45, records: [logRow({ id: 1001 })] })
+  await settle()
+  page.onNextPage()
+  ok(takeHeld(LIST_PATH).options, { current: 2, size: 20, total: 45, records: [logRow({ id: 2001 })] })
+  await settle()
+  page.onOpenDetail({ currentTarget: { dataset: { id: 2001 } } })
+  ok(takeHeld(DETAIL_PATH).options, logDetail({ id: 2001 }))
+  await settle()
+  navigations.length = 0
+
+  // 跟手位移：位移与手指位移一致，拖动期间不开启过渡
+  page.onDetailTouchStart({ touches: [{ clientX: 20, clientY: 200 }], timeStamp: 1000 })
+  page.onDetailTouchMove({ touches: [{ clientX: 70, clientY: 202 }], timeStamp: 1200 })
+  assert.equal(page.data.detailOffset, 50)
+  assert.equal(page.data.detailTransition, false)
+
+  // 距离 / 速度均未达阈值：回弹回详情原位置
+  page.onDetailTouchEnd({ changedTouches: [{ clientX: 70, clientY: 202 }], timeStamp: 1300 })
+  assert.equal(page.data.detailOffset, 0)
+  assert.equal(page.data.detailVisible, true)
+  assert.equal(page.data.detailClosing, false)
+  assert.equal(navigations.length, 0)
+
+  // 达到距离阈值：滑出后关闭详情，留在日志列表且不弹出页面
+  page.onDetailTouchStart({ touches: [{ clientX: 20, clientY: 200 }], timeStamp: 2000 })
+  page.onDetailTouchMove({ touches: [{ clientX: 170, clientY: 200 }], timeStamp: 2200 })
+  assert.equal(page.data.detailOffset, 150)
+  page.onDetailTouchEnd({ changedTouches: [{ clientX: 170, clientY: 200 }], timeStamp: 2300 })
+  assert.equal(page.data.detailVisible, false)
+  assert.equal(page.data.detail, null)
+  assert.equal(page.data.detailClosing, true)
+  assert.equal(page.data.detailClosingView.detail.idText, '#2001')
+  assert.equal(page.data.rows.length, 1)
+  assert.equal(page.data.rows[0].id, 2001)
+  assert.equal(page.data.current, 2)
+  assert.equal(page.data.total, 45)
+  assert.equal(page.data.filters.traceId, 'trace-abc-001')
+  assert.equal(page.data.startDate, '2026-02-01')
+  assert.equal(page.data.endDate, '2026-02-28')
+  assert.equal(navigations.length, 0)
+
+  // 快速短滑：距离不足但速度达到阈值，同样完成返回
+  page.onOpenDetail({ currentTarget: { dataset: { id: 1001 } } })
+  ok(takeHeld(DETAIL_PATH).options, logDetail({ id: 1001 }))
+  await settle()
+  page.onDetailTouchStart({ touches: [{ clientX: 20, clientY: 200 }], timeStamp: 3000 })
+  page.onDetailTouchMove({ touches: [{ clientX: 60, clientY: 200 }], timeStamp: 3010 })
+  page.onDetailTouchEnd({ changedTouches: [{ clientX: 60, clientY: 200 }], timeStamp: 3020 })
+  assert.equal(page.data.detailVisible, false)
+  assert.equal(page.data.rows.length, 1)
+  assert.equal(navigations.length, 0)
+
+  // touchcancel 中断：回弹复位且不关闭详情
+  page.onOpenDetail({ currentTarget: { dataset: { id: 1001 } } })
+  ok(takeHeld(DETAIL_PATH).options, logDetail({ id: 1001 }))
+  await settle()
+  page.onDetailTouchStart({ touches: [{ clientX: 20, clientY: 200 }], timeStamp: 4000 })
+  page.onDetailTouchMove({ touches: [{ clientX: 120, clientY: 200 }], timeStamp: 4200 })
+  assert.equal(page.data.detailOffset, 100)
+  page.onDetailTouchCancel({ changedTouches: [{ clientX: 120, clientY: 200 }], timeStamp: 4300 })
+  assert.equal(page.data.detailOffset, 0)
+  assert.equal(page.data.detailVisible, true)
+  assert.equal(page.data.detailClosing, false)
 })

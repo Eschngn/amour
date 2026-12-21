@@ -13,7 +13,17 @@
  * 成功后先落地成功提示、再 await Promise.all 重新拉取详情与当前页列表（保持筛选与页码）。
  */
 const { guardPageReady } = require('../../utils/access-control')
+const { PROFILE_ROUTE } = require('../../utils/session-constants')
 const { describeAdminError } = require('../../utils/admin-format')
+const {
+  DETAIL_SWIPE_DURATION,
+  DETAIL_SWIPE_LOCK_SLOP,
+  getWindowWidth,
+  readSwipeTouch,
+  hasSwipeEventTime,
+  readSwipeEventTime,
+  shouldCompleteSwipe,
+} = require('../../utils/detail-swipe')
 const {
   fetchAdminSpaceReviewPage,
   fetchAdminSpaceReviewDetail,
@@ -52,11 +62,14 @@ const EMPTY_DETAIL_TEXT = '暂无审核详情'
 const STALE_SUBMISSION_TEXT = '该提交已不在待审核状态，请刷新详情后重试'
 const STALE_ITEM_TEXT = '该审核项已不在待审核状态，请刷新详情后重试'
 const MISSING_ITEM_TEXT = '审核项缺少定位信息（itemType / itemId），无法提交'
+/** 与 WXSS 中详情滑出 / 回弹 transition 时长配套的卸载延时。 */
+const DETAIL_LEAVE_DURATION = 280
 
 Page({
   data: {
     pageReady: false,
     filters: createEmptyFilters(),
+    filtersExpanded: false,
     statusRange: STATUS_PICKER,
     statusIndex: 0,
     reviewTypeRange: REVIEW_TYPE_PICKER,
@@ -79,6 +92,10 @@ Page({
     refresherTriggered: false,
 
     detailVisible: false,
+    detailClosing: false,
+    detailClosingView: null,
+    detailOffset: 0,
+    detailTransition: false,
     detailLoading: false,
     detailError: '',
     detail: null,
@@ -101,8 +118,16 @@ Page({
     this._listSeq = 0
     this._detailSeq = 0
     this._processing = false
+    this._detailCloseTimer = null
+    this._detailSwipe = null
+    this._detailSwipeTimer = null
     this.setData({ pageReady: false })
     return this._bootstrap()
+  },
+
+  onUnload() {
+    this._clearDetailCloseTimer()
+    this._clearDetailSwipeTimer()
   },
 
   async _bootstrap() {
@@ -119,7 +144,42 @@ Page({
     this.loadList(1)
   },
 
+  /* ------------------------------ 返回层级 ------------------------------ */
+
+  /** 导航栏返回：详情子视图打开时先回到审核列表，列表态才退出页面栈。 */
+  onNavBack() {
+    if (this.data.detailVisible) {
+      this.onCloseDetail()
+      return
+    }
+    this.leavePage()
+  },
+
+  /** 系统返回（右滑手势 / 安卓返回键）被 page-container 接管时，只关闭详情，不弹出菜单页。 */
+  onDetailBeforeLeave() {
+    if (this.data.detailVisible) this.onCloseDetail()
+  },
+
+  /** 列表态退出页面：页面栈内有上一页时正常返回，直达本页（栈底）时兜底回「我的」。 */
+  leavePage() {
+    const pages = typeof getCurrentPages === 'function' ? getCurrentPages() : []
+    if (Array.isArray(pages) && pages.length > 1) {
+      wx.navigateBack({ delta: 1, fail: () => this.backToProfile() })
+      return
+    }
+    this.backToProfile()
+  },
+
+  backToProfile() {
+    wx.reLaunch({ url: PROFILE_ROUTE })
+  },
+
   /* ------------------------------ 筛选表单 ------------------------------ */
+
+  /** 展开 / 收起更多筛选条件（仅控制展示，不影响已填写条件）。 */
+  onToggleFilters() {
+    this.setData({ filtersExpanded: !this.data.filtersExpanded })
+  },
 
   onInputKeyword(event) {
     this.setData({ 'filters.keyword': (event && event.detail && event.detail.value) || '' })
@@ -328,8 +388,15 @@ Page({
     if (rawId === undefined || rawId === null || rawId === '') return
     const id = typeof rawId === 'number' ? rawId : Number(rawId)
     if (!Number.isFinite(id) || id <= 0) return
+    this._clearDetailCloseTimer()
+    this._clearDetailSwipeTimer()
+    this._detailSwipe = null
     this.setData({
       detailVisible: true,
+      detailClosing: false,
+      detailClosingView: null,
+      detailOffset: 0,
+      detailTransition: false,
       detail: null,
       detailError: '',
       detailLoading: true,
@@ -393,9 +460,137 @@ Page({
     await this.loadDetail(id, { keepDetail: true })
   },
 
-  /** 关闭详情回列表：只清理详情状态并递增详情序号，列表条件 / 页码 / 数据保持不变。 */
+  /* ---------------------------- 右滑返回手势 ---------------------------- */
+
+  onDetailTouchStart(event) {
+    if (!this.data.detailVisible || this.data.detailClosing) return
+    if (event && Array.isArray(event.touches) && event.touches.length > 1) return
+    const touch = readSwipeTouch(event, false)
+    if (!touch) return
+    this._clearDetailSwipeTimer()
+    const time = readSwipeEventTime(event)
+    this._detailSwipe = {
+      startX: touch.x,
+      startY: touch.y,
+      startTime: time,
+      hasTime: hasSwipeEventTime(event),
+      lastX: touch.x,
+      lastTime: time,
+      direction: '',
+      distance: 0,
+    }
+    if (this.data.detailOffset !== 0 || this.data.detailTransition) {
+      this.setData({ detailOffset: 0, detailTransition: false })
+    }
+  },
+
+  onDetailTouchMove(event) {
+    const gesture = this._detailSwipe
+    if (!gesture || !this.data.detailVisible || this.data.detailClosing) return
+    const touch = readSwipeTouch(event, false)
+    if (!touch) return
+    const dx = touch.x - gesture.startX
+    const dy = touch.y - gesture.startY
+    if (!gesture.direction) {
+      if (Math.abs(dx) < DETAIL_SWIPE_LOCK_SLOP && Math.abs(dy) < DETAIL_SWIPE_LOCK_SLOP) return
+      if (dx <= 0 || Math.abs(dy) >= Math.abs(dx)) {
+        gesture.direction = 'other'
+        return
+      }
+      gesture.direction = 'horizontal'
+    }
+    if (gesture.direction !== 'horizontal') return
+    const width = getWindowWidth()
+    const distance = Math.max(0, dx)
+    const offset = Math.min(distance, width)
+    gesture.distance = distance
+    gesture.lastX = touch.x
+    gesture.lastTime = readSwipeEventTime(event)
+    this.setData({ detailOffset: offset, detailTransition: false })
+  },
+
+  onDetailTouchEnd(event) {
+    return this._endDetailTouch(event, false)
+  },
+
+  onDetailTouchCancel(event) {
+    return this._endDetailTouch(event, true)
+  },
+
+  _endDetailTouch(event, cancelled) {
+    const gesture = this._detailSwipe
+    if (!gesture) return
+    this._detailSwipe = null
+    if (!this.data.detailVisible || this.data.detailClosing) return
+    if (gesture.direction !== 'horizontal') {
+      if (this.data.detailOffset !== 0 || this.data.detailTransition) {
+        this.setData({ detailOffset: 0, detailTransition: false })
+      }
+      return
+    }
+    if (cancelled) {
+      this._bounceDetailBack()
+      return
+    }
+    const touch = readSwipeTouch(event, true) || readSwipeTouch(event, false)
+    const width = getWindowWidth()
+    const endX = touch ? touch.x : gesture.lastX
+    const distance = Math.max(0, endX - gesture.startX)
+    const elapsed = readSwipeEventTime(event) - gesture.startTime
+    const hasTime = gesture.hasTime && hasSwipeEventTime(event)
+    const velocity = elapsed > 0 && (hasTime || elapsed >= 16) ? distance / elapsed : 0
+    if (shouldCompleteSwipe(distance, velocity, width)) {
+      this._beginCloseDetail(Math.min(distance, width))
+      return
+    }
+    this._bounceDetailBack()
+  },
+
+  _bounceDetailBack() {
+    this._clearDetailSwipeTimer()
+    this.setData({ detailTransition: true }, () => {
+      if (!this.data.detailVisible) return
+      this.setData({ detailOffset: 0 })
+    })
+    const timer = setTimeout(() => {
+      if (this._detailSwipeTimer !== timer) return
+      this._detailSwipeTimer = null
+      if (this.data.detailVisible) this.setData({ detailTransition: false })
+    }, DETAIL_SWIPE_DURATION + 20)
+    this._detailSwipeTimer = timer
+  },
+
+  _clearDetailSwipeTimer() {
+    if (this._detailSwipeTimer) {
+      clearTimeout(this._detailSwipeTimer)
+      this._detailSwipeTimer = null
+    }
+  },
+
+  /** 关闭详情回列表：清理详情状态并递增详情序号，列表条件 / 页码 / 数据保持不变。 */
   onCloseDetail() {
+    this._beginCloseDetail(0)
+  },
+
+  _beginCloseDetail(startOffset) {
     this._detailSeq = (this._detailSeq || 0) + 1
+    this._clearDetailCloseTimer()
+    this._clearDetailSwipeTimer()
+    this._detailSwipe = null
+    const wasVisible = this.data.detailVisible === true
+    const closingView = wasVisible
+      ? {
+        detail: this.data.detail,
+        detailLoading: this.data.detailLoading,
+        detailError: this.data.detailError,
+        actionNotice: this.data.actionNotice,
+        actionError: this.data.actionError,
+        approveReason: this.data.approveReason,
+        rejectReason: this.data.rejectReason,
+      }
+      : null
+    const width = getWindowWidth()
+    const start = Math.max(0, Math.min(Number(startOffset) || 0, width))
     this.setData({
       detailVisible: false,
       detailLoading: false,
@@ -406,7 +601,28 @@ Page({
       rejectReason: '',
       actionError: '',
       actionNotice: '',
+      detailClosing: wasVisible,
+      detailClosingView: closingView,
+      detailOffset: wasVisible ? start : 0,
+      detailTransition: wasVisible,
+    }, () => {
+      if (!wasVisible) return
+      this.setData({ detailOffset: width })
     })
+    if (!wasVisible) return
+    const timer = setTimeout(() => {
+      if (this._detailCloseTimer !== timer) return
+      this._detailCloseTimer = null
+      this.setData({ detailClosing: false, detailClosingView: null, detailOffset: 0, detailTransition: false })
+    }, DETAIL_LEAVE_DURATION)
+    this._detailCloseTimer = timer
+  },
+
+  _clearDetailCloseTimer() {
+    if (this._detailCloseTimer) {
+      clearTimeout(this._detailCloseTimer)
+      this._detailCloseTimer = null
+    }
   },
 
   /* ----------------------------- 审核操作 ----------------------------- */

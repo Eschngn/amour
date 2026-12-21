@@ -1,6 +1,7 @@
 @import "../../styles/tokens.less";
+@import "../../styles/admin.less";
 
-/* 管理控制台 · 操作日志（只读）样式：沿用全局设计 token 与既有管理页视觉。 */
+/* 管理控制台 · 操作日志（只读）：共用样式来自 styles/admin.less，此处只保留本页内容样式。 */
 
 page {
   display: flex;
@@ -10,301 +11,76 @@ page {
   color: @text-primary;
 }
 
-.page-scroll { flex: 1; min-height: 0; }
-
-.admin-page {
-  padding: @space-5 @page-gutter @space-6;
-  box-sizing: border-box;
+/* 列表层与详情层叠放：列表层常驻保留滚动位置，详情层滑入 / 滑出模拟原生转场 */
+.page-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
 }
 
-.admin-header { margin-bottom: @space-4; }
-
-.admin-eyebrow {
-  display: block;
-  color: @rose-primary;
-  font-size: @font-xs;
-  font-weight: 700;
-  letter-spacing: 2.5rpx;
-  line-height: 1.3;
+.page-layer {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  background: @bg-page;
 }
 
-.admin-title {
+.page-scroll {
+  width: 100%;
+  height: 100%;
+}
+
+.page-layer--list { z-index: 1; }
+
+.page-layer--detail {
+  z-index: 2;
+  box-shadow: -12rpx 0 28rpx rgba(98, 54, 64, 0.08);
+  will-change: transform;
+}
+
+.page-layer--detail.is-entering {
+  animation: admin-log-detail-in 280ms cubic-bezier(0.25, 0.46, 0.45, 0.94);
+}
+
+/* 右滑手势松手后的滑出 / 回弹过渡：位移由 JS 按手指进度写入 translateX，只在释放时开启过渡 */
+.page-layer--detail.is-swipe-transition {
+  transition: transform 240ms cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+.page-layer--detail.is-leaving {
+  pointer-events: none;
+}
+
+@keyframes admin-log-detail-in {
+  from { transform: translate3d(100%, 0, 0); }
+  to { transform: translate3d(0, 0, 0); }
+}
+
+.admin-log .panel,
+.admin-log .space-card { margin-bottom: @space-3; }
+
+.admin-log .state-card { margin-bottom: @space-3; }
+
+.admin-log .inline-error {
+  margin-top: 0;
+  margin-bottom: @space-2;
+}
+
+.filter-head-hint {
   display: block;
   margin-top: 6rpx;
-  color: @text-primary;
-  font-family: Georgia, serif;
-  font-size: @font-xl;
-  font-weight: 700;
-  line-height: 1.35;
-}
-
-.admin-subtitle {
-  display: block;
-  margin-top: @space-1;
-  color: @text-secondary;
-  font-size: @font-sm;
-  line-height: 1.6;
-}
-
-/* ------------------------------ 通用状态 ------------------------------ */
-
-.state-card {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  min-height: 220rpx;
-  margin-bottom: @space-4;
-  padding: @space-5;
-  border: 1rpx solid @rose-line;
-  border-radius: @radius-xl;
-  background: @bg-card;
-  box-shadow: @shadow-card;
-  box-sizing: border-box;
-}
-
-.state-card--error {
-  border-color: fade(@danger, 32%);
-  background: @danger-soft;
-  .state-title { color: @danger; margin-bottom: @space-3; }
-  .state-hint { color: @danger; }
-}
-
-.state-spinner {
-  width: 36rpx;
-  height: 36rpx;
-  margin-bottom: @space-3;
-  border: 4rpx solid @rose-primary-light;
-  border-top-color: @rose-primary;
-  border-radius: @radius-pill;
-  animation: admin-spin 0.9s linear infinite;
-}
-
-.state-title {
-  color: @text-secondary;
-  font-size: @font-md;
-  line-height: 1.5;
-  text-align: center;
-}
-
-.state-hint {
-  margin-top: @space-2;
-  color: @text-tertiary;
-  font-size: @font-sm;
-  line-height: 1.5;
-  text-align: center;
-}
-
-@keyframes admin-spin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-}
-
-/* ------------------------------ 按钮 ------------------------------ */
-
-.mini-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 60rpx;
-  padding: 0 @space-4;
-  border: 1rpx solid @rose-line-strong;
-  border-radius: @radius-md;
-  background: @bg-card;
-  color: @text-secondary;
-  font-size: @font-sm;
-  font-weight: 600;
-  line-height: 1.4;
-  box-sizing: border-box;
-}
-
-.mini-button--primary {
-  border-color: @rose-primary;
-  background: @rose-primary;
-  color: @text-inverse;
-}
-
-.mini-button.is-disabled {
-  opacity: 0.45;
-}
-
-.action-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: @space-2;
-  margin-top: @space-1;
-  .mini-button { flex: 1; }
-}
-
-/* ------------------------------ 筛选表单 ------------------------------ */
-
-.panel {
-  margin-bottom: @space-4;
-  padding: @space-4;
-  border: 1rpx solid @rose-line;
-  border-radius: @radius-lg;
-  background: @bg-card;
-  box-shadow: @shadow-card;
-  box-sizing: border-box;
-}
-
-.panel-head {
-  display: flex;
-  flex-direction: column;
-  gap: @space-1;
-  margin-bottom: @space-3;
-}
-
-.section-title {
-  color: @rose-ink;
-  font-size: @font-md;
-  font-weight: 700;
-  line-height: 1.5;
-}
-
-.section-hint {
   color: @text-tertiary;
   font-size: @font-xs;
-  line-height: 1.6;
-}
-
-.filter-panel {
-  display: flex;
-  flex-direction: column;
-  gap: @space-3;
-}
-
-.filter-item {
-  display: flex;
-  flex-direction: column;
-  gap: @space-1;
-}
-
-.field-label {
-  color: @text-secondary;
-  font-size: @font-sm;
-  font-weight: 600;
-  line-height: 1.5;
-}
-
-.filter-input {
-  width: 100%;
-  height: 72rpx;
-  padding: 0 @space-3;
-  border: 1rpx solid @rose-line-strong;
-  border-radius: @radius-md;
-  background: @bg-page;
-  color: @text-primary;
-  font-size: @font-sm;
-  line-height: 72rpx;
-  box-sizing: border-box;
-}
-
-.input-placeholder { color: @text-tertiary; }
-
-.date-row,
-.method-row {
-  display: flex;
-  align-items: center;
-  gap: @space-2;
-}
-
-.date-cell {
-  flex: 1;
-  min-width: 0;
-}
-
-.method-cell {
-  flex: 1;
-  min-width: 0;
-}
-
-.method-input { flex: 1; min-width: 0; }
-
-.picker-value {
-  display: flex;
-  align-items: center;
-  min-height: 68rpx;
-  height: 68rpx;
-  padding: 0 @space-3;
-  border: 1rpx solid @rose-line-strong;
-  border-radius: @radius-md;
-  background: @bg-page;
-  color: @text-primary;
-  font-size: @font-sm;
-  line-height: 1.4;
-  box-sizing: border-box;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.date-suffix,
-.date-clear-row { flex-shrink: 0; }
-
-.date-suffix {
-  color: @text-tertiary;
-  font-size: @font-xs;
-  white-space: nowrap;
-}
-
-.date-clear-row {
-  display: flex;
-  justify-content: flex-start;
-  .mini-button { min-height: 52rpx; font-size: @font-xs; }
-}
-
-/* ------------------------------ 结果条与分页 ------------------------------ */
-
-.result-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: @space-2;
-}
-
-.result-count {
-  color: @text-secondary;
-  font-size: @font-xs;
-  line-height: 1.5;
-}
-
-.result-loading {
-  color: @rose-primary-dark;
-  font-size: @font-xs;
-}
-
-.pager {
-  margin-top: @space-2;
-  padding: @space-3 0 @space-2;
-  border-top: 1rpx solid @rose-line;
-}
-
-.pager-info {
-  display: block;
-  margin-bottom: @space-2;
-  color: @text-tertiary;
-  font-size: @font-xs;
-  text-align: center;
-}
-
-.pager-actions {
-  display: flex;
-  justify-content: center;
-  gap: @space-2;
-  .mini-button { flex: 1; }
-}
-
-.load-more-row {
-  display: flex;
-  justify-content: center;
-  margin-top: @space-2;
-  .mini-button { flex: 1; }
+  line-height: 1.55;
 }
 
 /* ------------------------------ 日志卡片 ------------------------------ */
 
 .log-card {
+  position: relative;
   margin-bottom: @space-3;
   padding: @space-4;
   border: 1rpx solid @rose-line;
@@ -312,7 +88,21 @@ page {
   background: @bg-card;
   box-shadow: @shadow-soft;
   box-sizing: border-box;
+  overflow: hidden;
 }
+
+.log-card-accent {
+  position: absolute;
+  top: 28rpx;
+  bottom: 28rpx;
+  left: 0;
+  width: 6rpx;
+  border-radius: 0 6rpx 6rpx 0;
+  background: @rose-primary-light;
+}
+
+.log-card-accent--emerald { background: @success; }
+.log-card-accent--rose { background: @danger; }
 
 .log-card-head {
   display: flex;
@@ -323,15 +113,17 @@ page {
 
 .log-time {
   color: @text-primary;
-  font-size: @font-sm;
+  font-family: Menlo, Consolas, monospace;
+  font-size: @font-xs;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
   line-height: 1.5;
 }
 
 .log-path-row {
   display: flex;
-  align-items: center;
   flex-wrap: wrap;
+  align-items: center;
   gap: @space-1;
   margin-top: @space-2;
 }
@@ -340,6 +132,7 @@ page {
   flex: 1;
   min-width: 0;
   color: @rose-ink;
+  font-family: Menlo, Consolas, monospace;
   font-size: @font-sm;
   font-weight: 600;
   line-height: 1.5;
@@ -355,7 +148,7 @@ page {
 }
 
 .log-field-label {
-  flex: 0 0 140rpx;
+  flex: 0 0 132rpx;
   color: @text-tertiary;
   font-size: @font-xs;
   line-height: 1.6;
@@ -374,8 +167,9 @@ page {
   display: flex;
   flex-wrap: wrap;
   margin-top: @space-3;
-  padding-top: @space-2;
-  border-top: 1rpx dashed @rose-line;
+  padding: @space-2 @space-3;
+  border-radius: @radius-md;
+  background: @admin-tint;
 }
 
 .log-grid-cell {
@@ -395,7 +189,9 @@ page {
   display: block;
   color: @text-primary;
   font-size: @font-xs;
-  line-height: 1.6;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.55;
   word-break: break-all;
 }
 
@@ -413,134 +209,76 @@ page {
 .log-actions {
   display: flex;
   justify-content: flex-end;
-  margin-top: @space-2;
+  margin-top: @space-3;
+  padding-top: @space-2;
+  border-top: 1rpx dashed @rose-line;
 }
-
-.detail-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 52rpx;
-  padding: 0 @space-3;
-  border: 1rpx solid @rose-line-strong;
-  border-radius: @radius-pill;
-  background: @bg-rose-soft;
-  color: @rose-primary-dark;
-  font-size: @font-xs;
-  font-weight: 600;
-}
-
-/* ------------------------------ 徽标 ------------------------------ */
-
-.badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 4rpx 14rpx;
-  border-radius: @radius-pill;
-  font-size: @font-xs;
-  font-weight: 600;
-  line-height: 1.4;
-  white-space: nowrap;
-}
-
-.badge--emerald { background: #e7f4ec; color: #3f7f5d; }
-.badge--rose { background: @bg-rose-soft; color: @rose-primary-dark; }
-.badge--sky { background: #e6f0f7; color: #3f6f95; }
-.badge--slate { background: #f1edea; color: @text-secondary; }
 
 /* ------------------------------ 详情子视图 ------------------------------ */
 
-.detail-bar {
+.log-detail-top {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: @space-2;
-  margin-bottom: @space-3;
 }
 
-.back-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 60rpx;
-  padding: 0 @space-3;
-  border: 1rpx solid @rose-line-strong;
-  border-radius: @radius-pill;
-  background: @bg-card;
-  color: @rose-primary-dark;
-  font-size: @font-sm;
-  font-weight: 600;
-}
-
-.detail-bar-note {
-  flex: 1;
-  color: @text-tertiary;
-  font-size: @font-xs;
-  line-height: 1.5;
-  text-align: right;
-}
-
-.space-card {
-  margin-bottom: @space-3;
-  padding: @space-4;
-  border: 1rpx solid @rose-line;
-  border-radius: @radius-lg;
-  background: @bg-card;
-  box-shadow: @shadow-soft;
-  box-sizing: border-box;
-}
-
-.kv-row {
-  display: flex;
-  justify-content: space-between;
-  gap: @space-3;
-  padding: @space-2 0;
-  border-bottom: 1rpx dashed @rose-line;
-  &:last-child { border-bottom: none; }
-}
-
-.kv-label {
-  flex: 0 0 180rpx;
-  color: @text-tertiary;
-  font-size: @font-sm;
-  line-height: 1.6;
-}
-
-.kv-value {
+.log-detail-top-main {
   flex: 1;
   min-width: 0;
+}
+
+.log-detail-name {
+  display: block;
+  margin-top: 6rpx;
   color: @text-primary;
-  font-size: @font-sm;
-  line-height: 1.6;
-  text-align: right;
+  font-family: Georgia, "Songti SC", serif;
+  font-size: @font-lg;
+  font-weight: 700;
+  line-height: 1.4;
   word-break: break-all;
 }
 
-.block-label {
-  display: block;
-  margin-bottom: @space-2;
-  color: @rose-ink;
-  font-size: @font-sm;
-  font-weight: 700;
-  line-height: 1.5;
+.log-detail-path-block {
+  margin-top: @space-3;
+  padding-top: @space-3;
+  border-top: 1rpx dashed @rose-line;
 }
 
-.note-box {
-  margin-bottom: @space-3;
-  padding: @space-3;
-  border-radius: @radius-md;
-  background: @bg-soft;
-  color: @text-secondary;
-  font-size: @font-xs;
-  line-height: 1.7;
+.log-detail-path-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: @space-2;
+  margin-top: 6rpx;
+}
+
+.log-detail-path {
+  flex: 1;
+  min-width: 0;
+  color: @rose-ink;
+  font-family: Menlo, Consolas, monospace;
+  font-size: @font-sm;
+  font-weight: 600;
+  line-height: 1.55;
+  word-break: break-all;
+}
+
+.log-detail-meta { margin-top: @space-3; }
+
+.log-detail-kv {
+  margin-top: @space-2;
+}
+
+.body-notice {
+  margin: 0 0 @space-3;
 }
 
 .body-block {
   padding: @space-3;
   border: 1rpx solid @rose-line;
   border-radius: @radius-md;
-  background: @bg-page;
+  background: #fbf8f6;
   box-sizing: border-box;
 }
 

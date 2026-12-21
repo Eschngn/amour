@@ -11,6 +11,7 @@
  * - 页面内状态变量 + 单请求序号丢弃过期响应，刷新保持当前筛选，切换视图按需加载。
  */
 const { guardPageReady } = require('../../utils/access-control')
+const { PROFILE_ROUTE } = require('../../utils/session-constants')
 const {
   fetchAdminSpacePage,
   fetchAdminSpaceDetail,
@@ -18,10 +19,21 @@ const {
   fetchAdminSpaceArchiveDetail,
 } = require('../../api/admin-space')
 const { formatAdminText, describeAdminError, ADMIN_PAGE_COPY } = require('../../utils/admin-format')
+const {
+  DETAIL_SWIPE_DURATION,
+  DETAIL_SWIPE_LOCK_SLOP,
+  getWindowWidth,
+  readSwipeTouch,
+  hasSwipeEventTime,
+  readSwipeEventTime,
+  shouldCompleteSwipe,
+} = require('../../utils/detail-swipe')
 
 const PAGE_ROUTE = 'pages/admin-space/index'
 const DEFAULT_PAGE_SIZE = 10
 const EMPTY = '—'
+/** 与 WXSS 中详情滑出动画时长保持一致。 */
+const DETAIL_LEAVE_DURATION = 280
 
 /** 状态筛选项（与 Web 端文案一致；0..6 均可作为筛选值，null 表示全部）。 */
 const STATUS_FILTERS = [
@@ -548,6 +560,10 @@ Page({
 
     /* -------------------- 空间详情（同页子视图） -------------------- */
     detailVisible: false,
+    detailClosing: false,
+    detailClosingView: null,
+    detailOffset: 0,
+    detailTransition: false,
     detailLoading: false,
     detailError: '',
     detail: null,
@@ -571,6 +587,10 @@ Page({
 
     /* -------------------- 留档详情（同页子视图） -------------------- */
     archiveDetailVisible: false,
+    archiveDetailClosing: false,
+    archiveDetailClosingView: null,
+    archiveDetailOffset: 0,
+    archiveDetailTransition: false,
     archiveDetailLoading: false,
     archiveDetailError: '',
     archiveDetail: null,
@@ -582,9 +602,22 @@ Page({
     this._detailSeq = 0
     this._archiveSeq = 0
     this._archiveDetailSeq = 0
+    this._detailCloseTimer = null
+    this._archiveDetailCloseTimer = null
+    this._spaceDetailSwipe = null
+    this._spaceDetailSwipeTimer = null
+    this._archiveDetailSwipe = null
+    this._archiveDetailSwipeTimer = null
     this._ready = false
     this.setData({ pageReady: false })
     return this._bootstrap()
+  },
+
+  onUnload() {
+    this._clearDetailCloseTimer()
+    this._clearArchiveDetailCloseTimer()
+    this._clearDetailSwipeTimer('space')
+    this._clearDetailSwipeTimer('archive')
   },
 
   async _bootstrap() {
@@ -600,6 +633,46 @@ Page({
     this.loadSpaces()
   },
 
+  /* ============================ 返回层级 ============================ */
+
+  /** 导航栏返回：详情子视图打开时先回到当前菜单列表，列表态才退出页面栈。 */
+  onNavBack() {
+    if (this.data.detailVisible) {
+      this.onCloseSpaceDetail()
+      return
+    }
+    if (this.data.archiveDetailVisible) {
+      this.onCloseArchiveDetail()
+      return
+    }
+    this.leavePage()
+  },
+
+  /** 系统返回（右滑手势 / 安卓返回键）被 page-container 接管时，只关闭详情，不弹出菜单页。 */
+  onDetailBeforeLeave() {
+    if (this.data.detailVisible) {
+      this.onCloseSpaceDetail()
+      return
+    }
+    if (this.data.archiveDetailVisible) {
+      this.onCloseArchiveDetail()
+    }
+  },
+
+  /** 列表态退出页面：页面栈内有上一页时正常返回，直达本页（栈底）时兜底回「我的」。 */
+  leavePage() {
+    const pages = typeof getCurrentPages === 'function' ? getCurrentPages() : []
+    if (Array.isArray(pages) && pages.length > 1) {
+      wx.navigateBack({ delta: 1, fail: () => this.backToProfile() })
+      return
+    }
+    this.backToProfile()
+  },
+
+  backToProfile() {
+    wx.reLaunch({ url: PROFILE_ROUTE })
+  },
+
   /* ============================ 视图切换 ============================ */
 
   onSwitchView(event) {
@@ -612,14 +685,28 @@ Page({
     // 切换顶层视图时关闭同页详情子视图，避免详情覆盖新视图。
     this._detailSeq = (this._detailSeq || 0) + 1
     this._archiveDetailSeq = (this._archiveDetailSeq || 0) + 1
+    this._clearDetailCloseTimer()
+    this._clearArchiveDetailCloseTimer()
+    this._clearDetailSwipeTimer('space')
+    this._clearDetailSwipeTimer('archive')
+    this._spaceDetailSwipe = null
+    this._archiveDetailSwipe = null
     this.setData({
       view: target,
       detailVisible: false,
+      detailClosing: false,
+      detailClosingView: null,
+      detailOffset: 0,
+      detailTransition: false,
       detailLoading: false,
       detailError: '',
       detail: null,
       detailSpaceId: null,
       archiveDetailVisible: false,
+      archiveDetailClosing: false,
+      archiveDetailClosingView: null,
+      archiveDetailOffset: 0,
+      archiveDetailTransition: false,
       archiveDetailLoading: false,
       archiveDetailError: '',
       archiveDetail: null,
@@ -802,8 +889,15 @@ Page({
   openSpaceDetail(spaceId) {
     const requestId = (this._detailSeq || 0) + 1
     this._detailSeq = requestId
+    this._clearDetailCloseTimer()
+    this._clearDetailSwipeTimer('space')
+    this._spaceDetailSwipe = null
     this.setData({
       detailVisible: true,
+      detailClosing: false,
+      detailClosingView: null,
+      detailOffset: 0,
+      detailTransition: false,
       detailLoading: true,
       detailError: '',
       detail: null,
@@ -840,16 +934,218 @@ Page({
     return this._fetchDetail(this.data.detailSpaceId, requestId)
   },
 
+  /* ------------------------ 详情右滑返回手势 ------------------------ */
+
+  onSpaceDetailTouchStart(event) {
+    this._startDetailSwipe('space', event)
+  },
+
+  onSpaceDetailTouchMove(event) {
+    this._moveDetailSwipe('space', event)
+  },
+
+  onSpaceDetailTouchEnd(event) {
+    this._endDetailSwipe('space', event, false)
+  },
+
+  onSpaceDetailTouchCancel(event) {
+    this._endDetailSwipe('space', event, true)
+  },
+
+  onArchiveDetailTouchStart(event) {
+    this._startDetailSwipe('archive', event)
+  },
+
+  onArchiveDetailTouchMove(event) {
+    this._moveDetailSwipe('archive', event)
+  },
+
+  onArchiveDetailTouchEnd(event) {
+    this._endDetailSwipe('archive', event, false)
+  },
+
+  onArchiveDetailTouchCancel(event) {
+    this._endDetailSwipe('archive', event, true)
+  },
+
+  _swipeConfig(kind) {
+    const archive = kind === 'archive'
+    return archive
+      ? {
+        offsetKey: 'archiveDetailOffset',
+        transitionKey: 'archiveDetailTransition',
+        gestureKey: '_archiveDetailSwipe',
+        timerKey: '_archiveDetailSwipeTimer',
+        visible: this.data.archiveDetailVisible === true,
+        closing: this.data.archiveDetailClosing === true,
+        close: offset => this._beginCloseArchiveDetail(offset),
+      }
+      : {
+        offsetKey: 'detailOffset',
+        transitionKey: 'detailTransition',
+        gestureKey: '_spaceDetailSwipe',
+        timerKey: '_spaceDetailSwipeTimer',
+        visible: this.data.detailVisible === true,
+        closing: this.data.detailClosing === true,
+        close: offset => this._beginCloseSpaceDetail(offset),
+      }
+  },
+
+  _startDetailSwipe(kind, event) {
+    const config = this._swipeConfig(kind)
+    if (!config.visible || config.closing) return
+    if (event && Array.isArray(event.touches) && event.touches.length > 1) return
+    const touch = readSwipeTouch(event, false)
+    if (!touch) return
+    this._clearDetailSwipeTimer(kind)
+    const time = readSwipeEventTime(event)
+    this[config.gestureKey] = {
+      startX: touch.x,
+      startY: touch.y,
+      startTime: time,
+      hasTime: hasSwipeEventTime(event),
+      lastX: touch.x,
+      lastTime: time,
+      direction: '',
+      distance: 0,
+    }
+    if (this.data[config.offsetKey] !== 0 || this.data[config.transitionKey]) {
+      this.setData({ [config.offsetKey]: 0, [config.transitionKey]: false })
+    }
+  },
+
+  _moveDetailSwipe(kind, event) {
+    const config = this._swipeConfig(kind)
+    const gesture = this[config.gestureKey]
+    if (!gesture || !config.visible || config.closing) return
+    const touch = readSwipeTouch(event, false)
+    if (!touch) return
+    const dx = touch.x - gesture.startX
+    const dy = touch.y - gesture.startY
+    if (!gesture.direction) {
+      if (Math.abs(dx) < DETAIL_SWIPE_LOCK_SLOP && Math.abs(dy) < DETAIL_SWIPE_LOCK_SLOP) return
+      if (dx <= 0 || Math.abs(dy) >= Math.abs(dx)) {
+        gesture.direction = 'other'
+        return
+      }
+      gesture.direction = 'horizontal'
+    }
+    if (gesture.direction !== 'horizontal') return
+    const width = getWindowWidth()
+    const distance = Math.max(0, dx)
+    const offset = Math.min(distance, width)
+    gesture.distance = distance
+    gesture.lastX = touch.x
+    gesture.lastTime = readSwipeEventTime(event)
+    this.setData({ [config.offsetKey]: offset, [config.transitionKey]: false })
+  },
+
+  _endDetailSwipe(kind, event, cancelled) {
+    const config = this._swipeConfig(kind)
+    const gesture = this[config.gestureKey]
+    if (!gesture) return
+    this[config.gestureKey] = null
+    if (!config.visible || config.closing) return
+    if (gesture.direction !== 'horizontal') {
+      if (this.data[config.offsetKey] !== 0 || this.data[config.transitionKey]) {
+        this.setData({ [config.offsetKey]: 0, [config.transitionKey]: false })
+      }
+      return
+    }
+    if (cancelled) {
+      this._bounceDetailSwipe(kind, config)
+      return
+    }
+    const touch = readSwipeTouch(event, true) || readSwipeTouch(event, false)
+    const width = getWindowWidth()
+    const endX = touch ? touch.x : gesture.lastX
+    const distance = Math.max(0, endX - gesture.startX)
+    const elapsed = readSwipeEventTime(event) - gesture.startTime
+    const hasTime = gesture.hasTime && hasSwipeEventTime(event)
+    const velocity = elapsed > 0 && (hasTime || elapsed >= 16) ? distance / elapsed : 0
+    if (shouldCompleteSwipe(distance, velocity, width)) {
+      config.close(Math.min(distance, width))
+      return
+    }
+    this._bounceDetailSwipe(kind, config)
+  },
+
+  _bounceDetailSwipe(kind, config) {
+    this._clearDetailSwipeTimer(kind)
+    const isVisible = () => (kind === 'archive'
+      ? this.data.archiveDetailVisible === true
+      : this.data.detailVisible === true)
+    this.setData({ [config.transitionKey]: true }, () => {
+      if (!isVisible()) return
+      this.setData({ [config.offsetKey]: 0 })
+    })
+    const timer = setTimeout(() => {
+      if (this[config.timerKey] !== timer) return
+      this[config.timerKey] = null
+      if (isVisible()) this.setData({ [config.transitionKey]: false })
+    }, DETAIL_SWIPE_DURATION + 20)
+    this[config.timerKey] = timer
+  },
+
+  _clearDetailSwipeTimer(kind) {
+    const timerKey = kind === 'archive' ? '_archiveDetailSwipeTimer' : '_spaceDetailSwipeTimer'
+    if (this[timerKey]) {
+      clearTimeout(this[timerKey])
+      this[timerKey] = null
+    }
+  },
+
+  /**
+   * 关闭后让旧请求的响应失效；详情内容用离开瞬间的快照继续渲染，
+   * 再从当前位置滑出到屏幕右侧后卸载，避免返回时内容空白闪烁。
+   */
   onCloseSpaceDetail() {
-    // 关闭后让旧请求的响应失效。
+    this._beginCloseSpaceDetail(0)
+  },
+
+  _beginCloseSpaceDetail(startOffset) {
     this._detailSeq = (this._detailSeq || 0) + 1
+    this._clearDetailCloseTimer()
+    this._clearDetailSwipeTimer('space')
+    this._spaceDetailSwipe = null
+    const wasVisible = this.data.detailVisible === true
+    const closingView = wasVisible
+      ? {
+        detail: this.data.detail,
+        detailLoading: this.data.detailLoading,
+        detailError: this.data.detailError,
+      }
+      : null
+    const width = getWindowWidth()
+    const start = Math.max(0, Math.min(Number(startOffset) || 0, width))
     this.setData({
       detailVisible: false,
       detailLoading: false,
       detailError: '',
       detail: null,
       detailSpaceId: null,
+      detailClosing: wasVisible,
+      detailClosingView: closingView,
+      detailOffset: wasVisible ? start : 0,
+      detailTransition: wasVisible,
+    }, () => {
+      if (!wasVisible) return
+      this.setData({ detailOffset: width })
     })
+    if (!wasVisible) return
+    const timer = setTimeout(() => {
+      if (this._detailCloseTimer !== timer) return
+      this._detailCloseTimer = null
+      this.setData({ detailClosing: false, detailClosingView: null, detailOffset: 0, detailTransition: false })
+    }, DETAIL_LEAVE_DURATION)
+    this._detailCloseTimer = timer
+  },
+
+  _clearDetailCloseTimer() {
+    if (this._detailCloseTimer) {
+      clearTimeout(this._detailCloseTimer)
+      this._detailCloseTimer = null
+    }
   },
 
   onSwitchDetailTab(event) {
@@ -1008,8 +1304,15 @@ Page({
   openArchiveDetail(archiveId) {
     const requestId = (this._archiveDetailSeq || 0) + 1
     this._archiveDetailSeq = requestId
+    this._clearArchiveDetailCloseTimer()
+    this._clearDetailSwipeTimer('archive')
+    this._archiveDetailSwipe = null
     this.setData({
       archiveDetailVisible: true,
+      archiveDetailClosing: false,
+      archiveDetailClosingView: null,
+      archiveDetailOffset: 0,
+      archiveDetailTransition: false,
       archiveDetailLoading: true,
       archiveDetailError: '',
       archiveDetail: null,
@@ -1045,14 +1348,61 @@ Page({
     return this._fetchArchiveDetail(this.data.archiveDetailId, requestId)
   },
 
+  /**
+   * 关闭留档详情：同步清理详情状态并保存快照用于滑出动画，
+   * 再从当前位置滑出到屏幕右侧后卸载详情层。
+   */
   onCloseArchiveDetail() {
+    this._beginCloseArchiveDetail(0)
+  },
+
+  _beginCloseArchiveDetail(startOffset) {
     this._archiveDetailSeq = (this._archiveDetailSeq || 0) + 1
+    this._clearArchiveDetailCloseTimer()
+    this._clearDetailSwipeTimer('archive')
+    this._archiveDetailSwipe = null
+    const wasVisible = this.data.archiveDetailVisible === true
+    const closingView = wasVisible
+      ? {
+        archiveDetail: this.data.archiveDetail,
+        archiveDetailLoading: this.data.archiveDetailLoading,
+        archiveDetailError: this.data.archiveDetailError,
+      }
+      : null
+    const width = getWindowWidth()
+    const start = Math.max(0, Math.min(Number(startOffset) || 0, width))
     this.setData({
       archiveDetailVisible: false,
       archiveDetailLoading: false,
       archiveDetailError: '',
       archiveDetail: null,
       archiveDetailId: null,
+      archiveDetailClosing: wasVisible,
+      archiveDetailClosingView: closingView,
+      archiveDetailOffset: wasVisible ? start : 0,
+      archiveDetailTransition: wasVisible,
+    }, () => {
+      if (!wasVisible) return
+      this.setData({ archiveDetailOffset: width })
     })
+    if (!wasVisible) return
+    const timer = setTimeout(() => {
+      if (this._archiveDetailCloseTimer !== timer) return
+      this._archiveDetailCloseTimer = null
+      this.setData({
+        archiveDetailClosing: false,
+        archiveDetailClosingView: null,
+        archiveDetailOffset: 0,
+        archiveDetailTransition: false,
+      })
+    }, DETAIL_LEAVE_DURATION)
+    this._archiveDetailCloseTimer = timer
+  },
+
+  _clearArchiveDetailCloseTimer() {
+    if (this._archiveDetailCloseTimer) {
+      clearTimeout(this._archiveDetailCloseTimer)
+      this._archiveDetailCloseTimer = null
+    }
   },
 })
