@@ -45,8 +45,8 @@ const DETAIL_ERROR_FALLBACK = '操作日志详情加载失败'
 const EMPTY_LIST_TEXT = '暂无符合条件的操作日志'
 const EMPTY_DETAIL_TEXT = '暂无日志详情'
 const BODY_NOTICE = '以下正文为采集时已脱敏并截断后的存储值，仅原样只读展示。'
-/** 与 WXSS 中详情滑出动画时长保持一致。 */
-const DETAIL_LEAVE_DURATION = 280
+/** 与 WXSS 中详情入场 / 离场 / 回弹动画时长保持一致。 */
+const DETAIL_LEAVE_DURATION = DETAIL_SWIPE_DURATION
 
 const CLIENT_TYPE_PICKER = CLIENT_TYPE_OPTIONS.map(item => item.label)
 const HTTP_METHOD_PICKER = ['全部方法'].concat(HTTP_METHOD_OPTIONS)
@@ -82,6 +82,8 @@ Page({
     detailClosingView: null,
     detailOffset: 0,
     detailTransition: false,
+    detailDragging: false,
+    detailEntered: false,
     detailLoading: false,
     detailError: '',
     detail: null,
@@ -331,6 +333,8 @@ Page({
       detailClosingView: null,
       detailOffset: 0,
       detailTransition: false,
+      detailDragging: false,
+      detailEntered: false,
     })
     return this.loadDetail(id)
   },
@@ -379,6 +383,8 @@ Page({
     if (!touch) return
     this._clearDetailSwipeTimer()
     const time = readSwipeEventTime(event)
+    const drags = (this._detailSwipeDrags || 0) + 1
+    this._detailSwipeDrags = drags
     this._detailSwipe = {
       startX: touch.x,
       startY: touch.y,
@@ -389,9 +395,11 @@ Page({
       direction: '',
       distance: 0,
     }
-    if (this.data.detailOffset !== 0 || this.data.detailTransition) {
-      this.setData({ detailOffset: 0, detailTransition: false })
-    }
+    // 手指按下即清掉残留过渡并进入跟手态；记录 drags 次数，仅本次手势维持无过渡。
+    // detailEntered=false 立即撤掉入场 animation，避免动画期间行内 transform 被覆盖。
+    const patch = { detailDragging: true, detailTransition: false, detailEntered: true }
+    if (this.data.detailOffset !== 0) patch.detailOffset = 0
+    this.setData(patch)
   },
 
   onDetailTouchMove(event) {
@@ -409,6 +417,8 @@ Page({
         return
       }
       gesture.direction = 'horizontal'
+      // 确认横向右滑后才切到跟手态：去掉入场动画，位移直接由手指驱动。
+      this.setData({ detailTransition: false })
     }
     if (gesture.direction !== 'horizontal') return
     const width = getWindowWidth()
@@ -417,7 +427,7 @@ Page({
     gesture.distance = distance
     gesture.lastX = touch.x
     gesture.lastTime = readSwipeEventTime(event)
-    this.setData({ detailOffset: offset, detailTransition: false })
+    this.setData({ detailOffset: offset })
   },
 
   onDetailTouchEnd(event) {
@@ -460,6 +470,7 @@ Page({
   /** 未达到阈值：以过渡动画回弹回详情原位置。 */
   _bounceDetailBack() {
     this._clearDetailSwipeTimer()
+    const drags = this._detailSwipeDrags || 0
     this.setData({ detailTransition: true }, () => {
       if (!this.data.detailVisible) return
       this.setData({ detailOffset: 0 })
@@ -467,7 +478,10 @@ Page({
     const timer = setTimeout(() => {
       if (this._detailSwipeTimer !== timer) return
       this._detailSwipeTimer = null
-      if (this.data.detailVisible) this.setData({ detailTransition: false })
+      // 仅当期间没有新的手势按下时，才恢复「非跟手态」的入场 / 离场过渡。
+      if (this.data.detailVisible && this._detailSwipeDrags === drags) {
+        this.setData({ detailTransition: false, detailDragging: false })
+      }
     }, DETAIL_SWIPE_DURATION + 20)
     this._detailSwipeTimer = timer
   },
@@ -481,7 +495,7 @@ Page({
 
   /**
    * 关闭详情回列表：同步清理详情状态并递增详情序号，列表条件 / 页码 / 数据保持不变。
-   * 详情内容用离开瞬间的快照继续渲染，再从当前位置滑出到屏幕右侧后卸载。
+   * 详情内容用离开瞬间的快照继续渲染，页面容器从右侧滑出后卸载。
    */
   onCloseDetail() {
     this._beginCloseDetail(0)
@@ -493,36 +507,54 @@ Page({
     this._clearDetailSwipeTimer()
     this._detailSwipe = null
     const wasVisible = this.data.detailVisible === true
-    const closingView = wasVisible
-      ? {
-        detail: this.data.detail,
-        detailLoading: this.data.detailLoading,
-        detailError: this.data.detailError,
-      }
-      : null
+    if (!wasVisible) {
+      this._finishDetailClose()
+      return
+    }
+    const closingView = {
+      detail: this.data.detail,
+      detailLoading: this.data.detailLoading,
+      detailError: this.data.detailError,
+    }
     const width = getWindowWidth()
     const start = Math.max(0, Math.min(Number(startOffset) || 0, width))
+    // 右滑跟手松手完成：详情层从手指当前位置继续滑出；
+    // 其余关闭（返回按钮 / 导航栏返回）从当前位置平滑滑出到屏宽。
+    const swipeClose = start > 0
     this.setData({
       detailVisible: false,
       detailLoading: false,
       detailError: '',
       detail: null,
       detailTargetId: null,
-      detailClosing: wasVisible,
+      detailClosing: true,
       detailClosingView: closingView,
-      detailOffset: wasVisible ? start : 0,
-      detailTransition: wasVisible,
+      detailOffset: swipeClose ? start : 0,
+      detailTransition: true,
+      detailDragging: !swipeClose,
     }, () => {
-      if (!wasVisible) return
       this.setData({ detailOffset: width })
     })
-    if (!wasVisible) return
+    // 离场过渡结束后清掉快照与位移过渡。
     const timer = setTimeout(() => {
       if (this._detailCloseTimer !== timer) return
       this._detailCloseTimer = null
-      this.setData({ detailClosing: false, detailClosingView: null, detailOffset: 0, detailTransition: false })
-    }, DETAIL_LEAVE_DURATION)
+      this._finishDetailClose()
+    }, DETAIL_LEAVE_DURATION + 20)
     this._detailCloseTimer = timer
+  },
+
+  /** 收起详情层与页面容器：离场动画结束后清掉快照与位移过渡。 */
+  _finishDetailClose() {
+    this._clearDetailCloseTimer()
+    if (!this.data.detailClosing) return
+    this.setData({
+      detailClosing: false,
+      detailClosingView: null,
+      detailOffset: 0,
+      detailTransition: false,
+      detailDragging: false,
+    })
   },
 
   _clearDetailCloseTimer() {
@@ -541,11 +573,6 @@ Page({
       return
     }
     this.leavePage()
-  },
-
-  /** 系统返回（右滑手势 / 安卓返回键）被 page-container 接管时，只关闭详情，不弹出菜单页。 */
-  onDetailBeforeLeave() {
-    if (this.data.detailVisible) this.onCloseDetail()
   },
 
   /** 列表态退出页面：页面栈内有上一页时正常返回，直达本页（栈底）时兜底回「我的」。 */

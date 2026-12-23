@@ -11,6 +11,22 @@ page {
 
 .page-scroll { flex: 1; min-height: 0; }
 
+/* 来源渠道配色：网页端玫瑰粉 / 微信小程序蓝色，色相拉开便于一眼区分 */
+@channel-web: #c96a78;
+@channel-mini: #4f86b8;
+@channel-other: @text-tertiary;
+
+.admin-dashboard .section-head { margin-bottom: @space-2; }
+
+.admin-dashboard .section-head-main .section-meta { margin-top: 6rpx; }
+
+.admin-dashboard .panel {
+  margin-top: @space-3;
+  padding: @space-3 @space-4;
+}
+
+.admin-dashboard .panel-head { margin-bottom: @space-2; }
+
 /* ============================ 平台概况 ============================ */
 
 .overview-grid {
@@ -50,7 +66,7 @@ page {
   margin-top: 8rpx;
   color: @text-primary;
   font-family: Georgia, "Songti SC", serif;
-  font-size: 52rpx;
+  font-size: 48rpx;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   line-height: 1.1;
@@ -58,22 +74,59 @@ page {
 
 .overview-card--notice .overview-value { color: @rose-primary-dark; }
 
-.overview-note {
-  margin-top: 6rpx;
+.panel-unit,
+.panel-meta {
   color: @text-tertiary;
   font-size: @font-xs;
-  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
 }
 
-.admin-dashboard .panel { margin-top: @space-3; }
+/* ============================ 横向柱状图（空间状态） ============================ */
 
-.stat-group + .stat-group {
-  margin-top: @space-3;
-  padding-top: @space-3;
-  border-top: 1rpx dashed @rose-line;
+.bar-list {
+  display: flex;
+  flex-direction: column;
+  gap: @space-2;
 }
 
-.stat-group .field-caption { margin-bottom: @space-1; }
+.bar-row {
+  display: flex;
+  align-items: center;
+  gap: @space-2;
+}
+
+.bar-label {
+  flex: 0 0 150rpx;
+  color: @text-secondary;
+  font-size: @font-xs;
+  line-height: 1.4;
+}
+
+.bar-track {
+  flex: 1;
+  min-width: 0;
+  height: 20rpx;
+  border-radius: @radius-pill;
+  background: @admin-track;
+  overflow: hidden;
+}
+
+.bar-fill {
+  height: 100%;
+  border-radius: @radius-pill;
+  background: linear-gradient(90deg, @rose-primary-light 0%, @rose-primary 100%);
+}
+
+.bar-value {
+  flex: 0 0 72rpx;
+  color: @text-primary;
+  font-size: @font-sm;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* ============================ 数字宫格 ============================ */
 
 .stat-grid {
   display: flex;
@@ -83,33 +136,32 @@ page {
 
 .stat-cell {
   display: flex;
-  flex: 1 1 calc(33.33% - 8rpx);
+  flex: 1 1 calc(25% - 9rpx);
   min-width: 0;
   flex-direction: column;
-  padding: @space-2 @space-3;
+  align-items: center;
+  padding: @space-2 @space-1;
   border-radius: @radius-md;
   background: @admin-tint;
   box-sizing: border-box;
 }
 
-.stat-grid--2 .stat-cell { flex-basis: calc(50% - 6rpx); }
-.stat-grid--3 .stat-cell { flex-basis: calc(33.33% - 8rpx); }
-
-.stat-label {
-  color: @text-tertiary;
-  font-size: @font-xs;
-  line-height: 1.4;
-  word-break: break-word;
-}
-
 .stat-value {
-  margin-top: 4rpx;
   color: @text-primary;
   font-family: Georgia, "Songti SC", serif;
-  font-size: 34rpx;
+  font-size: 30rpx;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   line-height: 1.25;
+}
+
+.stat-label {
+  margin-top: 4rpx;
+  color: @text-tertiary;
+  font-size: @font-xs;
+  line-height: 1.4;
+  text-align: center;
+  white-space: nowrap;
 }
 
 /* ============================ 访问情况筛选 ============================ */
@@ -187,7 +239,15 @@ page {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: space-between;
   gap: @space-1;
+}
+
+.metric-title {
+  display: flex;
+  align-items: center;
+  gap: 6rpx;
+  min-width: 0;
 }
 
 .metric-label {
@@ -198,12 +258,32 @@ page {
 }
 
 .metric-tag {
-  padding: 2rpx 10rpx;
+  padding: 2rpx 8rpx;
   border: 1rpx solid @rose-line;
   border-radius: @radius-pill;
   background: @admin-tint;
   color: @text-tertiary;
+  font-size: 18rpx;
+  line-height: 1.4;
+}
+
+.metric-rate-pill {
+  padding: 2rpx 10rpx;
+  border-radius: @radius-pill;
   font-size: @font-xs;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.rate-pill--up { background: @admin-emerald-soft; color: @admin-emerald-ink; }
+.rate-pill--down { background: @danger-soft; color: @danger; }
+.rate-pill--neutral { background: @admin-stone-soft; color: @admin-stone-ink; }
+
+.metric-rate-note {
+  color: @text-tertiary;
+  font-size: 18rpx;
   line-height: 1.4;
 }
 
@@ -217,7 +297,7 @@ page {
 .metric-value {
   color: @text-primary;
   font-family: Georgia, "Songti SC", serif;
-  font-size: 44rpx;
+  font-size: 42rpx;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   line-height: 1.15;
@@ -228,34 +308,51 @@ page {
   font-size: @font-xs;
 }
 
-.metric-compare {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: @space-1;
-  margin-top: @space-2;
-}
-
-.metric-rate {
-  color: @text-secondary;
-  font-size: @font-xs;
-  font-variant-numeric: tabular-nums;
-}
-
-.metric-hint {
-  display: block;
-  margin-top: @space-1;
-  color: @text-tertiary;
-  font-size: @font-xs;
-  line-height: 1.55;
-}
-
-.summary-strip {
+.compare-bars {
   display: flex;
   flex-direction: column;
   gap: 6rpx;
   margin-top: @space-2;
-  padding: @space-3;
+}
+
+.compare-row {
+  display: flex;
+  align-items: center;
+  gap: @space-1;
+}
+
+.compare-label {
+  flex: 0 0 44rpx;
+  color: @text-secondary;
+  font-size: 18rpx;
+  line-height: 1.4;
+}
+
+.compare-label--prev { color: @text-tertiary; }
+
+.compare-track {
+  flex: 1;
+  min-width: 0;
+  height: 10rpx;
+  border-radius: @radius-pill;
+  background: @admin-track;
+  overflow: hidden;
+}
+
+.compare-fill {
+  height: 100%;
+  border-radius: @radius-pill;
+  background: @rose-primary;
+}
+
+.compare-fill--prev { background: #dfc0c2; }
+
+.summary-strip {
+  display: flex;
+  flex-direction: column;
+  gap: @space-1;
+  margin-top: @space-2;
+  padding: @space-2 @space-3;
   border-radius: @radius-md;
   background: @admin-tint;
 }
@@ -263,22 +360,105 @@ page {
 .summary-strip-line {
   color: @text-secondary;
   font-size: @font-xs;
-  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
   word-break: break-word;
+}
+
+.summary-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: @space-1;
+}
+
+.summary-chip {
+  padding: 2rpx 10rpx;
+  border: 1rpx solid @rose-line;
+  border-radius: @radius-pill;
+  background: @bg-card;
+  color: @text-tertiary;
+  font-size: 18rpx;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
 }
 
 /* ============================ 访问来源 ============================ */
 
+.channel-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: @space-2;
+}
+
+.legend-item {
+  display: flex;
+  align-items: center;
+  gap: 6rpx;
+  color: @text-secondary;
+  font-size: @font-xs;
+}
+
+.legend-swatch {
+  width: 16rpx;
+  height: 16rpx;
+  border-radius: 5rpx;
+}
+
+.legend-swatch--web { background: @channel-web; }
+.legend-swatch--mini { background: @channel-mini; }
+.legend-swatch--other { background: @channel-other; }
+
+.share-summary {
+  display: flex;
+  flex-direction: column;
+  gap: @space-2;
+  margin-bottom: @space-3;
+}
+
+.share-summary-row {
+  display: flex;
+  align-items: center;
+  gap: @space-2;
+}
+
+.share-summary-label {
+  flex: 0 0 56rpx;
+  color: @text-tertiary;
+  font-size: @font-xs;
+  line-height: 1.4;
+}
+
+.share-track {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  height: 16rpx;
+  border-radius: @radius-pill;
+  background: @admin-track;
+  overflow: hidden;
+}
+
+.share-seg {
+  height: 100%;
+  min-width: 0;
+}
+
+.share-seg--web { background: @channel-web; }
+.share-seg--mini { background: @channel-mini; }
+.share-seg--other { background: @channel-other; }
+
 .channel-card {
-  margin-top: @space-2;
   padding: @space-3;
   border-radius: @radius-md;
   background: @admin-tint;
 }
 
+.channel-card + .channel-card { margin-top: @space-2; }
+
 .channel-head {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   justify-content: space-between;
   gap: @space-2;
 }
@@ -290,21 +470,25 @@ page {
   line-height: 1.4;
 }
 
-.channel-empty {
+.channel-empty,
+.channel-share {
   color: @text-tertiary;
   font-size: @font-xs;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
 }
+
+.channel-share { text-align: right; }
 
 .channel-metrics {
   display: flex;
-  flex-wrap: wrap;
-  gap: @space-2 @space-3;
+  gap: @space-3;
   margin-top: @space-2;
 }
 
 .channel-metric {
   display: flex;
-  flex: 1 1 calc(50% - 8rpx);
+  flex: 1;
   min-width: 0;
   flex-direction: column;
 }
@@ -315,6 +499,14 @@ page {
   line-height: 1.4;
 }
 
+.channel-metric-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4rpx;
+  margin-top: 2rpx;
+}
+
 .channel-metric-value {
   color: @text-primary;
   font-size: @font-md;
@@ -323,144 +515,131 @@ page {
   line-height: 1.4;
 }
 
-.channel-metric-rate {
+.channel-metric-unit {
+  color: @text-tertiary;
   font-size: @font-xs;
-  line-height: 1.4;
 }
 
-.channel-detail {
+.channel-rate {
+  margin-left: auto;
+  font-size: @font-xs;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.channel-average {
   display: flex;
-  flex-direction: column;
-  gap: 4rpx;
+  flex-wrap: wrap;
+  gap: @space-1 @space-3;
   margin-top: @space-2;
   padding-top: @space-2;
   border-top: 1rpx dashed @rose-line;
 }
 
-.channel-detail-line {
-  color: @text-secondary;
+.channel-avg-item {
+  color: @text-tertiary;
   font-size: @font-xs;
-  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
 }
 
-/* ============================ 每日明细 ============================ */
+/* ============================ 每日浏览柱状图 ============================ */
 
-.daily-card {
-  margin-top: @space-2;
-  padding: @space-3;
-  border: 1rpx solid @rose-line;
-  border-radius: @radius-md;
-  background: @bg-card;
-  box-sizing: border-box;
-}
-
-.daily-head {
+.chart-legend {
   display: flex;
-  align-items: baseline;
-  gap: @space-1;
-  margin-bottom: @space-2;
-  padding-bottom: @space-2;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: @space-1 @space-3;
+  margin: @space-1 0 @space-2;
+}
+
+.legend-note {
+  margin-left: auto;
+  color: @text-tertiary;
+  font-size: 18rpx;
+}
+
+.daily-row {
+  display: flex;
+  align-items: center;
+  gap: @space-2;
+  padding: @space-1 0;
   border-bottom: 1rpx dashed @rose-line;
 }
 
+.daily-row:last-of-type { border-bottom: none; }
+
+.daily-axis {
+  display: flex;
+  flex: 0 0 96rpx;
+  flex-direction: column;
+}
+
 .daily-date {
-  color: @text-primary;
+  color: @text-secondary;
   font-family: Menlo, Consolas, monospace;
-  font-size: @font-sm;
-  font-weight: 700;
+  font-size: @font-xs;
   font-variant-numeric: tabular-nums;
   line-height: 1.4;
 }
 
 .daily-weekday {
   color: @text-tertiary;
-  font-size: @font-xs;
+  font-size: 18rpx;
+  line-height: 1.3;
 }
 
-.daily-grid {
-  display: flex;
-  align-items: stretch;
-}
-
-.daily-group {
+.daily-chart {
   display: flex;
   flex: 1;
   min-width: 0;
   flex-direction: column;
   gap: 4rpx;
-  padding: 0 @space-2;
 }
 
-.daily-group:first-child { padding-left: 0; }
-.daily-group:last-child { padding-right: 0; }
-.daily-group + .daily-group { border-left: 1rpx solid @rose-line; }
+.daily-bars {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  height: 26rpx;
+  align-items: stretch;
+  border-radius: 8rpx;
+  background: @admin-track;
+  overflow: hidden;
+}
 
-.daily-group-title {
-  margin-bottom: 2rpx;
-  color: @text-tertiary;
+.daily-bars--uv {
+  height: 18rpx;
+  border-radius: 6rpx;
+}
+
+.daily-seg {
+  height: 100%;
+  min-width: 0;
+}
+
+.daily-seg--web { background: @channel-web; }
+.daily-seg--mini { background: @channel-mini; }
+
+.daily-values {
+  display: flex;
+  flex: 0 0 86rpx;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.daily-total {
+  color: @text-primary;
   font-size: @font-xs;
-  font-weight: 600;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
   line-height: 1.4;
 }
 
-.daily-pair {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 6rpx;
-}
-
-.daily-pair-label {
-  color: @text-tertiary;
-  font-size: @font-xs;
-  line-height: 1.5;
-}
-
-.daily-pair-value {
-  color: @text-primary;
-  font-size: @font-xs;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.5;
-}
-
-/* ============================ 数据说明 ============================ */
-
-.notes-panel {
-  margin-top: @space-3;
-  background: #fbf7f4;
-  box-shadow: none;
-}
-
-.notes-panel .panel-title { margin-bottom: 4rpx; }
-
-.notes-list {
-  margin: @space-2 0;
-}
-
-.note-row {
-  display: flex;
-  align-items: flex-start;
-  gap: @space-2;
-  padding: @space-2 0;
-  border-bottom: 1rpx dashed @rose-line;
-}
-
-.note-row:last-child { border-bottom: none; }
-
-.note-label {
-  flex: 0 0 160rpx;
-  color: @text-tertiary;
-  font-size: @font-xs;
-  font-weight: 600;
-  line-height: 1.55;
-}
-
-.note-value {
-  flex: 1;
-  min-width: 0;
+.daily-total--uv {
   color: @text-secondary;
-  font-size: @font-xs;
-  line-height: 1.55;
-  word-break: break-word;
+  font-weight: 500;
 }

@@ -32,8 +32,8 @@ const {
 const PAGE_ROUTE = 'pages/admin-space/index'
 const DEFAULT_PAGE_SIZE = 10
 const EMPTY = '—'
-/** 与 WXSS 中详情滑出动画时长保持一致。 */
-const DETAIL_LEAVE_DURATION = 280
+/** 与 WXSS 中详情入场 / 离场 / 回弹动画时长保持一致。 */
+const DETAIL_LEAVE_DURATION = DETAIL_SWIPE_DURATION
 
 /** 状态筛选项（与 Web 端文案一致；0..6 均可作为筛选值，null 表示全部）。 */
 const STATUS_FILTERS = [
@@ -558,12 +558,15 @@ Page({
     spaceHasNext: false,
     spaceCanLoadMore: false,
 
+    /* -------------------- 详情页面容器（空间 / 留档详情共用） -------------------- */
     /* -------------------- 空间详情（同页子视图） -------------------- */
     detailVisible: false,
     detailClosing: false,
     detailClosingView: null,
     detailOffset: 0,
     detailTransition: false,
+    detailDragging: false,
+    detailEntered: false,
     detailLoading: false,
     detailError: '',
     detail: null,
@@ -591,6 +594,8 @@ Page({
     archiveDetailClosingView: null,
     archiveDetailOffset: 0,
     archiveDetailTransition: false,
+    archiveDetailDragging: false,
+    archiveDetailEntered: false,
     archiveDetailLoading: false,
     archiveDetailError: '',
     archiveDetail: null,
@@ -648,17 +653,6 @@ Page({
     this.leavePage()
   },
 
-  /** 系统返回（右滑手势 / 安卓返回键）被 page-container 接管时，只关闭详情，不弹出菜单页。 */
-  onDetailBeforeLeave() {
-    if (this.data.detailVisible) {
-      this.onCloseSpaceDetail()
-      return
-    }
-    if (this.data.archiveDetailVisible) {
-      this.onCloseArchiveDetail()
-    }
-  },
-
   /** 列表态退出页面：页面栈内有上一页时正常返回，直达本页（栈底）时兜底回「我的」。 */
   leavePage() {
     const pages = typeof getCurrentPages === 'function' ? getCurrentPages() : []
@@ -698,6 +692,8 @@ Page({
       detailClosingView: null,
       detailOffset: 0,
       detailTransition: false,
+      detailDragging: false,
+      detailEntered: false,
       detailLoading: false,
       detailError: '',
       detail: null,
@@ -707,6 +703,8 @@ Page({
       archiveDetailClosingView: null,
       archiveDetailOffset: 0,
       archiveDetailTransition: false,
+      archiveDetailDragging: false,
+      archiveDetailEntered: false,
       archiveDetailLoading: false,
       archiveDetailError: '',
       archiveDetail: null,
@@ -892,12 +890,16 @@ Page({
     this._clearDetailCloseTimer()
     this._clearDetailSwipeTimer('space')
     this._spaceDetailSwipe = null
+    this._clearArchiveDetailCloseTimer()
+    this._clearDetailSwipeTimer('archive')
+    this._archiveDetailSwipe = null
     this.setData({
       detailVisible: true,
       detailClosing: false,
       detailClosingView: null,
       detailOffset: 0,
       detailTransition: false,
+      detailDragging: false,
       detailLoading: true,
       detailError: '',
       detail: null,
@@ -974,6 +976,7 @@ Page({
       ? {
         offsetKey: 'archiveDetailOffset',
         transitionKey: 'archiveDetailTransition',
+        draggingKey: 'archiveDetailDragging',
         gestureKey: '_archiveDetailSwipe',
         timerKey: '_archiveDetailSwipeTimer',
         visible: this.data.archiveDetailVisible === true,
@@ -983,6 +986,7 @@ Page({
       : {
         offsetKey: 'detailOffset',
         transitionKey: 'detailTransition',
+        draggingKey: 'detailDragging',
         gestureKey: '_spaceDetailSwipe',
         timerKey: '_spaceDetailSwipeTimer',
         visible: this.data.detailVisible === true,
@@ -1009,9 +1013,17 @@ Page({
       direction: '',
       distance: 0,
     }
-    if (this.data[config.offsetKey] !== 0 || this.data[config.transitionKey]) {
-      this.setData({ [config.offsetKey]: 0, [config.transitionKey]: false })
+    // 手指按下即清掉残留过渡并进入跟手态；记录 drags 次数，仅本次手势维持无过渡。
+    // detailEntered=true 立即撤掉入场 animation，避免动画期间行内 transform 被覆盖。
+    const drags = (this[`${config.gestureKey}Drags`] || 0) + 1
+    this[`${config.gestureKey}Drags`] = drags
+    const patch = {
+      [config.draggingKey]: true,
+      [config.transitionKey]: false,
+      [kind === 'archive' ? 'archiveDetailEntered' : 'detailEntered']: true,
     }
+    if (this.data[config.offsetKey] !== 0) patch[config.offsetKey] = 0
+    this.setData(patch)
   },
 
   _moveDetailSwipe(kind, event) {
@@ -1029,6 +1041,8 @@ Page({
         return
       }
       gesture.direction = 'horizontal'
+      // 确认横向右滑后才切到跟手态：去掉入场动画，位移直接由手指驱动。
+      this.setData({ [config.transitionKey]: false })
     }
     if (gesture.direction !== 'horizontal') return
     const width = getWindowWidth()
@@ -1037,7 +1051,7 @@ Page({
     gesture.distance = distance
     gesture.lastX = touch.x
     gesture.lastTime = readSwipeEventTime(event)
-    this.setData({ [config.offsetKey]: offset, [config.transitionKey]: false })
+    this.setData({ [config.offsetKey]: offset })
   },
 
   _endDetailSwipe(kind, event, cancelled) {
@@ -1072,6 +1086,7 @@ Page({
 
   _bounceDetailSwipe(kind, config) {
     this._clearDetailSwipeTimer(kind)
+    const drags = this[`${config.gestureKey}Drags`] || 0
     const isVisible = () => (kind === 'archive'
       ? this.data.archiveDetailVisible === true
       : this.data.detailVisible === true)
@@ -1082,7 +1097,10 @@ Page({
     const timer = setTimeout(() => {
       if (this[config.timerKey] !== timer) return
       this[config.timerKey] = null
-      if (isVisible()) this.setData({ [config.transitionKey]: false })
+      // 仅当期间没有新的手势按下时，才恢复「非跟手态」的入场 / 离场过渡。
+      if (isVisible() && this[`${config.gestureKey}Drags`] === drags) {
+        this.setData({ [config.transitionKey]: false, [config.draggingKey]: false })
+      }
     }, DETAIL_SWIPE_DURATION + 20)
     this[config.timerKey] = timer
   },
@@ -1109,36 +1127,57 @@ Page({
     this._clearDetailSwipeTimer('space')
     this._spaceDetailSwipe = null
     const wasVisible = this.data.detailVisible === true
-    const closingView = wasVisible
-      ? {
-        detail: this.data.detail,
-        detailLoading: this.data.detailLoading,
-        detailError: this.data.detailError,
-      }
-      : null
+    if (!wasVisible) {
+      this._finishSpaceDetailClose()
+      return
+    }
+    const closingView = {
+      detail: this.data.detail,
+      detailLoading: this.data.detailLoading,
+      detailError: this.data.detailError,
+    }
     const width = getWindowWidth()
     const start = Math.max(0, Math.min(Number(startOffset) || 0, width))
+    // 右滑跟手松手完成：详情层从手指当前位置继续滑出；
+    // 其余关闭（返回按钮 / 导航栏返回）从当前位置平滑滑出到屏宽。
+    const swipeClose = start > 0
     this.setData({
       detailVisible: false,
       detailLoading: false,
       detailError: '',
       detail: null,
       detailSpaceId: null,
-      detailClosing: wasVisible,
+      detailClosing: true,
       detailClosingView: closingView,
-      detailOffset: wasVisible ? start : 0,
-      detailTransition: wasVisible,
+      detailOffset: swipeClose ? start : 0,
+      detailTransition: true,
+      detailDragging: !swipeClose,
     }, () => {
-      if (!wasVisible) return
       this.setData({ detailOffset: width })
     })
-    if (!wasVisible) return
+    // 离场过渡结束后清掉快照与位移过渡。
     const timer = setTimeout(() => {
       if (this._detailCloseTimer !== timer) return
       this._detailCloseTimer = null
-      this.setData({ detailClosing: false, detailClosingView: null, detailOffset: 0, detailTransition: false })
-    }, DETAIL_LEAVE_DURATION)
+      this._finishSpaceDetailClose()
+    }, DETAIL_LEAVE_DURATION + 20)
     this._detailCloseTimer = timer
+  },
+
+  /** 收起空间详情层与页面容器：离场动画结束后清掉快照与位移过渡。 */
+  _finishSpaceDetailClose() {
+    this._clearDetailCloseTimer()
+    if (!this.data.detailClosing) {
+      return
+    }
+    this.setData({
+      detailClosing: false,
+      detailClosingView: null,
+      detailOffset: 0,
+      detailTransition: false,
+      detailDragging: false,
+      detailEntered: false,
+    })
   },
 
   _clearDetailCloseTimer() {
@@ -1307,12 +1346,17 @@ Page({
     this._clearArchiveDetailCloseTimer()
     this._clearDetailSwipeTimer('archive')
     this._archiveDetailSwipe = null
+    this._clearDetailCloseTimer()
+    this._clearDetailSwipeTimer('space')
+    this._spaceDetailSwipe = null
     this.setData({
+      containerVisible: true,
       archiveDetailVisible: true,
       archiveDetailClosing: false,
       archiveDetailClosingView: null,
       archiveDetailOffset: 0,
       archiveDetailTransition: false,
+      archiveDetailDragging: false,
       archiveDetailLoading: true,
       archiveDetailError: '',
       archiveDetail: null,
@@ -1362,41 +1406,57 @@ Page({
     this._clearDetailSwipeTimer('archive')
     this._archiveDetailSwipe = null
     const wasVisible = this.data.archiveDetailVisible === true
-    const closingView = wasVisible
-      ? {
-        archiveDetail: this.data.archiveDetail,
-        archiveDetailLoading: this.data.archiveDetailLoading,
-        archiveDetailError: this.data.archiveDetailError,
-      }
-      : null
+    if (!wasVisible) {
+      this._finishArchiveDetailClose()
+      return
+    }
+    const closingView = {
+      archiveDetail: this.data.archiveDetail,
+      archiveDetailLoading: this.data.archiveDetailLoading,
+      archiveDetailError: this.data.archiveDetailError,
+    }
     const width = getWindowWidth()
     const start = Math.max(0, Math.min(Number(startOffset) || 0, width))
+    // 右滑跟手松手完成：详情层从手指当前位置继续滑出；
+    // 其余关闭（返回按钮 / 导航栏返回）从当前位置平滑滑出到屏宽。
+    const swipeClose = start > 0
     this.setData({
       archiveDetailVisible: false,
       archiveDetailLoading: false,
       archiveDetailError: '',
       archiveDetail: null,
       archiveDetailId: null,
-      archiveDetailClosing: wasVisible,
+      archiveDetailClosing: true,
       archiveDetailClosingView: closingView,
-      archiveDetailOffset: wasVisible ? start : 0,
-      archiveDetailTransition: wasVisible,
+      archiveDetailOffset: swipeClose ? start : 0,
+      archiveDetailTransition: true,
+      archiveDetailDragging: !swipeClose,
     }, () => {
-      if (!wasVisible) return
       this.setData({ archiveDetailOffset: width })
     })
-    if (!wasVisible) return
+    // 离场过渡结束后清掉快照与位移过渡。
     const timer = setTimeout(() => {
       if (this._archiveDetailCloseTimer !== timer) return
       this._archiveDetailCloseTimer = null
-      this.setData({
-        archiveDetailClosing: false,
-        archiveDetailClosingView: null,
-        archiveDetailOffset: 0,
-        archiveDetailTransition: false,
-      })
-    }, DETAIL_LEAVE_DURATION)
+      this._finishArchiveDetailClose()
+    }, DETAIL_LEAVE_DURATION + 20)
     this._archiveDetailCloseTimer = timer
+  },
+
+  /** 收起留档详情层与页面容器：离场动画结束后清掉快照与位移过渡。 */
+  _finishArchiveDetailClose() {
+    this._clearArchiveDetailCloseTimer()
+    if (!this.data.archiveDetailClosing) {
+      return
+    }
+    this.setData({
+      archiveDetailClosing: false,
+      archiveDetailClosingView: null,
+      archiveDetailOffset: 0,
+      archiveDetailTransition: false,
+      archiveDetailDragging: false,
+      archiveDetailEntered: false,
+    })
   },
 
   _clearArchiveDetailCloseTimer() {

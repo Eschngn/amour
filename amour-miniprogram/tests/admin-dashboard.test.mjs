@@ -531,31 +531,21 @@ test('buildActivityView：渠道顺序固定在网页端→微信小程序，展
   assert.equal(fallback.channels[2].clientTypeText, 'pad')
 })
 
-test('buildActivityView：每日明细逐日保留 7 字段，空数组给空态，全 0 视为空', () => {
+test('buildActivityView：每日明细逐日保留 7 字段、日期较新在前，空数组给空态，全 0 视为空', () => {
   const view = MODEL.buildActivityView(activityFixture())
   assert.equal(view.dailyEmpty, false)
-  assert.deepEqual(view.dailyRows, [
-    {
-      date: '2026-12-19',
-      weekday: '周六',
-      pvText: '20',
-      uvText: '8',
-      webPvText: '16',
-      webUvText: '6',
-      miniprogramPvText: '4',
-      miniprogramUvText: '2',
-    },
-    {
-      date: '2026-12-20',
-      weekday: '周日',
-      pvText: '10',
-      uvText: '4',
-      webPvText: '6',
-      webUvText: '3',
-      miniprogramPvText: '4',
-      miniprogramUvText: '2',
-    },
+  const displayFields = ['date', 'weekday', 'pvText', 'uvText', 'webPvText', 'webUvText', 'miniprogramPvText', 'miniprogramUvText']
+  assert.deepEqual(view.dailyRows.map(row => Object.fromEntries(displayFields.map(key => [key, row[key]]))), [
+    { date: '2026-12-20', weekday: '周日', pvText: '10', uvText: '4', webPvText: '6', webUvText: '3', miniprogramPvText: '4', miniprogramUvText: '2' },
+    { date: '2026-12-19', weekday: '周六', pvText: '20', uvText: '8', webPvText: '16', webUvText: '6', miniprogramPvText: '4', miniprogramUvText: '2' },
   ])
+  // 柱状图宽度由已有数值按比例派生，峰值归一为 100%，不是新数据。
+  assert.equal(view.dailyPvMax, 20)
+  assert.equal(view.dailyUvMax, 8)
+  assert.equal(view.dailyRows[0].webBarWidth, 30)
+  assert.equal(view.dailyRows[1].webBarWidth, 80)
+  assert.equal(view.dailyRows[1].miniprogramBarWidth, 20)
+  assert.equal(view.dailyRows[1].webUvBarWidth, 75)
   // 空 daily：空态；缺失值显示 —。
   const emptyDaily = MODEL.buildActivityView(activityFixture({ daily: [] }))
   assert.equal(emptyDaily.dailyEmpty, true)
@@ -627,11 +617,20 @@ test('页面结构：自定义导航、无底部导航、加载/错误/重试/�
   assert.ok(wxml.includes('bindtap="onRefreshSummary"'))
   // 空态标题来自视图模型 activity.activityEmptyText（默认“所选时间暂无访问数据”，见上方模型用例）。
   assert.ok(wxml.includes('{{activity.activityEmptyText}}'))
-  assert.ok(wxml.includes('所选时间内没有浏览记录'))
+  assert.ok(wxml.includes('可切换日期或稍后刷新。'))
   assert.ok(wxml.includes('所选时间没有每日数据。'))
   assert.ok(wxml.includes('更新中…'))
-  assert.ok(wxml.includes('刷新失败，正在显示上次成功结果'))
-  assert.ok(wxml.includes('数据更新时间：'))
+  assert.ok(wxml.includes('刷新失败，显示上次结果'))
+  assert.ok(wxml.includes('更新：'))
+
+  // 图形化展示：空间状态柱状图 / 访问来源占比条 / 每日浏览+访客柱状图，宽度由已有数值派生。
+  assert.ok(wxml.includes('item.barWidth'))
+  assert.ok(wxml.includes('item.pvBarWidth'))
+  assert.ok(wxml.includes('item.uvBarWidth'))
+  assert.ok(wxml.includes('item.webBarWidth'))
+  assert.ok(wxml.includes('item.webUvBarWidth'))
+  assert.ok(wxml.includes('dailyPvMax'))
+  assert.ok(wxml.includes('dailyUvMax'))
 
   // 日期筛选：近 7 天 / 近 30 天 / 自定义 + 原生日期 picker
   assert.ok(wxml.includes('bindtap="onSelectPreset"'))
@@ -643,7 +642,7 @@ test('页面结构：自定义导航、无底部导航、加载/错误/重试/�
   ;[
     'summary.cards', 'summary.spaceStatus', 'summary.todoStats', 'summary.userStats',
     'summary.pendingBadge', 'summary.generatedAt',
-    'activity.metricCards', 'activity.channels', 'activity.dailyRows', 'activity.noteItems',
+    'activity.metricCards', 'activity.channels', 'activity.dailyRows',
     'activity.previousTotalPvText', 'activity.previousTotalUvText', 'activity.activityPreviousRange',
   ].forEach(text => assert.ok(wxml.includes(text), `WXML 缺少字段绑定：${text}`))
 

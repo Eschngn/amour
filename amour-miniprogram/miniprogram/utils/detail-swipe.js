@@ -19,6 +19,8 @@ const DETAIL_SWIPE_MIN_VELOCITY_DISTANCE = 24
 /** 速度阈值（px/ms）。 */
 const DETAIL_SWIPE_VELOCITY_THRESHOLD = 0.5
 const FALLBACK_WINDOW_WIDTH = 375
+/** 读取不到系统信息时的导航栏兜底高度（px）：常见 iOS 状态栏 + 导航栏。 */
+const FALLBACK_NAV_BAR_HEIGHT = 64
 
 /** 读取窗口宽度；环境缺少 wx 信息时回退到常见宽度。 */
 function getWindowWidth() {
@@ -65,6 +67,45 @@ function readSwipeEventTime(event) {
   return Date.now()
 }
 
+/** 读取自定义 navigation-bar 的总高度（px），与 navigation-bar 组件的高度口径保持一致。 */
+function getNavigationBarHeight() {
+  try {
+    if (typeof wx !== 'undefined' && wx) {
+      let info = null
+      if (typeof wx.getWindowInfo === 'function') {
+        info = wx.getWindowInfo()
+      } else if (typeof wx.getSystemInfoSync === 'function') {
+        info = wx.getSystemInfoSync()
+      }
+      if (info && typeof info === 'object') {
+        let platform = info.platform || ''
+        if (!platform && typeof wx.getDeviceInfo === 'function') {
+          const device = wx.getDeviceInfo()
+          platform = (device && device.platform) || ''
+        }
+        const baseHeight = platform === 'android' ? 48 : 44
+        const safeAreaTop = info.safeArea && Number.isFinite(Number(info.safeArea.top))
+          ? Number(info.safeArea.top)
+          : Number(info.statusBarHeight)
+        const safeTop = Number.isFinite(safeAreaTop) && safeAreaTop >= 0 ? safeAreaTop : 0
+        return baseHeight + safeTop
+      }
+    }
+  } catch (error) {
+    // 读取失败时使用兜底高度，避免详情容器盖住导航栏。
+  }
+  return FALLBACK_NAV_BAR_HEIGHT
+}
+
+/**
+ * page-container 的 custom-style：只覆盖导航栏以下的区域，背景透明，
+ * 右侧滑入 / 滑出时露出下方列表页面。
+ */
+function getDetailContainerStyle() {
+  const top = getNavigationBarHeight()
+  return `top: ${top}px; height: calc(100% - ${top}px); width: 100%; background: transparent;`
+}
+
 /** 完成返回的距离阈值：屏宽的 25%，且不小于 64px。 */
 function getSwipeDistanceThreshold(width) {
   const safeWidth = Number.isFinite(Number(width)) && Number(width) > 0
@@ -87,6 +128,8 @@ module.exports = {
   DETAIL_SWIPE_LOCK_SLOP,
   DETAIL_SWIPE_VELOCITY_THRESHOLD,
   getWindowWidth,
+  getNavigationBarHeight,
+  getDetailContainerStyle,
   readSwipeTouch,
   hasSwipeEventTime,
   readSwipeEventTime,

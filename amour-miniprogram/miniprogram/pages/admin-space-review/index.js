@@ -19,6 +19,7 @@ const {
   DETAIL_SWIPE_DURATION,
   DETAIL_SWIPE_LOCK_SLOP,
   getWindowWidth,
+  getDetailContainerStyle,
   readSwipeTouch,
   hasSwipeEventTime,
   readSwipeEventTime,
@@ -91,11 +92,14 @@ Page({
     canLoadMore: false,
     refresherTriggered: false,
 
+    containerVisible: false,
+    containerStyle: '',
     detailVisible: false,
     detailClosing: false,
     detailClosingView: null,
     detailOffset: 0,
     detailTransition: false,
+    detailDragging: false,
     detailLoading: false,
     detailError: '',
     detail: null,
@@ -121,7 +125,7 @@ Page({
     this._detailCloseTimer = null
     this._detailSwipe = null
     this._detailSwipeTimer = null
-    this.setData({ pageReady: false })
+    this.setData({ pageReady: false, containerStyle: getDetailContainerStyle() })
     return this._bootstrap()
   },
 
@@ -158,6 +162,12 @@ Page({
   /** 系统返回（右滑手势 / 安卓返回键）被 page-container 接管时，只关闭详情，不弹出菜单页。 */
   onDetailBeforeLeave() {
     if (this.data.detailVisible) this.onCloseDetail()
+  },
+
+  /** page-container 离场动画结束：兜底收尾，避免关闭态残留。 */
+  onDetailAfterLeave() {
+    if (this.data.detailVisible) return
+    this._finishDetailClose()
   },
 
   /** 列表态退出页面：页面栈内有上一页时正常返回，直达本页（栈底）时兜底回「我的」。 */
@@ -392,11 +402,13 @@ Page({
     this._clearDetailSwipeTimer()
     this._detailSwipe = null
     this.setData({
+      containerVisible: true,
       detailVisible: true,
       detailClosing: false,
       detailClosingView: null,
       detailOffset: 0,
       detailTransition: false,
+      detailDragging: false,
       detail: null,
       detailError: '',
       detailLoading: true,
@@ -479,9 +491,11 @@ Page({
       direction: '',
       distance: 0,
     }
-    if (this.data.detailOffset !== 0 || this.data.detailTransition) {
-      this.setData({ detailOffset: 0, detailTransition: false })
-    }
+    // 手指按下即清掉残留过渡；detailDragging 保持单调（只置位、不在手势中途回退），
+    // 否则松手回弹后重新挂上入场动画会重播一次入场。
+    const patch = { detailTransition: false }
+    if (this.data.detailOffset !== 0) patch.detailOffset = 0
+    this.setData(patch)
   },
 
   onDetailTouchMove(event) {
@@ -498,6 +512,8 @@ Page({
         return
       }
       gesture.direction = 'horizontal'
+      // 确认横向右滑后才切到跟手态：去掉入场动画，位移直接由手指驱动。
+      this.setData({ detailDragging: true, detailTransition: false })
     }
     if (gesture.direction !== 'horizontal') return
     const width = getWindowWidth()
@@ -506,7 +522,7 @@ Page({
     gesture.distance = distance
     gesture.lastX = touch.x
     gesture.lastTime = readSwipeEventTime(event)
-    this.setData({ detailOffset: offset, detailTransition: false })
+    this.setData({ detailOffset: offset })
   },
 
   onDetailTouchEnd(event) {
@@ -578,20 +594,26 @@ Page({
     this._clearDetailSwipeTimer()
     this._detailSwipe = null
     const wasVisible = this.data.detailVisible === true
-    const closingView = wasVisible
-      ? {
-        detail: this.data.detail,
-        detailLoading: this.data.detailLoading,
-        detailError: this.data.detailError,
-        actionNotice: this.data.actionNotice,
-        actionError: this.data.actionError,
-        approveReason: this.data.approveReason,
-        rejectReason: this.data.rejectReason,
-      }
-      : null
+    if (!wasVisible) {
+      this._finishDetailClose()
+      return
+    }
+    const closingView = {
+      detail: this.data.detail,
+      detailLoading: this.data.detailLoading,
+      detailError: this.data.detailError,
+      actionNotice: this.data.actionNotice,
+      actionError: this.data.actionError,
+      approveReason: this.data.approveReason,
+      rejectReason: this.data.rejectReason,
+    }
     const width = getWindowWidth()
     const start = Math.max(0, Math.min(Number(startOffset) || 0, width))
+    // 右滑跟手松手完成：详情层从手指当前位置继续滑出，容器保持显示；
+    // 其余关闭（返回按钮 / 系统返回）直接交给 page-container 的滑出过渡。
+    const swipeClose = start > 0
     this.setData({
+      containerVisible: swipeClose ? true : false,
       detailVisible: false,
       detailLoading: false,
       detailError: '',
@@ -601,21 +623,40 @@ Page({
       rejectReason: '',
       actionError: '',
       actionNotice: '',
-      detailClosing: wasVisible,
+      detailClosing: true,
       detailClosingView: closingView,
-      detailOffset: wasVisible ? start : 0,
-      detailTransition: wasVisible,
+      detailOffset: swipeClose ? start : 0,
+      detailTransition: swipeClose,
+      detailDragging: false,
     }, () => {
-      if (!wasVisible) return
+      if (!swipeClose) return
       this.setData({ detailOffset: width })
     })
-    if (!wasVisible) return
+    // 容器离场由 page-container 的 transitionend / afterleave 收尾；定时器仅作兜底。
+    const cleanupDelay = swipeClose ? DETAIL_LEAVE_DURATION : DETAIL_LEAVE_DURATION + 60
     const timer = setTimeout(() => {
       if (this._detailCloseTimer !== timer) return
       this._detailCloseTimer = null
-      this.setData({ detailClosing: false, detailClosingView: null, detailOffset: 0, detailTransition: false })
-    }, DETAIL_LEAVE_DURATION)
+      this._finishDetailClose()
+    }, cleanupDelay)
     this._detailCloseTimer = timer
+  },
+
+  /** 收起详情层与页面容器：离场动画结束后清掉快照与位移过渡。 */
+  _finishDetailClose() {
+    this._clearDetailCloseTimer()
+    if (!this.data.detailClosing) {
+      if (this.data.containerVisible) this.setData({ containerVisible: false })
+      return
+    }
+    this.setData({
+      containerVisible: false,
+      detailClosing: false,
+      detailClosingView: null,
+      detailOffset: 0,
+      detailTransition: false,
+      detailDragging: false,
+    })
   },
 
   _clearDetailCloseTimer() {

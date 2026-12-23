@@ -104,6 +104,7 @@ const ADMIN_PROFILE = {
 }
 
 const flush = () => new Promise(resolve => setTimeout(resolve, 0))
+const DETAIL_BOUNCE_WAIT = 280
 async function settle() {
   await flush()
   await flush()
@@ -597,6 +598,8 @@ test('页面结构：自定义 navigation-bar、无 bottom-nav、wx:for 与 wx:i
   const js = readFileSync(PAGE_FILE, 'utf8')
 
   assert.equal(json.disableScroll, true)
+  // 现代客户端已不再支持 disableSwipeBack，右滑返回由 page-container 假页接管，不能依赖该旧配置。
+  assert.equal('disableSwipeBack' in json, false)
   assert.deepEqual(json.usingComponents, { 'navigation-bar': '/components/navigation-bar/navigation-bar' })
   assert.equal(Object.keys(json.usingComponents).some(name => /bottom-nav/.test(name)), false)
   assert.doesNotMatch(wxml, /bottom-nav/)
@@ -2601,22 +2604,16 @@ test('视图切换会关闭留档详情并使其在途请求失效', async () =>
 
 /* ============================ 返回层级（逐级返回） ============================ */
 
-test('返回层级结构：导航栏返回交给页面自定义（delta=0 + bind:back），任一详情打开时由 page-container 接管右滑 / 物理返回', () => {
+test('返回层级结构：导航栏返回交给页面自定义（delta=0 + bind:back），空间 / 留档详情层直接承载跟手右滑与离场过渡，不再用 page-container 拦截手势', () => {
   const wxml = readFileSync(WXML_FILE, 'utf8')
   assert.match(
     wxml,
     /<navigation-bar[^>]*back="\{\{true\}\}"[^>]*delta="\{\{0\}\}"[^>]*bind:back="onNavBack"/,
     '导航栏返回不能默认弹出一整页，需由 onNavBack 按详情 / 列表层级处理',
   )
-  const containers = wxml.match(/<page-container[\s>]/g) || []
-  assert.equal(containers.length, 1, '每页最多一个 page-container')
-  assert.match(
-    wxml,
-    /<page-container[^>]*show="\{\{detailVisible \|\| archiveDetailVisible\}\}"/,
-    '空间详情与留档详情打开时都要接管系统返回',
-  )
-  assert.match(wxml, /<page-container[^>]*overlay="\{\{false\}\}"/, '不显示遮罩、不遮挡详情内容')
-  assert.match(wxml, /<page-container[^>]*bind:beforeleave="onDetailBeforeLeave"/)
+  assert.doesNotMatch(wxml, /<page-container[\s>]/, 'page-container 会抢占系统右滑但不能带动详情位移，不能用于详情返回')
+  assert.match(wxml, /style="transform: translateX\(\{\{detailOffset\}\}px\);"/)
+  assert.match(wxml, /style="transform: translateX\(\{\{archiveDetailOffset\}\}px\);"/)
 })
 
 test('返回层级：空间详情打开时导航栏返回 / 右滑返回只关闭详情回到空间列表，列表态再次返回才退出本页', async () => {
@@ -2626,18 +2623,27 @@ test('返回层级：空间详情打开时导航栏返回 / 右滑返回只关�
   page.onOpenSpaceDetail({ currentTarget: { dataset: { spaceId: 101 } } })
   ok(takeHeld('/admin/space/detail').options, spaceDetail())
   await settle()
+  assert.equal(page.data.detailDragging, false, '打开详情时启用入场过渡')
   assert.equal(page.data.detailVisible, true)
   navigations.length = 0
 
-  // 右滑手势 / 安卓返回键被 page-container 接管：只关闭空间详情，留在当前菜单页（空间列表）。
-  page.onDetailBeforeLeave()
+  // 右滑返回只关闭空间详情，留在当前菜单页（空间列表）。
+  page.onCloseSpaceDetail()
   assert.equal(page.data.detailVisible, false)
   assert.equal(page.data.detail, null)
   assert.equal(page.data.detailSpaceId, null)
+  assert.equal(page.data.detailClosing, true, '离场期间用离开瞬间快照继续渲染')
+  assert.equal(page.data.detailTransition, true, '点击返回时也以连续过渡滑出')
+  assert.equal(page.data.detailOffset, 375, '滑出至屏宽')
   assert.equal(page.data.view, 'spaces')
   assert.equal(page.data.spaceRows.length, 1, '列表数据与筛选保持不变')
   assert.equal(page.data.spaceCurrent, 1)
   assert.equal(navigations.length, 0, '详情态返回不能离开空间管理页')
+  // 离场动画结束后收尾关闭态。
+  page._finishSpaceDetailClose()
+  assert.equal(page.data.detailClosing, false)
+  assert.equal(page.data.detailClosingView, null)
+  assert.equal(page.data.detailOffset, 0)
 
   // 导航栏返回同样先关闭详情。
   page.onOpenSpaceDetail({ currentTarget: { dataset: { spaceId: 101 } } })
@@ -2651,11 +2657,6 @@ test('返回层级：空间详情打开时导航栏返回 / 右滑返回只关�
   // 列表态返回才退出到上一级菜单（「我的」），只弹出一层。
   page.onNavBack()
   assert.deepEqual(navigations, [{ type: 'navigateBack', delta: 1, url: '' }])
-
-  // 列表态下误触系统返回钩子不改变任何状态。
-  page.onDetailBeforeLeave()
-  assert.equal(page.data.detailVisible, false)
-  assert.equal(navigations.length, 1)
 })
 
 test('返回层级：留档详情打开时返回只关闭留档详情并留在「已销毁空间（留档）」菜单，再次返回才退出本页', async () => {
@@ -2671,12 +2672,14 @@ test('返回层级：留档详情打开时返回只关闭留档详情并留在�
   assert.equal(page.data.archiveDetailVisible, true)
   navigations.length = 0
 
-  page.onDetailBeforeLeave()
+  page.onCloseArchiveDetail()
   assert.equal(page.data.archiveDetailVisible, false)
   assert.equal(page.data.archiveDetail, null)
   assert.equal(page.data.archiveDetailId, null)
   assert.equal(page.data.view, 'archives', '返回后仍停留在留档菜单视图')
   assert.equal(page.data.archiveRows.length, 1, '留档列表数据与页码保持不变')
+  assert.equal(page.data.archiveDetailTransition, true)
+  assert.equal(page.data.archiveDetailOffset, 375)
   assert.equal(navigations.length, 0)
 
   page.onOpenArchiveDetail({ currentTarget: { dataset: { archiveId: 501 } } })
@@ -2701,7 +2704,7 @@ test('返回层级：直达空间管理（页面栈仅本页）时，详情返�
   await settle()
   navigations.length = 0
 
-  page.onDetailBeforeLeave()
+  page.onCloseSpaceDetail()
   assert.equal(page.data.detailVisible, false)
   assert.equal(navigations.length, 0)
 
@@ -2711,15 +2714,18 @@ test('返回层级：直达空间管理（页面栈仅本页）时，详情返�
 
 /* ============================ 右滑返回跟手手势 ============================ */
 
-test('右滑返回结构：移除零高度瞬时 page-container，空间 / 留档详情层均绑定跟手位移与触摸事件', () => {
+test('右滑返回结构：空间 / 留档详情层均以捕获阶段绑定跟手位移与触摸事件', () => {
   const wxml = readFileSync(WXML_FILE, 'utf8')
   assert.match(wxml, /style="transform: translateX\(\{\{detailOffset\}\}px\);"/)
   assert.match(wxml, /style="transform: translateX\(\{\{archiveDetailOffset\}\}px\);"/)
+  assert.match(wxml, /detailTransition \|\| !detailDragging \? 'is-swipe-transition' : ''/)
+  assert.match(wxml, /archiveDetailTransition \|\| !archiveDetailDragging \? 'is-swipe-transition' : ''/)
   ;[
     'onSpaceDetailTouchStart', 'onSpaceDetailTouchMove', 'onSpaceDetailTouchEnd', 'onSpaceDetailTouchCancel',
     'onArchiveDetailTouchStart', 'onArchiveDetailTouchMove', 'onArchiveDetailTouchEnd', 'onArchiveDetailTouchCancel',
   ].forEach((name) => {
-    assert.match(wxml, new RegExp(`bindtouch(?:start|move|end|cancel)="${name}"`), `缺少手势绑定 ${name}`)
+    // 必须用捕获阶段（capture-bind）：详情内容在 scroll-view 内，冒泡阶段的 touchmove 会被滚动容器先消费。
+    assert.match(wxml, new RegExp(`capture-bind:touch(?:start|move|end|cancel)="${name}"`), `缺少手势绑定 ${name}`)
   })
   assert.doesNotMatch(wxml, /duration="\{\{0\}\}"/)
   assert.doesNotMatch(wxml, /height:0;overflow:hidden/)
@@ -2761,6 +2767,8 @@ test('右滑返回手势：空间详情跟手位移 / 回弹 / 完成返回保�
   assert.equal(page.data.detailVisible, false)
   assert.equal(page.data.detail, null)
   assert.equal(page.data.detailClosing, true)
+  assert.equal(page.data.detailOffset, 375, '松手后从手指位置连续滑出到屏宽')
+  assert.equal(page.data.detailTransition, true, '松手完成返回时开启过渡')
   assert.equal(page.data.view, 'spaces')
   assert.equal(page.data.spaceCurrent, 1)
   assert.equal(page.data.spaceQuery.keyword, '星河')
@@ -2782,8 +2790,65 @@ test('右滑返回手势：空间详情跟手位移 / 回弹 / 完成返回保�
   assert.equal(page.data.archiveDetailVisible, false)
   assert.equal(page.data.archiveDetail, null)
   assert.equal(page.data.archiveDetailClosing, true)
+  assert.equal(page.data.archiveDetailOffset, 375, '留档详情同样从手指位置连续滑出')
+  assert.equal(page.data.archiveDetailTransition, true)
   assert.equal(page.data.view, 'archives')
   assert.equal(page.data.archiveRows.length, 1)
   assert.equal(page.data.archiveRows[0].archiveId, 501)
   assert.equal(navigations.length, 0)
+})
+
+test('右滑返回跟手态：空间 / 留档详情确认横向右滑后进入 drag 态（解除入场动画），重新打开时复位', async () => {
+  const page = await mountAdminPage()
+  ok(takeHeld('/admin/space/list').options, { records: [spaceRow()], total: 1 })
+  await settle()
+  page.onOpenSpaceDetail({ currentTarget: { dataset: { spaceId: 101 } } })
+  ok(takeHeld('/admin/space/detail').options, spaceDetail())
+  await settle()
+
+  assert.equal(page.data.detailDragging, false)
+  page.onSpaceDetailTouchStart({ touches: [{ clientX: 20, clientY: 200 }], timeStamp: 1000 })
+  assert.equal(page.data.detailDragging, true)
+  page.onSpaceDetailTouchMove({ touches: [{ clientX: 24, clientY: 201 }], timeStamp: 1100 })
+  assert.equal(page.data.detailDragging, true, '按下即进入跟手态，拖动期间不挂入场过渡')
+
+  page.onSpaceDetailTouchMove({ touches: [{ clientX: 60, clientY: 201 }], timeStamp: 1200 })
+  assert.equal(page.data.detailDragging, true)
+  assert.equal(page.data.detailOffset, 40)
+  assert.equal(page.data.detailTransition, false)
+
+  // 松手回弹：过渡只作用于回弹，结束后退出跟手态恢复入场过渡。
+  page.onSpaceDetailTouchEnd({ changedTouches: [{ clientX: 60, clientY: 201 }], timeStamp: 1300 })
+  assert.equal(page.data.detailOffset, 0)
+  assert.equal(page.data.detailDragging, true)
+  await new Promise(resolve => setTimeout(resolve, DETAIL_BOUNCE_WAIT))
+  assert.equal(page.data.detailTransition, false)
+  assert.equal(page.data.detailDragging, false, '回弹过渡结束后复位为入场过渡态')
+
+  // 重新打开详情必须复位。
+  page.onCloseSpaceDetail()
+  page.onOpenSpaceDetail({ currentTarget: { dataset: { spaceId: 101 } } })
+  ok(takeHeld('/admin/space/detail').options, spaceDetail())
+  await settle()
+  assert.equal(page.data.detailDragging, false)
+
+  // 留档详情走同一套手势：同样进入 drag 态并在重新打开时复位。
+  page.onCloseSpaceDetail()
+  page.onSwitchView({ currentTarget: { dataset: { view: 'archives' } } })
+  ok(takeHeld('/admin/space/archive/list').options, { records: [archiveRow()], total: 1 })
+  await settle()
+  page.onOpenArchiveDetail({ currentTarget: { dataset: { archiveId: 501 } } })
+  ok(takeHeld('/admin/space/archive/detail').options, archiveDetail())
+  await settle()
+  assert.equal(page.data.archiveDetailDragging, false)
+  page.onArchiveDetailTouchStart({ touches: [{ clientX: 20, clientY: 200 }], timeStamp: 4000 })
+  page.onArchiveDetailTouchMove({ touches: [{ clientX: 80, clientY: 200 }], timeStamp: 4200 })
+  assert.equal(page.data.archiveDetailDragging, true)
+  assert.equal(page.data.archiveDetailOffset, 60)
+  page.onArchiveDetailTouchEnd({ changedTouches: [{ clientX: 80, clientY: 200 }], timeStamp: 4300 })
+  assert.equal(page.data.archiveDetailOffset, 0)
+  assert.equal(page.data.archiveDetailDragging, true)
+  await new Promise(resolve => setTimeout(resolve, DETAIL_BOUNCE_WAIT))
+  assert.equal(page.data.archiveDetailTransition, false)
+  assert.equal(page.data.archiveDetailDragging, false)
 })

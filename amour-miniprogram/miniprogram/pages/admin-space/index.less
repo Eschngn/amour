@@ -41,13 +41,17 @@ page {
   will-change: transform;
 }
 
-.page-layer--detail.is-entering {
-  animation: admin-space-detail-in 280ms cubic-bezier(0.25, 0.46, 0.45, 0.94);
-}
-
-/* 右滑手势松手后的滑出 / 回弹过渡：位移由 JS 按手指进度写入 translateX，只在释放时开启过渡 */
+/* 详情入场、离场与右滑松手后的滑出 / 回弹过渡：
+    跟随手指移动期间由 JS 移除本过渡，位移严格等于手指位移；
+    松手 / 点击返回按钮时挂上本过渡，实现连续滑出或回弹。 */
 .page-layer--detail.is-swipe-transition {
   transition: transform 240ms cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+/* 详情入场：从屏幕右侧滑入；该 class 在详情打开期间保持，动画只播放一次，
+   不会在回弹时重播；跟随手指移动期间由行内 translateX 接管位移。 */
+.page-layer--detail.is-entering {
+  animation: admin-space-detail-in 240ms cubic-bezier(0.25, 0.46, 0.45, 0.94);
 }
 
 .page-layer--detail.is-leaving {

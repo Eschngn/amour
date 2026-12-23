@@ -47,11 +47,11 @@ const SPACE_STATUS_DEFS = Object.freeze([
   Object.freeze({ key: 'unboundSpaceCount', label: '双方已解绑' }),
 ])
 
-/** 待办数字 3 项。 */
+/** 待办数字 3 项（shortLabel 用于紧凑宫格展示）。 */
 const TODO_STAT_DEFS = Object.freeze([
-  Object.freeze({ key: 'pendingReviewItemCount', label: '待审核项数' }),
-  Object.freeze({ key: 'recentRejectedReviewCount', label: '最近 7 天被驳回审核' }),
-  Object.freeze({ key: 'recentUnpublishedCount', label: '最近 7 天下架' }),
+  Object.freeze({ key: 'pendingReviewItemCount', label: '待审核项数', shortLabel: '待审核' }),
+  Object.freeze({ key: 'recentRejectedReviewCount', label: '最近 7 天被驳回审核', shortLabel: '近7天驳回' }),
+  Object.freeze({ key: 'recentUnpublishedCount', label: '最近 7 天下架', shortLabel: '近7天下架' }),
 ])
 
 /** 用户与空间数字 4 项（含已销毁空间 destroyedSpaceCount）。 */
@@ -97,10 +97,40 @@ function rateTone(rate) {
   return 'neutral'
 }
 
+/**
+ * 计算横向柱状图宽度（0~100，保留 1 位小数）。
+ * 只基于已有数值做比例换算，不引入任何新数据；最大值 <= 0 或数据缺失时宽度为 0。
+ */
+function barWidth(value, max) {
+  const current = toFiniteNumber(value)
+  const peak = toFiniteNumber(max)
+  if (current === null || peak === null || current <= 0 || peak <= 0) return 0
+  const width = (current / peak) * 100
+  return Number.isFinite(width) ? Number(width.toFixed(1)) : 0
+}
+
+/** 求一组数值中的最大值；无有效数字时返回 0。 */
+function maxOf(values) {
+  let max = 0
+  values.forEach((value) => {
+    const number = toFiniteNumber(value)
+    if (number !== null && number > max) max = number
+  })
+  return max
+}
+
 function directionIcon(direction) {
   if (direction === 'up') return '↑'
   if (direction === 'down') return '↓'
   return '·'
+}
+
+/** 涨跌箭头：仅上升 / 下降显示，持平或缺失留空。 */
+function rateArrow(rate) {
+  const direction = adminChangeDirection(rate)
+  if (direction === 'up') return '↑'
+  if (direction === 'down') return '↓'
+  return ''
 }
 
 /** 与上一时段对比的展示结构（补充方向图标，WXML 不执行函数）。 */
@@ -134,9 +164,14 @@ function buildSummaryView(summary) {
     label: def.label,
     value: formatAdminNumber(source[def.key]),
   }))
+  const spaceStatusMax = maxOf(SPACE_STATUS_DEFS.map(def => source[def.key]))
+  spaceStatus.forEach((item) => {
+    item.barWidth = barWidth(source[item.key], spaceStatusMax)
+  })
   const todoStats = TODO_STAT_DEFS.map(def => ({
     key: def.key,
     label: def.label,
+    shortLabel: def.shortLabel,
     value: formatAdminNumber(source[def.key]),
   }))
   const userStats = USER_STAT_DEFS.map(def => ({
@@ -169,19 +204,24 @@ function channelRank(clientType) {
 
 function buildChannelRow(item) {
   const clientType = normalizeText(item.clientType)
+  const clientKey = clientType.toLowerCase()
   const clientTypeText = normalizeText(item.clientTypeText)
-    || CHANNEL_FALLBACK_LABELS[clientType.toLowerCase()]
+    || CHANNEL_FALLBACK_LABELS[clientKey]
     || formatAdminText(item.clientType)
   const totalPv = toFiniteNumber(item.totalPv)
   const totalUv = toFiniteNumber(item.totalUv)
+  const pvShare = toFiniteNumber(item.pvShare)
+  const uvShare = toFiniteNumber(item.uvShare)
   const pvRate = toFiniteNumber(item.pvChangeRate)
   const uvRate = toFiniteNumber(item.uvChangeRate)
   const previousPv = toFiniteNumber(item.previousTotalPv)
   const previousUv = toFiniteNumber(item.previousTotalUv)
   const noVisits = totalPv === 0 && (totalUv === null || totalUv === 0)
+  const toneKey = clientKey === 'web' ? 'web' : clientKey === 'miniprogram' ? 'mini' : 'other'
   return {
     clientType: clientType || clientTypeText,
     clientTypeText,
+    toneKey,
     totalPvText: formatAdminNumber(item.totalPv),
     totalUvText: formatAdminNumber(item.totalUv),
     averagePvText: formatAdminNumber(item.averagePv, 1),
@@ -190,6 +230,8 @@ function buildChannelRow(item) {
     uvShareText: formatAdminPercent(item.uvShare, 1),
     pvChangeText: formatAdminChangeRate(pvRate),
     uvChangeText: formatAdminChangeRate(uvRate),
+    pvRateArrow: rateArrow(pvRate),
+    uvRateArrow: rateArrow(uvRate),
     pvChangeTone: rateTone(pvRate),
     uvChangeTone: rateTone(uvRate),
     previousTotalPvText: formatAdminNumber(item.previousTotalPv),
@@ -197,20 +239,30 @@ function buildChannelRow(item) {
     pvComparison: buildComparison(pvRate, previousPv, '次'),
     uvComparison: buildComparison(uvRate, previousUv, '人'),
     emptyText: noVisits ? '该渠道暂无访问' : '',
+    pvBarWidth: pvShare === null ? 0 : Math.max(0, Math.min(100, pvShare)),
+    uvBarWidth: uvShare === null ? 0 : Math.max(0, Math.min(100, uvShare)),
   }
 }
 
 function buildDailyRow(item) {
   const date = normalizeText(item.date)
+  const validDate = isValidDateKey(date)
   return {
     date: date || EMPTY_VALUE,
-    weekday: isValidDateKey(date) ? formatWeekday(date) : '',
+    dateShort: validDate ? date.slice(5) : (date || EMPTY_VALUE),
+    weekday: validDate ? formatWeekday(date) : '',
     pvText: formatCountCell(item.pv),
     uvText: formatCountCell(item.uv),
     webPvText: formatCountCell(item.webPv),
     webUvText: formatCountCell(item.webUv),
     miniprogramPvText: formatCountCell(item.miniprogramPv),
     miniprogramUvText: formatCountCell(item.miniprogramUv),
+    pv: toFiniteNumber(item.pv),
+    webPv: toFiniteNumber(item.webPv),
+    miniprogramPv: toFiniteNumber(item.miniprogramPv),
+    uv: toFiniteNumber(item.uv),
+    webUv: toFiniteNumber(item.webUv),
+    miniprogramUv: toFiniteNumber(item.miniprogramUv),
   }
 }
 
@@ -233,47 +285,80 @@ function buildActivityView(activity) {
   const uvRate = toFiniteNumber(source.uvChangeRate)
 
   const averageHint = '所选时间内的日均值，按所选自然日天数计算。'
+  // 核心指标的本期 / 上期对比条宽度：仅由两项已有数值按比例派生。
+  const pvCompareMax = maxOf([source.totalPv, source.previousTotalPv])
+  const uvCompareMax = maxOf([source.totalUv, source.previousTotalUv])
   const metricCards = [
     {
       key: 'totalPv',
       label: '浏览次数',
+      shortLabel: '浏览',
       unit: '次',
       tag: '',
+      shortTag: '',
       value: formatAdminNumber(source.totalPv),
       rateText: formatAdminChangeRate(pvRate),
       rateTone: rateTone(pvRate),
+      rateArrow: rateArrow(pvRate),
+      hasRate: adminChangeDirection(pvRate) !== 'none',
       comparison: buildComparison(pvRate, previousPv, '次'),
+      compare: true,
+      currentBarWidth: barWidth(source.totalPv, pvCompareMax),
+      previousBarWidth: barWidth(source.previousTotalPv, pvCompareMax),
       hint: '所选时间内打开或刷新用户页面的次数合计。',
     },
     {
       key: 'totalUv',
       label: '访客人数',
+      shortLabel: '访客',
       unit: '人',
       tag: '所选时间去重',
+      shortTag: '去重',
       value: formatAdminNumber(source.totalUv),
       rateText: formatAdminChangeRate(uvRate),
       rateTone: rateTone(uvRate),
+      rateArrow: rateArrow(uvRate),
+      hasRate: adminChangeDirection(uvRate) !== 'none',
       comparison: buildComparison(uvRate, previousUv, '人'),
+      compare: true,
+      currentBarWidth: barWidth(source.totalUv, uvCompareMax),
+      previousBarWidth: barWidth(source.previousTotalUv, uvCompareMax),
       hint: '所选时间内去重后的访客数；同一访客只计一次，不是注册用户数。',
     },
     {
       key: 'averagePv',
       label: '平均每天浏览',
+      shortLabel: '日均浏览',
       unit: '次/天',
       tag: '',
+      shortTag: '',
       value: formatAdminNumber(source.averagePv, 1),
       rateText: EMPTY_VALUE,
+      rateTone: 'neutral',
+      rateArrow: '',
+      hasRate: false,
       comparison: null,
+      compare: false,
+      currentBarWidth: 0,
+      previousBarWidth: 0,
       hint: dayCount > 0 ? `所选时间浏览次数 ÷ ${formatAdminNumber(dayCount)} 天。` : averageHint,
     },
     {
       key: 'averageUv',
       label: '平均每天访客',
+      shortLabel: '日均访客',
       unit: '人/天',
       tag: '',
+      shortTag: '',
       value: formatAdminNumber(source.averageUv, 1),
       rateText: EMPTY_VALUE,
+      rateTone: 'neutral',
+      rateArrow: '',
+      hasRate: false,
       comparison: null,
+      compare: false,
+      currentBarWidth: 0,
+      previousBarWidth: 0,
       hint: dayCount > 0 ? `所选时间访客人数 ÷ ${formatAdminNumber(dayCount)} 天。` : averageHint,
     },
   ]
@@ -292,7 +377,27 @@ function buildActivityView(activity) {
   const rawDaily = Array.isArray(source.daily) ? source.daily : []
   const dailyRows = rawDaily
     .filter(item => item && typeof item === 'object' && !Array.isArray(item))
-    .map(buildDailyRow)
+    .map((item, index) => ({ row: buildDailyRow(item), index }))
+    .sort((left, right) => {
+      // 日期靠近现在的放在上面；日期缺失 / 非法时保持原有相对顺序。
+      const leftValid = isValidDateKey(left.row.date)
+      const rightValid = isValidDateKey(right.row.date)
+      if (leftValid && rightValid && left.row.date !== right.row.date) {
+        return left.row.date < right.row.date ? 1 : -1
+      }
+      if (leftValid !== rightValid) return leftValid ? -1 : 1
+      return left.index - right.index
+    })
+    .map(entry => entry.row)
+  // 柱状图宽度只由同业已有数值决定：浏览 / 访客分别按各自的最大值归一。
+  const dailyPvMax = maxOf(rawDaily.map(item => item && item.pv))
+  const dailyUvMax = maxOf(rawDaily.map(item => item && item.uv))
+  dailyRows.forEach((row) => {
+    row.webBarWidth = barWidth(row.webPv, dailyPvMax)
+    row.miniprogramBarWidth = barWidth(row.miniprogramPv, dailyPvMax)
+    row.webUvBarWidth = barWidth(row.webUv, dailyUvMax)
+    row.miniprogramUvBarWidth = barWidth(row.miniprogramUv, dailyUvMax)
+  })
   const dailyEmpty = rawDaily.length === 0 || dailyRows.length === 0
   const dailyAllZero = rawDaily.length > 0 && rawDaily.every((item) => {
     if (!item || typeof item !== 'object') return true
@@ -305,6 +410,8 @@ function buildActivityView(activity) {
   const retentionDays = retentionRaw !== null && retentionRaw > 0 ? Math.floor(retentionRaw) : 400
 
   return {
+    dailyPvMax,
+    dailyUvMax,
     maxRangeDays,
     activityRangeText: formatRangeLabel(source.startDate, source.endDate, dayCount),
     activityPreviousRange: formatAdminDateRange(source.previousStartDate, source.previousEndDate),
@@ -322,7 +429,7 @@ function buildActivityView(activity) {
     dailyEmpty,
     activityEmpty,
     activityEmptyText: '所选时间暂无访问数据',
-    channelsUnavailableText: '当前数据还没有区分网页端与微信小程序，这里只显示全部来源的合计，不做猜测拆分。',
+    channelsUnavailableText: '暂未区分网页端与小程序，仅显示全部来源合计。',
     noteItems: buildNoteItems(source, retentionDays, maxRangeDays),
   }
 }
@@ -330,12 +437,12 @@ function buildActivityView(activity) {
 /** 口径说明列表：只展示接口下发的说明文字与保留 / 范围参数。 */
 function buildNoteItems(source, retentionDays, maxRangeDays) {
   const items = [
-    { key: 'timezone', label: '统计时区', text: formatAdminTimezoneLabel(source.timezone) },
-    { key: 'coverage', label: '统计覆盖范围', text: formatAdminText(source.coverage) },
-    { key: 'channelNote', label: '渠道统计口径', text: normalizeText(source.channelNote) },
-    { key: 'historyNote', label: '历史数据归类', text: normalizeText(source.historyNote) },
-    { key: 'retention', label: '数据保留', text: `${formatAdminNumber(retentionDays)} 天` },
-    { key: 'maxRange', label: '最长可查看', text: `${formatAdminNumber(maxRangeDays)} 天` },
+    { key: 'timezone', label: '时区', text: formatAdminTimezoneLabel(source.timezone) },
+    { key: 'coverage', label: '范围', text: formatAdminText(source.coverage) },
+    { key: 'channelNote', label: '渠道', text: normalizeText(source.channelNote) },
+    { key: 'historyNote', label: '历史', text: normalizeText(source.historyNote) },
+    { key: 'retention', label: '保留', text: `${formatAdminNumber(retentionDays)} 天` },
+    { key: 'maxRange', label: '最长', text: `${formatAdminNumber(maxRangeDays)} 天` },
   ]
   return items.filter(item => item.text && item.text !== EMPTY_VALUE)
 }

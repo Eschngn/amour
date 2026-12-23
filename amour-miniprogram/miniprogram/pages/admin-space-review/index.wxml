@@ -1,14 +1,7 @@
 <!-- 管理控制台 · 空间审核：筛选列表 + 同页详情（审核项差异 / 图片 / 历史 + 整提交与项级通过、驳回）。 -->
 <navigation-bar title="空间审核" back="{{true}}" delta="{{0}}" color="#623640" background="#fdf9f6" bind:back="onNavBack"></navigation-bar>
 
-<!-- 详情为同页子视图：打开期间由 page-container 接管系统返回（右滑手势 / 安卓返回键），先关闭详情回到审核列表，再次返回才退出本页 -->
-<page-container
-  show="{{detailVisible}}"
-  overlay="{{false}}"
-  duration="{{240}}"
-  custom-style="height:1px;overflow:hidden;background:transparent;"
-  bind:beforeleave="onDetailBeforeLeave"
-></page-container>
+
 
 <template name="space-review-detail-view">
         <view class="detail-bar">
@@ -332,6 +325,49 @@
         </view>
 </template>
 
+<!-- 详情作为页面容器内的假页：右滑手势 / 安卓返回由客户端接管并滑出详情；
+     容器内详情层使用捕获阶段触摸事件实现跟手位移、回弹与滑出过渡 -->
+<page-container
+  show="{{containerVisible}}"
+  overlay="{{false}}"
+  position="right"
+  duration="{{280}}"
+  custom-style="{{containerStyle}}"
+  bind:beforeleave="onDetailBeforeLeave"
+  bind:afterleave="onDetailAfterLeave"
+>
+  <view
+    wx:if="{{pageReady && (detailVisible || detailClosing)}}"
+    class="page-layer page-layer--detail {{detailClosing ? 'is-leaving' : ''}} {{detailTransition ? 'is-swipe-transition' : ''}}"
+    style="transform: translateX({{detailOffset}}px);"
+    capture-bind:touchstart="onDetailTouchStart"
+    capture-bind:touchmove="onDetailTouchMove"
+    capture-bind:touchend="onDetailTouchEnd"
+    capture-bind:touchcancel="onDetailTouchCancel"
+  >
+    <scroll-view
+      class="page-scroll"
+      scroll-y
+      enhanced
+      bounces="{{false}}"
+      show-scrollbar="{{false}}"
+      type="list"
+      refresher-enabled="{{true}}"
+      refresher-triggered="{{refresherTriggered}}"
+      refresher-background="#fdf9f6"
+      refresher-default-style="black"
+      bindrefresherrefresh="onRefresherRefresh"
+    >
+      <view class="admin-page admin-review">
+        <template
+          is="space-review-detail-view"
+          data="{{detail: detailClosing ? detailClosingView.detail : detail, detailLoading: detailClosing ? detailClosingView.detailLoading : detailLoading, detailError: detailClosing ? detailClosingView.detailError : detailError, actionNotice: detailClosing ? detailClosingView.actionNotice : actionNotice, actionError: detailClosing ? detailClosingView.actionError : actionError, approveReason: detailClosing ? detailClosingView.approveReason : approveReason, rejectReason: detailClosing ? detailClosingView.rejectReason : rejectReason, processing: processing, processingKey: processingKey, emptyDetailText: emptyDetailText}}"
+        />
+      </view>
+    </scroll-view>
+  </view>
+</page-container>
+
 <view class="page-stage">
   <!-- 列表层常驻：打开详情期间不卸载，返回后滚动位置、筛选条件、分页与已加载数据保持不变 -->
   <view class="page-layer page-layer--list">
@@ -526,35 +562,5 @@
     </scroll-view>
   </view>
 
-  <!-- 详情层：同页子视图覆盖在列表之上；右滑手势驱动跟手位移，松手按阈值完成返回或回弹 -->
-  <view
-    wx:if="{{pageReady && (detailVisible || detailClosing)}}"
-    class="page-layer page-layer--detail {{detailClosing ? 'is-leaving' : 'is-entering'}} {{detailTransition ? 'is-swipe-transition' : ''}}"
-    style="transform: translateX({{detailOffset}}px);"
-    bindtouchstart="onDetailTouchStart"
-    bindtouchmove="onDetailTouchMove"
-    bindtouchend="onDetailTouchEnd"
-    bindtouchcancel="onDetailTouchCancel"
-  >
-    <scroll-view
-      class="page-scroll"
-      scroll-y
-      enhanced
-      bounces="{{false}}"
-      show-scrollbar="{{false}}"
-      type="list"
-      refresher-enabled="{{true}}"
-      refresher-triggered="{{refresherTriggered}}"
-      refresher-background="#fdf9f6"
-      refresher-default-style="black"
-      bindrefresherrefresh="onRefresherRefresh"
-    >
-      <view class="admin-page admin-review">
-        <template
-          is="space-review-detail-view"
-          data="{{detail: detailClosing ? detailClosingView.detail : detail, detailLoading: detailClosing ? detailClosingView.detailLoading : detailLoading, detailError: detailClosing ? detailClosingView.detailError : detailError, actionNotice: detailClosing ? detailClosingView.actionNotice : actionNotice, actionError: detailClosing ? detailClosingView.actionError : actionError, approveReason: detailClosing ? detailClosingView.approveReason : approveReason, rejectReason: detailClosing ? detailClosingView.rejectReason : rejectReason, processing: processing, processingKey: processingKey, emptyDetailText: emptyDetailText}}"
-        />
-      </view>
-    </scroll-view>
-  </view>
+  <!-- 列表层常驻；详情打开期间由 page-container 以假页形式覆盖在其上 -->
 </view>

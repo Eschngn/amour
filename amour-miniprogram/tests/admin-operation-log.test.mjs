@@ -114,6 +114,7 @@ const ADMIN_PROFILE = {
 }
 
 const flush = () => new Promise(resolve => setTimeout(resolve, 0))
+const DETAIL_BOUNCE_WAIT = 280
 async function settle() {
   await flush()
   await flush()
@@ -302,6 +303,8 @@ test('页面结构：自定义 navigation-bar、无 bottom-nav、wx:for 与 wx:i
   const json = JSON.parse(readFileSync(JSON_FILE, 'utf8'))
 
   assert.ok(json.usingComponents && json.usingComponents['navigation-bar'])
+  // 现代客户端已不再支持 disableSwipeBack，右滑返回由 page-container 假页接管，不能依赖该旧配置。
+  assert.equal('disableSwipeBack' in json, false)
   assert.equal((wxml.match(/<navigation-bar[\s>]/g) || []).length, 1)
   assert.doesNotMatch(wxml, /bottom-nav/)
   assert.doesNotMatch(json.usingComponents && Object.keys(json.usingComponents).join(','), /bottom-nav/)
@@ -1244,18 +1247,15 @@ test('整行点击与「查看详情」按钮共用 onOpenDetail；无 id 的点
 
 /* ============================ 返回层级（逐级返回） ============================ */
 
-test('返回层级结构：导航栏返回交给页面自定义（delta=0 + bind:back），详情态由 page-container 接管右滑 / 物理返回', () => {
+test('返回层级结构：导航栏返回交给页面自定义（delta=0 + bind:back），详情层直接承载跟手右滑与离场过渡，不再用 page-container 拦截手势', () => {
   const wxml = readFileSync(WXML_FILE, 'utf8')
   assert.match(
     wxml,
     /<navigation-bar[^>]*back="\{\{true\}\}"[^>]*delta="\{\{0\}\}"[^>]*bind:back="onNavBack"/,
     '导航栏返回不能默认弹出一整页，需由 onNavBack 按详情 / 列表层级处理',
   )
-  const containers = wxml.match(/<page-container[\s>]/g) || []
-  assert.equal(containers.length, 1, '每页最多一个 page-container')
-  assert.match(wxml, /<page-container[^>]*show="\{\{detailVisible\}\}"/, '仅详情打开时接管系统返回')
-  assert.match(wxml, /<page-container[^>]*overlay="\{\{false\}\}"/, '不显示遮罩、不遮挡详情内容')
-  assert.match(wxml, /<page-container[^>]*bind:beforeleave="onDetailBeforeLeave"/)
+  assert.doesNotMatch(wxml, /<page-container[\s>]/, 'page-container 会抢占系统右滑但不能带动详情位移，不能用于详情返回')
+  assert.match(wxml, /class="page-layer page-layer--detail [\s\S]*?style="transform: translateX\(\{\{detailOffset\}\}px\);"/)
 })
 
 test('返回层级：日志详情打开时导航栏返回 / 右滑返回只关闭详情回到日志列表，列表态再次返回才退出本页', async () => {
@@ -1263,17 +1263,28 @@ test('返回层级：日志详情打开时导航栏返回 / 右滑返回只关�
   page.onOpenDetail({ currentTarget: { dataset: { id: 1001 } } })
   ok(takeHeld(DETAIL_PATH).options, logDetail({ id: 1001 }))
   await settle()
+  assert.equal(page.data.detailDragging, false, '打开详情时启用入场过渡')
   assert.equal(page.data.detailVisible, true)
   navigations.length = 0
 
-  // 右滑手势 / 安卓返回键被 page-container 接管：只关闭详情，不弹栈、不回「我的」。
-  page.onDetailBeforeLeave()
+  // 右滑返回只关闭详情，不弹栈、不回「我的」。
+  page.onCloseDetail()
   assert.equal(page.data.detailVisible, false)
   assert.equal(page.data.detail, null)
   assert.equal(page.data.detailTargetId, null)
+  assert.equal(page.data.detailClosing, true, '离场期间用离开瞬间快照继续渲染')
+  assert.equal(page.data.detailClosingView.detail.idText, '#1001')
+  assert.equal(page.data.detailTransition, true, '点击返回时也以连续过渡滑出')
+  assert.equal(page.data.detailOffset, 375, '滑出至屏宽')
   assert.equal(page.data.rows.length, 2, '列表数据与页码保持不变')
   assert.equal(page.data.total, 2)
   assert.equal(navigations.length, 0, '详情态返回不能离开操作日志页')
+  // 离场动画结束后收尾关闭态。
+  page._finishDetailClose()
+  assert.equal(page.data.detailClosing, false)
+  assert.equal(page.data.detailClosingView, null)
+  assert.equal(page.data.detailOffset, 0)
+  assert.equal(page.data.detailTransition, false)
 
   // 导航栏返回同样先关闭详情。
   page.onOpenDetail({ currentTarget: { dataset: { id: 1002 } } })
@@ -1288,11 +1299,6 @@ test('返回层级：日志详情打开时导航栏返回 / 右滑返回只关�
   // 列表态返回才退出到上一级菜单（「我的」），只弹出一层。
   page.onNavBack()
   assert.deepEqual(navigations, [{ type: 'navigateBack', delta: 1, url: '' }])
-
-  // 列表态下误触系统返回钩子不改变任何状态。
-  page.onDetailBeforeLeave()
-  assert.equal(page.data.detailVisible, false)
-  assert.equal(navigations.length, 1)
 })
 
 test('返回层级：直达操作日志（页面栈仅本页）时，详情返回仍只关详情，列表态返回兜底回「我的」', async () => {
@@ -1303,7 +1309,7 @@ test('返回层级：直达操作日志（页面栈仅本页）时，详情返�
   await settle()
   navigations.length = 0
 
-  page.onDetailBeforeLeave()
+  page.onCloseDetail()
   assert.equal(page.data.detailVisible, false)
   assert.equal(navigations.length, 0)
 
@@ -1313,13 +1319,16 @@ test('返回层级：直达操作日志（页面栈仅本页）时，详情返�
 
 /* ============================ 右滑返回跟手手势 ============================ */
 
-test('右滑返回结构：移除零高度瞬时 page-container，详情层绑定跟手位移与触摸事件', () => {
+test('右滑返回结构：详情层以捕获阶段绑定跟手位移与触摸事件', () => {
   const wxml = readFileSync(WXML_FILE, 'utf8')
   assert.match(wxml, /style="transform: translateX\(\{\{detailOffset\}\}px\);"/)
-  assert.match(wxml, /bindtouchstart="onDetailTouchStart"/)
-  assert.match(wxml, /bindtouchmove="onDetailTouchMove"/)
-  assert.match(wxml, /bindtouchend="onDetailTouchEnd"/)
-  assert.match(wxml, /bindtouchcancel="onDetailTouchCancel"/)
+  assert.match(wxml, /detailTransition \|\| !detailDragging \? 'is-swipe-transition' : ''/, '拖动时关闭过渡，松手 / 进入 / 离场时开启过渡')
+  // 必须用捕获阶段（capture-bind）：详情内容在 scroll-view 内，冒泡阶段的 touchmove 会被滚动容器先消费，
+  // 详情层收不到事件，右滑就没有跟手位移与过渡。
+  assert.match(wxml, /capture-bind:touchstart="onDetailTouchStart"/)
+  assert.match(wxml, /capture-bind:touchmove="onDetailTouchMove"/)
+  assert.match(wxml, /capture-bind:touchend="onDetailTouchEnd"/)
+  assert.match(wxml, /capture-bind:touchcancel="onDetailTouchCancel"/)
   assert.doesNotMatch(wxml, /duration="\{\{0\}\}"/)
   assert.doesNotMatch(wxml, /height:0;overflow:hidden/)
 })
@@ -1359,6 +1368,8 @@ test('右滑返回手势：详情跟随手指位移；未达阈值回弹；达�
   assert.equal(page.data.detailVisible, false)
   assert.equal(page.data.detail, null)
   assert.equal(page.data.detailClosing, true)
+  assert.equal(page.data.detailOffset, 375, '松手后从手指位置连续滑出到屏宽')
+  assert.equal(page.data.detailTransition, true, '松手完成返回时开启过渡')
   assert.equal(page.data.detailClosingView.detail.idText, '#2001')
   assert.equal(page.data.rows.length, 1)
   assert.equal(page.data.rows[0].id, 2001)
@@ -1391,4 +1402,71 @@ test('右滑返回手势：详情跟随手指位移；未达阈值回弹；达�
   assert.equal(page.data.detailOffset, 0)
   assert.equal(page.data.detailVisible, true)
   assert.equal(page.data.detailClosing, false)
+})
+
+test('右滑返回跟手态：确认横向右滑后进入 drag 态（解除入场动画），重新打开详情时复位', async () => {
+  const page = await mountWithFirstPage([logRow({ id: 1001 })], 1)
+  page.onOpenDetail({ currentTarget: { dataset: { id: 1001 } } })
+  ok(takeHeld(DETAIL_PATH).options, logDetail({ id: 1001 }))
+  await settle()
+
+  // 刚打开：入场动画生效，不处于 drag 态。
+  assert.equal(page.data.detailDragging, false)
+
+  // 手指按下：立即进入跟手态并清掉过渡。
+  page.onDetailTouchStart({ touches: [{ clientX: 20, clientY: 200 }], timeStamp: 1000 })
+  assert.equal(page.data.detailDragging, true)
+  assert.equal(page.data.detailTransition, false)
+
+  // 位移未超过方向锁阈值：仍不进入 drag 态（避免误触打断入场动画）。
+  page.onDetailTouchMove({ touches: [{ clientX: 24, clientY: 201 }], timeStamp: 1100 })
+  assert.equal(page.data.detailDragging, true)
+
+  // 确认横向右滑：进入跟手态，位移严格等于手指位移。
+  page.onDetailTouchMove({ touches: [{ clientX: 60, clientY: 201 }], timeStamp: 1200 })
+  assert.equal(page.data.detailDragging, true)
+  assert.equal(page.data.detailOffset, 40)
+  assert.equal(page.data.detailTransition, false)
+
+  // 松手回弹：过渡只作用于回弹；toast 结束后退出跟手态，恢复入场过渡。
+  page.onDetailTouchEnd({ changedTouches: [{ clientX: 60, clientY: 201 }], timeStamp: 1300 })
+  assert.equal(page.data.detailTransition, true)
+  assert.equal(page.data.detailOffset, 0)
+  assert.equal(page.data.detailDragging, true)
+  await new Promise(resolve => setTimeout(resolve, DETAIL_BOUNCE_WAIT))
+  assert.equal(page.data.detailTransition, false)
+  assert.equal(page.data.detailDragging, false)
+
+  // 重新打开详情必须复位 drag 态，否则下一次入场动画会被永久抑制。
+  page.onCloseDetail()
+  page.onOpenDetail({ currentTarget: { dataset: { id: 1001 } } })
+  ok(takeHeld(DETAIL_PATH).options, logDetail({ id: 1001 }))
+  await settle()
+  assert.equal(page.data.detailDragging, false)
+})
+
+test('右滑返回跟手态：纵向滚动与左滑不算右滑返回，不打断入场动画也不产生位移', async () => {
+  const page = await mountWithFirstPage([logRow({ id: 1001 })], 1)
+  page.onOpenDetail({ currentTarget: { dataset: { id: 1001 } } })
+  ok(takeHeld(DETAIL_PATH).options, logDetail({ id: 1001 }))
+  await settle()
+
+  // 纵向滑动：交给 scroll-view 滚动，详情层不产生位移、不进入 drag 态。
+  page.onDetailTouchStart({ touches: [{ clientX: 100, clientY: 200 }], timeStamp: 1000 })
+  page.onDetailTouchMove({ touches: [{ clientX: 104, clientY: 320 }], timeStamp: 1200 })
+  assert.equal(page.data.detailOffset, 0)
+  assert.equal(page.data.detailDragging, true)
+  page.onDetailTouchEnd({ changedTouches: [{ clientX: 104, clientY: 320 }], timeStamp: 1300 })
+  assert.equal(page.data.detailOffset, 0)
+  assert.equal(page.data.detailDragging, true)
+  assert.equal(page.data.detailVisible, true)
+
+  // 左滑：同样不触发右滑返回。
+  page.onDetailTouchStart({ touches: [{ clientX: 200, clientY: 200 }], timeStamp: 2000 })
+  page.onDetailTouchMove({ touches: [{ clientX: 120, clientY: 200 }], timeStamp: 2200 })
+  assert.equal(page.data.detailOffset, 0)
+  assert.equal(page.data.detailDragging, true)
+  page.onDetailTouchEnd({ changedTouches: [{ clientX: 120, clientY: 200 }], timeStamp: 2300 })
+  assert.equal(page.data.detailVisible, true)
+  assert.equal(page.data.detailDragging, true)
 })

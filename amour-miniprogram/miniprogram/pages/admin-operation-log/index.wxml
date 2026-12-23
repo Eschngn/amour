@@ -1,14 +1,6 @@
 <!-- 管理控制台 · 操作日志（只读）：筛选查询 + 分页列表 + 单条详情（含请求/响应正文）。 -->
 <navigation-bar title="操作日志" back="{{true}}" delta="{{0}}" color="#623640" background="#fdf9f6" bind:back="onNavBack"></navigation-bar>
 
-<!-- 详情为同页子视图：打开期间由 page-container 接管系统返回（右滑手势 / 安卓返回键），先关闭详情回到日志列表，再次返回才退出本页 -->
-<page-container
-  show="{{detailVisible}}"
-  overlay="{{false}}"
-  duration="{{240}}"
-  custom-style="height:1px;overflow:hidden;background:transparent;"
-  bind:beforeleave="onDetailBeforeLeave"
-></page-container>
 
 <!-- 详情模板：正常显示与返回过渡共用同一份结构，返回时用离开瞬间的快照渲染，避免内容闪烁 -->
 <template name="operation-log-detail-view">
@@ -320,15 +312,15 @@
     </scroll-view>
   </view>
 
-  <!-- 详情层：同页子视图覆盖在列表之上；右滑手势驱动跟手位移，松手按阈值完成返回或回弹 -->
+  <!-- 详情层：捕获阶段绑定触摸事件，跟手右滑驱动位移，松手按阈值完成返回或回弹 -->
   <view
     wx:if="{{pageReady && (detailVisible || detailClosing)}}"
-    class="page-layer page-layer--detail {{detailClosing ? 'is-leaving' : 'is-entering'}} {{detailTransition ? 'is-swipe-transition' : ''}}"
+    class="page-layer page-layer--detail {{detailClosing ? 'is-leaving' : (detailEntered ? '' : 'is-entering')}} {{detailTransition || !detailDragging ? 'is-swipe-transition' : ''}}"
     style="transform: translateX({{detailOffset}}px);"
-    bindtouchstart="onDetailTouchStart"
-    bindtouchmove="onDetailTouchMove"
-    bindtouchend="onDetailTouchEnd"
-    bindtouchcancel="onDetailTouchCancel"
+    capture-bind:touchstart="onDetailTouchStart"
+    capture-bind:touchmove="onDetailTouchMove"
+    capture-bind:touchend="onDetailTouchEnd"
+    capture-bind:touchcancel="onDetailTouchCancel"
   >
     <scroll-view class="page-scroll" scroll-y bounces="{{false}}" type="list" enhanced show-scrollbar="false">
       <view class="admin-page admin-log">

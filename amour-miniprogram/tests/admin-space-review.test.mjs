@@ -443,6 +443,8 @@ test('页面结构：自定义 navigation-bar、无 bottom-nav、四件套齐备
   const json = JSON.parse(readFileSync(JSON_FILE, 'utf8'))
 
   assert.ok(json.usingComponents && json.usingComponents['navigation-bar'])
+  // 现代客户端已不再支持 disableSwipeBack，右滑返回由 page-container 假页接管，不能依赖该旧配置。
+  assert.equal('disableSwipeBack' in json, false)
   assert.doesNotMatch(wxml, /bottom-nav/)
   assert.doesNotMatch(Object.keys(json.usingComponents || {}).join(','), /bottom-nav/)
   assert.ok(!('enablePullDownRefresh' in json), '不使用页面下拉刷新（详情也是子视图），改用 scroll-view 的 refresher')
@@ -1960,7 +1962,7 @@ test('全流程只访问审核相关 Web 同源接口（POST），无 unpublish 
 
 /* ============================ 返回层级（逐级返回） ============================ */
 
-test('返回层级结构：导航栏返回交给页面自定义（delta=0 + bind:back），详情态由 page-container 接管右滑 / 物理返回', () => {
+test('返回层级结构：导航栏返回交给页面自定义（delta=0 + bind:back），详情态由 page-container 假页接管右滑 / 物理返回与离场过渡', () => {
   const wxml = readFileSync(WXML_FILE, 'utf8')
   assert.match(
     wxml,
@@ -1969,24 +1971,34 @@ test('返回层级结构：导航栏返回交给页面自定义（delta=0 + bind
   )
   const containers = wxml.match(/<page-container[\s>]/g) || []
   assert.equal(containers.length, 1, '每页最多一个 page-container')
-  assert.match(wxml, /<page-container[^>]*show="\{\{detailVisible\}\}"/, '仅详情打开时接管系统返回')
+  assert.match(wxml, /<page-container[^>]*show="\{\{containerVisible\}\}"/, '仅详情打开时展示假页容器')
   assert.match(wxml, /<page-container[^>]*overlay="\{\{false\}\}"/, '不显示遮罩、不遮挡详情内容')
+  assert.match(wxml, /<page-container[^>]*position="right"/, '详情从右侧滑入 / 滑出')
   assert.match(wxml, /<page-container[^>]*bind:beforeleave="onDetailBeforeLeave"/)
+  assert.match(wxml, /<page-container[^>]*bind:afterleave="onDetailAfterLeave"/, '离场动画结束后收尾关闭态')
 })
 
 test('返回层级：审核详情打开时导航栏返回 / 右滑返回只关闭详情回到审核列表，列表态再次返回才退出本页', async () => {
   const page = await openDetailReady()
   assert.equal(page.data.detailVisible, true)
+  assert.equal(page.data.containerVisible, true, '打开详情时展示右侧假页容器')
   navigations.length = 0
 
   // 右滑手势 / 安卓返回键被 page-container 接管：只关闭审核详情，留在当前菜单页（审核列表）。
   page.onDetailBeforeLeave()
+  assert.equal(page.data.containerVisible, false)
   assert.equal(page.data.detailVisible, false)
   assert.equal(page.data.detail, null)
   assert.equal(page.data.detailTargetId, null)
+  assert.equal(page.data.detailClosing, true, '离场期间用离开瞬间快照继续渲染')
   assert.equal(page.data.rows.length, 1, '列表数据与页码保持不变')
   assert.equal(page.data.current, 1)
   assert.equal(navigations.length, 0, '详情态返回不能离开空间审核页')
+  // 容器离场动画结束后收尾关闭态。
+  page.onDetailAfterLeave()
+  assert.equal(page.data.detailClosing, false)
+  assert.equal(page.data.detailClosingView, null)
+  assert.equal(page.data.detailOffset, 0)
 
   // 导航栏返回同样先关闭详情。
   await openDetailOn(page, reviewDetail())
@@ -2021,7 +2033,7 @@ test('返回层级：直达空间审核（页面栈仅本页）时，详情返�
 
 /* ============================ 右滑返回跟手手势 ============================ */
 
-test('右滑返回结构：列表层常驻 + 详情覆盖层，详情层绑定跟手位移与触摸事件', () => {
+test('右滑返回结构：列表层常驻 + 详情覆盖层，详情层以捕获阶段绑定跟手位移与触摸事件', () => {
   const wxml = readFileSync(WXML_FILE, 'utf8')
   assert.match(wxml, /class="page-stage"/)
   assert.match(wxml, /class="page-layer page-layer--list"/)
@@ -2029,10 +2041,11 @@ test('右滑返回结构：列表层常驻 + 详情覆盖层，详情层绑定�
   assert.match(wxml, /wx:if="\{\{pageReady && \(detailVisible \|\| detailClosing\)\}\}"/)
   assert.match(wxml, /<template name="space-review-detail-view">/)
   assert.match(wxml, /style="transform: translateX\(\{\{detailOffset\}\}px\);"/)
-  assert.match(wxml, /bindtouchstart="onDetailTouchStart"/)
-  assert.match(wxml, /bindtouchmove="onDetailTouchMove"/)
-  assert.match(wxml, /bindtouchend="onDetailTouchEnd"/)
-  assert.match(wxml, /bindtouchcancel="onDetailTouchCancel"/)
+  // 必须用捕获阶段（capture-bind）：详情内容在 scroll-view 内，冒泡阶段的 touchmove 会被滚动容器先消费。
+  assert.match(wxml, /capture-bind:touchstart="onDetailTouchStart"/)
+  assert.match(wxml, /capture-bind:touchmove="onDetailTouchMove"/)
+  assert.match(wxml, /capture-bind:touchend="onDetailTouchEnd"/)
+  assert.match(wxml, /capture-bind:touchcancel="onDetailTouchCancel"/)
   assert.doesNotMatch(wxml, /duration="\{\{0\}\}"/)
   assert.doesNotMatch(wxml, /height:0;overflow:hidden/)
 })
@@ -2070,6 +2083,7 @@ test('右滑返回手势：审核详情跟随手指位移；未达阈值回弹�
   assert.equal(page.data.detail, null)
   assert.equal(page.data.detailTargetId, null)
   assert.equal(page.data.detailClosing, true)
+  assert.equal(page.data.containerVisible, true, '跟手滑出阶段由详情层接管位移，假页容器保持展示')
   assert.equal(page.data.detailClosingView.detail.submissionId, 5005)
   assert.equal(page.data.rows.length, 1)
   assert.equal(page.data.rows[0].submissionId, 5005)
@@ -2077,4 +2091,29 @@ test('右滑返回手势：审核详情跟随手指位移；未达阈值回弹�
   assert.equal(page.data.total, 45)
   assert.equal(page.data.filters.status, 'PENDING')
   assert.equal(navigations.length, 0)
+})
+
+test('右滑返回跟手态：确认横向右滑后进入 drag 态（解除入场动画），重新打开详情时复位', async () => {
+  const page = await mountWithFirstPage([reviewRow()], 1)
+  await openDetailOn(page, reviewDetail())
+
+  assert.equal(page.data.detailDragging, false)
+  page.onDetailTouchStart({ touches: [{ clientX: 20, clientY: 200 }], timeStamp: 1000 })
+  assert.equal(page.data.detailDragging, false)
+  page.onDetailTouchMove({ touches: [{ clientX: 24, clientY: 201 }], timeStamp: 1100 })
+  assert.equal(page.data.detailDragging, false, '未超过方向锁阈值不打断入场动画')
+
+  page.onDetailTouchMove({ touches: [{ clientX: 60, clientY: 201 }], timeStamp: 1200 })
+  assert.equal(page.data.detailDragging, true)
+  assert.equal(page.data.detailOffset, 40)
+  assert.equal(page.data.detailTransition, false)
+
+  // 松手回弹：drag 态保持置位，避免回弹后重播入场动画。
+  page.onDetailTouchEnd({ changedTouches: [{ clientX: 60, clientY: 201 }], timeStamp: 1300 })
+  assert.equal(page.data.detailOffset, 0)
+  assert.equal(page.data.detailDragging, true)
+
+  page.onCloseDetail()
+  await openDetailOn(page, reviewDetail())
+  assert.equal(page.data.detailDragging, false)
 })
