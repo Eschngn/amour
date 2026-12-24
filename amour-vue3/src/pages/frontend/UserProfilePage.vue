@@ -56,14 +56,18 @@
             </header>
 
             <div class="flex flex-col gap-5 px-5 py-5 sm:flex-row sm:items-start sm:gap-6 sm:px-6">
-              <div class="relative flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-rose-600 text-xl font-bold text-white">
-                {{ initials(saved.displayName) }}
+              <!-- 有头像图时透明底且不渲染首字母，圆形等非方形头像不会透出红色底色；无图或加载失败回退到首字母占位。 -->
+              <div
+                class="relative flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-2xl text-xl font-bold text-white"
+                :class="savedAvatarVisible ? 'bg-transparent' : 'bg-rose-600'"
+              >
+                <template v-if="!savedAvatarVisible">{{ initials(saved.displayName) }}</template>
                 <img
-                  v-if="saved.avatar"
+                  v-else
                   :src="saved.avatar"
                   alt="当前头像"
                   class="absolute inset-0 h-full w-full object-cover"
-                  @error="$event.currentTarget.style.display = 'none'"
+                  @error="savedAvatarBroken = true"
                 >
               </div>
 
@@ -146,14 +150,17 @@
       @closed="handleDialogClosed('PROFILE')"
     >
       <div class="flex flex-col gap-4 rounded-xl bg-stone-50 p-4 sm:flex-row sm:items-center">
-        <div class="relative flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-rose-600 text-lg font-bold text-white">
-          {{ initials(profileDraft.displayName || saved.displayName) }}
+        <div
+          class="relative flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl text-lg font-bold text-white"
+          :class="draftAvatarVisible ? 'bg-transparent' : 'bg-rose-600'"
+        >
+          <template v-if="!draftAvatarVisible">{{ initials(profileDraft.displayName || saved.displayName) }}</template>
           <img
-            v-if="profileDraft.avatar"
+            v-else
             :src="profileDraft.avatar"
             alt="当前头像"
             class="absolute inset-0 h-full w-full object-cover"
-            @error="$event.currentTarget.style.display = 'none'"
+            @error="draftAvatarBroken = true"
           >
         </div>
         <div class="min-w-0 flex-1">
@@ -398,7 +405,7 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import 'element-plus/es/components/message/style/css'
@@ -456,6 +463,21 @@ const profileSaving = ref(false)
 const profileError = ref('')
 const avatarError = ref('')
 const avatarNotice = ref('')
+
+/**
+ * 头像图加载失败标记：失败时回退到首字母占位，头像地址变化后清除并重新加载。
+ * 有图可展示时容器用透明底且不渲染首字母，圆形等非方形头像不会透出红色底色。
+ */
+const savedAvatarBroken = ref(false)
+const draftAvatarBroken = ref(false)
+watch(() => saved.avatar, () => {
+  savedAvatarBroken.value = false
+})
+watch(() => profileDraft.avatar, () => {
+  draftAvatarBroken.value = false
+})
+const savedAvatarVisible = computed(() => Boolean(saved.avatar) && !savedAvatarBroken.value)
+const draftAvatarVisible = computed(() => Boolean(profileDraft.avatar) && !draftAvatarBroken.value)
 
 const emailForm = reactive({ email: '', code: '' })
 const clearEmailCode = ref('')
@@ -586,6 +608,8 @@ function resetProfileDraft() {
   profileDraft.username = saved.username
   profileDraft.displayName = saved.displayName
   profileDraft.avatar = saved.avatar
+  // 头像地址没变时 watch 不会触发：每次打开弹窗都重新尝试加载，而不是一直停留在失败占位。
+  draftAvatarBroken.value = false
   profileError.value = ''
   avatarError.value = ''
   avatarNotice.value = ''
