@@ -60,10 +60,19 @@
               <li v-for="m in displayMessages" :key="m.messageId"
                 class="group rounded-2xl border border-rose-100/90 bg-white/85 p-4 shadow-sm shadow-rose-100/30 transition duration-300 hover:-translate-y-0.5 hover:border-rose-200 hover:shadow-md sm:p-5">
                 <div class="flex items-start gap-3">
+                  <!-- 有头像图时透明底、不渲染首字母也不加粉色投影，圆形等非方形头像周围不会出现粉色描边；无图或加载失败回退到首字母占位。 -->
                   <div
-                    class="relative flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-gradient-to-br from-rose-400 to-pink-500 text-sm font-bold text-white shadow-sm shadow-rose-200/70">
-                    {{ initials(m.userName) }}
-                    <img v-if="m.userAvatar" :src="m.userAvatar" :alt="`${m.userName || '匿名'}的头像`" class="absolute inset-0 h-full w-full object-cover" @load="$event.currentTarget.style.display = ''" @error="$event.currentTarget.style.display = 'none'">
+                    class="relative flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-2xl text-sm font-bold text-white"
+                    :class="isAvatarVisible(m.userAvatar) ? 'bg-transparent' : 'bg-gradient-to-br from-rose-400 to-pink-500 shadow-sm shadow-rose-200/70'"
+                  >
+                    <template v-if="!isAvatarVisible(m.userAvatar)">{{ initials(m.userName) }}</template>
+                    <img
+                      v-else
+                      :src="m.userAvatar"
+                      :alt="`${m.userName || '匿名'}的头像`"
+                      class="absolute inset-0 h-full w-full object-cover"
+                      @error="markAvatarBroken(m.userAvatar)"
+                    >
                   </div>
                   <div class="min-w-0 flex-1">
                     <div class="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
@@ -136,9 +145,18 @@
                   <div v-for="r in m.replies" :key="r.replyId"
                     class="rounded-xl border border-rose-100/80 bg-rose-50/50 px-3.5 py-3">
                     <div class="flex items-start gap-3">
-                      <div class="relative flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-rose-300 to-pink-400 text-[10px] font-bold text-white">
-                        {{ initials(r.fromUserName) }}
-                        <img v-if="r.fromUserAvatar" :src="r.fromUserAvatar" alt="" class="absolute inset-0 h-full w-full object-cover" @load="$event.currentTarget.style.display = ''" @error="$event.currentTarget.style.display = 'none'">
+                      <div
+                        class="relative flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-xl text-[10px] font-bold text-white"
+                        :class="isAvatarVisible(r.fromUserAvatar) ? 'bg-transparent' : 'bg-gradient-to-br from-rose-300 to-pink-400'"
+                      >
+                        <template v-if="!isAvatarVisible(r.fromUserAvatar)">{{ initials(r.fromUserName) }}</template>
+                        <img
+                          v-else
+                          :src="r.fromUserAvatar"
+                          alt=""
+                          class="absolute inset-0 h-full w-full object-cover"
+                          @error="markAvatarBroken(r.fromUserAvatar)"
+                        >
                       </div>
                       <div class="min-w-0 flex-1">
                         <div class="flex items-start justify-between gap-3">
@@ -313,6 +331,22 @@ function initials(name) {
   return value.slice(0, 2).toUpperCase()
 }
 
+/**
+ * 头像图加载失败的地址集合：失败后回退到首字母渐变占位，地址变化自然重试。
+ * 留言与回复共用同一个集合；有图可展示时容器用透明底且不渲染首字母，
+ * 圆形等非方形头像不会透出渐变底色。
+ */
+const brokenAvatarUrls = ref(new Set())
+
+function isAvatarVisible(url) {
+  return Boolean(url) && !brokenAvatarUrls.value.has(url)
+}
+
+function markAvatarBroken(url) {
+  if (!url) return
+  brokenAvatarUrls.value.add(url)
+}
+
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / SIZE)))
 
 const visiblePages = computed(() => {
@@ -348,6 +382,8 @@ async function fetchMessages(showLoading = true) {
       messages.value = data.data.records || []
       total.value = Number(data.data.total) || 0
       current.value = Number(data.data.current) || 1
+      // 列表刷新后重新尝试加载头像：服务端可能已修复此前加载失败的图片。
+      brokenAvatarUrls.value = new Set()
     } else {
       loadError.value = data.message || '获取留言失败'
     }
