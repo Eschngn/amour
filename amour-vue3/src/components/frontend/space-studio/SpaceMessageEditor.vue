@@ -33,17 +33,19 @@
         <ul v-else class="divide-y divide-stone-100" aria-label="空间留言列表">
           <li v-for="message in messages" :key="message.messageId" class="px-5 py-4">
             <div class="flex items-start gap-3">
+              <!-- 有头像图时透明底且不渲染首字母，圆形等非方形头像不会透出渐变底色；无图或加载失败回退到首字母占位。 -->
               <span
-                class="relative flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-rose-400 to-pink-500 text-[11px] font-bold text-white"
+                class="relative flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full text-[11px] font-bold text-white"
+                :class="isAvatarVisible(message.userAvatar) ? 'bg-transparent' : 'bg-gradient-to-br from-rose-400 to-pink-500'"
                 aria-hidden="true"
               >
-                {{ initials(message.userName) }}
+                <template v-if="!isAvatarVisible(message.userAvatar)">{{ initials(message.userName) }}</template>
                 <img
-                  v-if="message.userAvatar"
+                  v-else
                   :src="message.userAvatar"
                   alt=""
                   class="absolute inset-0 h-full w-full object-cover"
-                  @error="$event.currentTarget.style.display = 'none'"
+                  @error="markAvatarBroken(message.userAvatar)"
                 >
               </span>
 
@@ -257,6 +259,8 @@ async function load() {
     messages.value = Array.isArray(data?.records) ? data.records : []
     total.value = Number(data?.total) || 0
     current.value = Number(data?.current) || 1
+    // 列表刷新后重新尝试加载头像：服务端可能已修复此前加载失败的图片。
+    brokenAvatarUrls.value = new Set()
   } catch (error) {
     loadError.value = readContentErrorMessage(error, '留言加载失败，请稍后重试')
   } finally {
@@ -286,6 +290,21 @@ async function publish() {
 function initials(name) {
   const value = String(name || '匿名').trim()
   return value.slice(0, 2).toUpperCase()
+}
+
+/**
+ * 头像图加载失败的地址集合：失败后回退到首字母渐变占位，地址变化自然重试。
+ * 有图可展示时容器用透明底且不渲染首字母，圆形等非方形头像不会透出渐变底色。
+ */
+const brokenAvatarUrls = ref(new Set())
+
+function isAvatarVisible(url) {
+  return Boolean(url) && !brokenAvatarUrls.value.has(url)
+}
+
+function markAvatarBroken(url) {
+  if (!url) return
+  brokenAvatarUrls.value.add(url)
 }
 
 function startReply(message) {
