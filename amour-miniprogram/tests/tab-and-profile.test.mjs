@@ -413,6 +413,7 @@ test('「我的」页面：四个高频入口使用同一套设置行样式', ()
   assert.match(profileWxml, /aria-label="空间编辑"/)
   assert.match(profileWxml, /aria-label="空间设置"/)
   assert.match(profileWxml, /aria-label="\{\{passwordSet \? '修改密码' : '设置密码'\}\}"/)
+  assert.match(profileWxml, /<text class="settings-row-title">\{\{passwordSet \? '修改密码' : '设置密码'\}\}<\/text>/)
   assert.match(profileWxml, /aria-label="退出登录"/)
   assert.match(profileLess, /\.settings-row\s*\{[^}]*width:\s*100%\s*!important/s)
   assert.match(profileLess, /\.action-row\s*\{[^}]*justify-content:\s*flex-start/s)
@@ -785,4 +786,85 @@ test('密码面板：detached 清理手势与关闭定时器', () => {
 
   assert.equal(page.passwordSheetCloseTimer, null)
   assert.equal(page.passwordSheetTouchStartY, undefined)
+})
+
+test('密码面板：键盘弹出时弹窗平滑上移并按可视高度支持上下滚动', () => {
+  assert.match(profileWxml, /class="password-sheet-scroll"[\s\S]*?scroll-y/)
+  // 键盘上移通过 transform 完成，不改遮罩 padding 布局，避免重排闪动。
+  assert.match(profileWxml, /transform: translateY\(\{\{passwordSheetOffset\}\}rpx\) translateY\(-\{\{passwordKeyboardHeight\}\}px\);/)
+  assert.match(profileWxml, /max-height:' \+ passwordSheetMaxHeight \+ 'px;/)
+  assert.match(profileWxml, /scroll-into-view="\{\{passwordSheetScrollIntoView\}\}"/)
+  assert.equal((profileWxml.match(/adjust-position="\{\{false\}\}"/g) || []).length, 3)
+  assert.match(profileJs, /wx\.onKeyboardHeightChange\(/)
+  assert.match(profileJs, /wx\.offKeyboardHeightChange\(/)
+  assert.match(profileJs, /buildPasswordKeyboardTransition/)
+  assert.match(profileLess, /\.password-sheet-scroll\s*\{[^}]*will-change:\s*transform/s)
+
+  const page = passwordPage()
+  page.getPasswordWindowHeight = () => 700
+  page.onPasswordKeyboardHeightChange({ height: 300, duration: 260 })
+  assert.equal(page.data.passwordKeyboardHeight, 300)
+  assert.equal(page.data.passwordSheetMaxHeight, 400)
+  assert.match(page.data.passwordSheetTransition, /transform 260ms/)
+  assert.match(page.data.passwordSheetTransition, /max-height 260ms/)
+
+  page.onPasswordFieldFocus({ currentTarget: { dataset: { field: 'confirm' } } })
+  assert.equal(page.data.passwordSheetScrollIntoView, 'password-field-confirm')
+
+  page.onPasswordKeyboardHeightChange({ height: 0, duration: 180 })
+  assert.equal(page.data.passwordKeyboardHeight, 0)
+  assert.equal(page.data.passwordSheetMaxHeight, 700)
+  assert.equal(page.data.passwordSheetScrollIntoView, '')
+  assert.match(page.data.passwordSheetTransition, /transform 180ms/)
+})
+
+test('密码面板：已可见输入框不触发滚动，快速连续聚焦只应用最后一次测量', () => {
+  const page = passwordPage()
+  const pendingQueries = []
+  const originalSelectorQuery = wx.createSelectorQuery
+  wx.createSelectorQuery = () => {
+    const selectors = []
+    const query = {
+      select(selector) {
+        selectors.push(selector)
+        return query
+      },
+      boundingClientRect() {
+        return query
+      },
+      exec(callback) {
+        pendingQueries.push({ selectors: selectors.slice(), callback })
+      },
+    }
+    return query
+  }
+  try {
+    // 输入项完整位于可视区域内：不更新 scroll-into-view，避免点击时重渲染跳动。
+    page.onPasswordFieldFocus({ currentTarget: { dataset: { field: 'next' } } })
+    assert.equal(pendingQueries.length, 1)
+    const visibleQuery = pendingQueries[0]
+    assert.deepEqual(visibleQuery.selectors, ['.password-sheet-scroll', '#password-field-next'])
+    visibleQuery.callback([{ top: 0, bottom: 400 }, { top: 120, bottom: 170 }])
+    assert.equal(page.data.passwordSheetScrollIntoView, '')
+
+    // 快速连续聚焦：先发出的测量回调过期后不得再滚动，只应用最后一次定位。
+    page.onPasswordFieldFocus({ currentTarget: { dataset: { field: 'confirm' } } })
+    page.onPasswordFieldFocus({ currentTarget: { dataset: { field: 'current' } } })
+    assert.equal(pendingQueries.length, 3)
+    pendingQueries[1].callback([{ top: 0, bottom: 400 }, { top: 380, bottom: 430 }])
+    assert.equal(page.data.passwordSheetScrollIntoView, '', '过期的定位回调必须丢弃')
+    pendingQueries[2].callback([{ top: 0, bottom: 400 }, { top: 30, bottom: 80 }])
+    assert.equal(page.data.passwordSheetScrollIntoView, '', '当前输入项已在可视区域内，不应滚动')
+
+    // 仅当输入项超出可视区域时才真正定位一次；重复聚焦同一项不再发起测量。
+    page.onPasswordFieldFocus({ currentTarget: { dataset: { field: 'confirm' } } })
+    assert.equal(pendingQueries.length, 4)
+    pendingQueries[3].callback([{ top: 0, bottom: 400 }, { top: 380, bottom: 430 }])
+    assert.equal(page.data.passwordSheetScrollIntoView, 'password-field-confirm')
+    const beforeRepeat = pendingQueries.length
+    page.onPasswordFieldFocus({ currentTarget: { dataset: { field: 'confirm' } } })
+    assert.equal(pendingQueries.length, beforeRepeat, '重复聚焦同一输入项不重复测量与渲染')
+  } finally {
+    wx.createSelectorQuery = originalSelectorQuery
+  }
 })

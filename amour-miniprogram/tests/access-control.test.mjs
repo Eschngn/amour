@@ -246,21 +246,36 @@ test('已有情侣空间时受限页面全部放行', async () => {
 
 // ============================ 恋爱广场开关口径 ============================
 
-test('已登录且有情侣空间：开关关闭时冷启动改落「我的」', async () => {
+test('已登录且有情侣空间：开关关闭时仍可进入情侣空间首页（首页与「进入情侣空间」不得被改道）', async () => {
   await setWithSpace()
   handlers.set('/gallery/switch', options => options.success(ok({ enabled: false })))
   plazaSwitch.invalidatePlazaSwitchCache()
   try {
     const allowed = await accessControl.guardPageReady('pages/index/index')
-    assert.equal(allowed, false, '开关关闭时入口页不得放行')
-    const last = navigations[navigations.length - 1]
-    assert.equal(last.type, 'reLaunch', '必须用 reLaunch 清空页面栈')
-    assert.equal(last.url, '/pages/profile/profile')
-    assert.equal(toasts.length, 0, '冷启动改道不得弹任何提示')
+    assert.equal(allowed, true, '已有空间的用户不应因恋爱广场关闭而被拦回「我的」')
+    assert.equal(navigations.length, 0, '有空间用户打开首页不应发生改道')
+    assert.equal(toasts.length, 0, '不得弹任何提示')
   } finally {
     handlers.delete('/gallery/switch')
     plazaSwitch.setPlazaSwitchEnabledForTests(true)
   }
+})
+
+test('全局守卫：开关关闭时已有空间用户停留在首页不会被打断', async () => {
+  await setWithSpace()
+  currentPages = [{ route: 'pages/index/index' }]
+  navigations.length = 0
+  plazaSwitch.setPlazaSwitchEnabledForTests(false)
+
+  const unsubscribe = accessControl.bindSessionNavigationGuard()
+  try {
+    await sessionState.refreshSpaceStatus({ force: true, reason: 'test:plaza-closed-home' })
+  } finally {
+    unsubscribe()
+    plazaSwitch.setPlazaSwitchEnabledForTests(true)
+  }
+
+  assert.equal(navigations.length, 0, '已有空间时开关关闭不得把用户从首页改道「我的」')
 })
 
 test('已登录且有情侣空间：开关开启时仍停在情侣空间首页（既有行为不变）', async () => {

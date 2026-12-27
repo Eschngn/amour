@@ -190,12 +190,9 @@ function guardPage(route, options) {
   // 状态未确认：先不放行也不跳转，由 ensureSessionReady() 完成后重新判断。
   if (snapshot.status === SESSION_STATUS.LOADING) return false
 
-  // 恋爱广场关闭时，入口页（情侣空间首页）不再是冷启动落点：
-  // 无论未登录、无空间还是已有空间，一进入小程序都应改落「我的」。
-  if (isLaunchEntryRoute(target) && getPlazaSwitchEnabled() === false) {
-    redirectToGuidedProfile(snapshot.status, Object.assign({}, options, { route: target }))
-    return false
-  }
+  // 注意：入口页（情侣空间首页）是否可达只由页面访问级别决定。
+  // 恋爱广场开关关闭只会影响未登录 / 无空间 / 状态异常用户的冷启动落点
+  // （由下方统一改道处理），已有空间的用户仍可正常进入情侣空间首页。
 
   // 管理员资格读取 snapshot.auth（唯一状态源）：platformAdmin 撤销 / 退出登录 / ERROR
   // 都会在 refreshSession 的 applyState 通知后由 guardPage 与全局守卫重新判定。
@@ -389,10 +386,10 @@ function bindSessionNavigationGuard() {
   }
   /** 当前停留在该路由时，是否必须离开。 */
   const mustLeave = (snapshot, route) => {
-    // 总开关关闭：入口页（冷启动落点）与广场模块页面都不再可达。
-    // 历史栈恢复、分享进入后又收到状态变化，都在这里统一收敛。
-    if (getPlazaSwitchEnabled() === false
-      && (isLaunchEntryRoute(route) || isPlazaModuleRoute(route))) {
+    // 总开关关闭：广场模块页面都不再可达。
+    // 入口页（情侣空间首页）属于情侣空间模块，已有空间的用户仍应留在本页；
+    // 未登录 / 无空间的用户由下方页面访问级别检查拦截并改落「我的」。
+    if (getPlazaSwitchEnabled() === false && isPlazaModuleRoute(route)) {
       return true
     }
     const access = resolvePageAccess(route)

@@ -814,6 +814,15 @@ button::after {
   display: flex;
   align-items: flex-end;
   background: rgba(34, 29, 32, .44);
+  box-sizing: border-box;
+}
+
+/* 键盘弹出时由 scroll-view 承载上下拖动 / 滚动，避免小屏上弹窗超出可视区域。 */
+.password-sheet-scroll {
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  will-change: transform;
 }
 
 .password-sheet {

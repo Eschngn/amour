@@ -487,8 +487,9 @@ test('等待另一半加入时从统一会话状态读取等待标记', async ()
   }
 })
 
-test('恋爱广场开关关闭时：已有空间的用户冷启动也落「我的」且不请求首页数据', async () => {
+test('恋爱广场开关关闭时：已有空间的用户仍可进入首页并正常加载', async () => {
   prepareSession()
+  handlers.set('/space/home/query', options => options.success(ok(HOME_DATA)))
   plazaSwitch.setPlazaSwitchEnabledForTests(false)
 
   const page = createPage()
@@ -496,16 +497,10 @@ test('恋爱广场开关关闭时：已有空间的用户冷启动也落「我�
     await page.start()
     await settle()
 
-    assert.equal(page.data.pageBlocked, true, '关闭时首页必须保持拦截态')
-    assert.equal(page.data.homeLoading, false)
-    const last = navigations[navigations.length - 1]
-    assert.equal(last.type, 'reLaunch')
-    assert.equal(last.url, '/pages/profile/profile')
-    assert.equal(
-      requests.some(item => item.path === '/space/home/query'),
-      false,
-      '被拦截时不得继续请求首页数据',
-    )
+    assert.equal(page.data.pageBlocked, false, '已有空间的用户不应被恋爱广场开关拦截')
+    assert.equal(page.data.homeLoaded, true)
+    assert.equal(navigations.length, 0, '开关关闭时不得把已有空间用户从首页改道')
+    assert.ok(requests.some(item => item.path === '/space/home/query'))
   } finally {
     page.destroy()
     plazaSwitch.setPlazaSwitchEnabledForTests(true)

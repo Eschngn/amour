@@ -75,6 +75,28 @@ function describeSpace(space) {
 /** 空间状态自动刷新的最小间隔：避免页面反复 show 时重复请求。 */
 const SPACE_REFRESH_INTERVAL_MS = 10000
 
+/** 密码弹窗跟随键盘过渡时的兜底时长与时长限制（ms）。 */
+const PASSWORD_KEYBOARD_DEFAULT_DURATION = 250
+const PASSWORD_KEYBOARD_MIN_DURATION = 80
+const PASSWORD_KEYBOARD_MAX_DURATION = 400
+const PASSWORD_KEYBOARD_EASING = 'cubic-bezier(0.22, 0.61, 0.36, 1)'
+const PASSWORD_KEYBOARD_MIN_HEIGHT = 160
+
+function resolvePasswordKeyboardDuration(duration) {
+  const value = Number(duration)
+  if (!Number.isFinite(value) || value <= 0) return PASSWORD_KEYBOARD_DEFAULT_DURATION
+  return Math.min(
+    PASSWORD_KEYBOARD_MAX_DURATION,
+    Math.max(PASSWORD_KEYBOARD_MIN_DURATION, Math.round(value)),
+  )
+}
+
+/** 与系统键盘动画保持同一时长与缓动，避免弹窗瞬移造成闪动。 */
+function buildPasswordKeyboardTransition(duration) {
+  const ms = resolvePasswordKeyboardDuration(duration)
+  return `transform ${ms}ms ${PASSWORD_KEYBOARD_EASING}, max-height ${ms}ms ${PASSWORD_KEYBOARD_EASING}`
+}
+
 Component(withComponentPageViewTracking({
   data: {
     /* —— 会话状态（唯一来源：utils/session-state） —— */
@@ -120,6 +142,12 @@ Component(withComponentPageViewTracking({
     /** 遮罩透明度：拖动与退出时同步淡出。 */
     passwordSheetMaskOpacity: 1,
     passwordSheetMaskTransition: '',
+    /** 键盘高度（px）：弹窗跟随键盘上移，避免输入框被遮挡。 */
+    passwordKeyboardHeight: 0,
+    /** 键盘弹出时弹窗可滚动区域的最大高度（px）；0 表示不限制。 */
+    passwordSheetMaxHeight: 0,
+    /** 当前聚焦输入框的滚动锚点，保证切换输入项时仍在键盘上方可见。 */
+    passwordSheetScrollIntoView: '',
     passwordSaving: false,
     passwordForm: { current: '', next: '', confirm: '' },
   },
@@ -131,6 +159,7 @@ Component(withComponentPageViewTracking({
       this.unsubscribe = sessionState.subscribe(snapshot => this.applySession(snapshot))
       this.lastSpaceRefreshAt = 0
       this.consumeGuideFromOptions()
+      this.bindPasswordKeyboardListener()
       sessionState.ensureSessionReady().catch(() => undefined)
     },
 
@@ -140,8 +169,10 @@ Component(withComponentPageViewTracking({
       this.unsubscribe = undefined
       // 组件卸载时作废关闭定时器，避免旧动画在页面重建后关闭新面板。
       this.passwordSheetToken = (this.passwordSheetToken || 0) + 1
+      this.passwordFocusScrollToken = (this.passwordFocusScrollToken || 0) + 1
       this.clearPasswordSheetTimer()
       this.passwordSheetTouchStartY = undefined
+      this.unbindPasswordKeyboardListener()
     },
   },
 
@@ -216,6 +247,9 @@ Component(withComponentPageViewTracking({
         patch.passwordSheetTransition = ''
         patch.passwordSheetMaskOpacity = 1
         patch.passwordSheetMaskTransition = ''
+        patch.passwordKeyboardHeight = 0
+        patch.passwordSheetMaxHeight = 0
+        patch.passwordSheetScrollIntoView = ''
         patch.passwordForm = { current: '', next: '', confirm: '' }
       }
       if (showSpaceGuide) {
@@ -463,12 +497,122 @@ Component(withComponentPageViewTracking({
       }
     },
 
+    /** 窗口高度（px）：用于计算键盘弹出后弹窗可滚动区域的最大高度。 */
+    getPasswordWindowHeight() {
+      try {
+        const info = typeof wx.getWindowInfo === 'function' ? wx.getWindowInfo() : wx.getSystemInfoSync()
+        const height = Number(info && info.windowHeight)
+        return height > 0 ? height : 0
+      } catch (error) {
+        return 0
+      }
+    },
+
+    bindPasswordKeyboardListener() {
+      if (this.passwordKeyboardListening) return
+      if (typeof wx.onKeyboardHeightChange !== 'function') return
+      this.passwordKeyboardHandler = event => this.onPasswordKeyboardHeightChange(event)
+      wx.onKeyboardHeightChange(this.passwordKeyboardHandler)
+      this.passwordKeyboardListening = true
+    },
+
+    unbindPasswordKeyboardListener() {
+      if (this.passwordKeyboardListening
+        && typeof wx.offKeyboardHeightChange === 'function'
+        && this.passwordKeyboardHandler) {
+        wx.offKeyboardHeightChange(this.passwordKeyboardHandler)
+      }
+      this.passwordKeyboardListening = false
+      this.passwordKeyboardHandler = undefined
+    },
+
+    /**
+     * 跟随键盘高度调整弹窗：
+     * - 关闭输入框原生 adjust-position，弹窗通过 transform 上移，不改动遮罩布局；
+     * - 过渡时长取键盘事件自带的 duration，让弹窗位移与系统键盘动画同步；
+     * - 按可视高度收紧滚动区域，键盘弹出后可在弹窗内上下拖动查看所有输入项。
+     */
+    onPasswordKeyboardHeightChange(event) {
+      if (!this.data.passwordModalOpen || this.data.passwordSheetClosing) return
+      const height = Math.max(0, Math.round(Number(event && event.height) || 0))
+      if (height === this.data.passwordKeyboardHeight) return
+      const transition = buildPasswordKeyboardTransition(event && event.duration)
+      const windowHeight = this.getPasswordWindowHeight()
+      const patch = {
+        passwordKeyboardHeight: height,
+        passwordSheetTransition: transition,
+      }
+      if (windowHeight > 0) {
+        // 键盘收起时回到完整窗口高度（而不是 0 / none），保证 max-height 也能平滑过渡。
+        patch.passwordSheetMaxHeight = height > 0
+          ? Math.max(PASSWORD_KEYBOARD_MIN_HEIGHT, windowHeight - height)
+          : windowHeight
+      } else if (height === 0) {
+        patch.passwordSheetMaxHeight = 0
+      }
+      if (height === 0) patch.passwordSheetScrollIntoView = ''
+      this.setData(patch)
+    },
+
+    /**
+     * 输入框聚焦：仅当输入项超出滚动区域时才定位，且避免重复清空 / 写入锚点。
+     *
+     * 点击输入框时焦点事件会先于键盘动画触发，若每次都强制 scroll-into-view，
+     * scroll-view 会立即跳位并叠加键盘位移形成闪动；这里先测量可视区域，
+     * 已在视口内的输入项不做任何渲染更新，快速连续点击时用序号丢弃过期回调。
+     */
+    onPasswordFieldFocus(event) {
+      const field = event && event.currentTarget && event.currentTarget.dataset
+        ? event.currentTarget.dataset.field
+        : ''
+      if (!field || !this.data.passwordModalOpen || this.data.passwordSheetClosing) return
+      const target = `password-field-${field}`
+      if (this.data.passwordSheetScrollIntoView === target) return
+      this.scrollPasswordFieldIntoViewIfNeeded(target)
+    },
+
+    scrollPasswordFieldIntoViewIfNeeded(target) {
+      if (!target || !this.data.passwordModalOpen || this.data.passwordSheetClosing) return
+      if (typeof wx.createSelectorQuery !== 'function') {
+        if (this.data.passwordSheetScrollIntoView !== target) {
+          this.setData({ passwordSheetScrollIntoView: target })
+        }
+        return
+      }
+      const token = (this.passwordFocusScrollToken || 0) + 1
+      this.passwordFocusScrollToken = token
+      try {
+        const query = wx.createSelectorQuery()
+        query.select('.password-sheet-scroll').boundingClientRect()
+        query.select(`#${target}`).boundingClientRect()
+        query.exec((rects) => {
+          if (token !== this.passwordFocusScrollToken || this.pageDisposed) return
+          if (!this.data.passwordModalOpen || this.data.passwordSheetClosing) return
+          const container = rects && rects[0]
+          const field = rects && rects[1]
+          if (!container || !field) return
+          const containerTop = Number(container.top)
+          const containerBottom = Number(container.bottom)
+          const fieldTop = Number(field.top)
+          const fieldBottom = Number(field.bottom)
+          if (![containerTop, containerBottom, fieldTop, fieldBottom].every(Number.isFinite)) return
+          if (fieldTop >= containerTop - 1 && fieldBottom <= containerBottom + 1) return
+          if (this.data.passwordSheetScrollIntoView === target) return
+          this.setData({ passwordSheetScrollIntoView: target })
+        })
+      } catch (error) {
+        // 测量失败时保持当前滚动位置，不影响输入与提交流程。
+      }
+    },
+
     openPasswordModal() {
       if (this.data.authenticating || !this.data.loggedIn) return
       // 作废旧关闭定时器：旧面板的退场动画不能关闭刚打开的新面板。
       this.passwordSheetToken = (this.passwordSheetToken || 0) + 1
+      this.passwordFocusScrollToken = (this.passwordFocusScrollToken || 0) + 1
       this.clearPasswordSheetTimer()
       this.passwordSheetTouchStartY = undefined
+      const windowHeight = this.getPasswordWindowHeight()
       this.setData({
         passwordModalOpen: true,
         passwordSheetClosing: false,
@@ -476,6 +620,9 @@ Component(withComponentPageViewTracking({
         passwordSheetTransition: '',
         passwordSheetMaskOpacity: 1,
         passwordSheetMaskTransition: '',
+        passwordKeyboardHeight: 0,
+        passwordSheetMaxHeight: windowHeight > 0 ? windowHeight : 0,
+        passwordSheetScrollIntoView: '',
         passwordForm: { current: '', next: '', confirm: '' },
       })
     },
@@ -503,6 +650,9 @@ Component(withComponentPageViewTracking({
           passwordSheetTransition: '',
           passwordSheetMaskOpacity: 1,
           passwordSheetMaskTransition: '',
+          passwordKeyboardHeight: 0,
+          passwordSheetMaxHeight: 0,
+          passwordSheetScrollIntoView: '',
           passwordForm: { current: '', next: '', confirm: '' },
         })
       }, 230)
@@ -610,6 +760,9 @@ Component(withComponentPageViewTracking({
           passwordSheetTransition: '',
           passwordSheetMaskOpacity: 1,
           passwordSheetMaskTransition: '',
+          passwordKeyboardHeight: 0,
+          passwordSheetMaxHeight: 0,
+          passwordSheetScrollIntoView: '',
           passwordForm: { current: '', next: '', confirm: '' },
         })
         wx.showToast({ title: wasPasswordSet ? '密码已更新' : '密码已设置', icon: 'success' })

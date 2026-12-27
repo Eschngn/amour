@@ -178,7 +178,7 @@
           >
             <view class="setting-icon lock-icon"><view class="lock-shackle"></view><view class="lock-body"><view></view></view></view>
             <view class="settings-row-copy">
-              <text class="settings-row-title">设置密码</text>
+              <text class="settings-row-title">{{passwordSet ? '修改密码' : '设置密码'}}</text>
               <text class="settings-row-note">{{passwordSet ? '密码已设置，可随时更新' : '设置后可在网页端使用用户名登录'}}</text>
             </view>
             <text class="row-chevron">›</text>
@@ -237,27 +237,39 @@
 <bottom-nav current="profile"></bottom-nav>
 
 <view wx:if="{{loggedIn && passwordModalOpen}}" class="modal-mask" style="opacity: {{passwordSheetMaskOpacity}}; transition: {{passwordSheetMaskTransition}};" bindtap="closePasswordModal">
-  <view
-    class="password-sheet"
-    style="transform: translateY({{passwordSheetOffset}}rpx); transition: {{passwordSheetTransition}};"
-    catchtap="stopPropagation"
+  <!--
+    键盘弹出时弹窗通过 transform 整体上移（不改遮罩布局，避免重排闪动），
+    过渡时长与系统键盘动画一致；弹窗放在 scroll-view 内，按可视高度收紧，
+    可上下拖动/滚动，切换输入项无需先收起键盘。
+    输入框关闭原生 adjust-position，避免与这里的键盘高度补偿叠加。
+  -->
+  <scroll-view
+    class="password-sheet-scroll"
+    style="transform: translate3d(0, calc({{passwordSheetOffset}}rpx - {{passwordKeyboardHeight}}px), 0); transition: {{passwordSheetTransition}}; {{passwordSheetMaxHeight > 0 ? 'max-height:' + passwordSheetMaxHeight + 'px;' : ''}}"
+    scroll-y
+    enhanced
+    bounces="{{false}}"
+    show-scrollbar="{{false}}"
+    scroll-into-view="{{passwordSheetScrollIntoView}}"
   >
-    <!-- 顶部整块（横条 + 标题）都是下滑关闭手势区，表单输入区域不参与手势。 -->
-    <view
-      class="sheet-drag-zone"
-      catchtouchstart="onSheetTouchStart"
-      catchtouchmove="onSheetTouchMove"
-      catchtouchend="onSheetTouchEnd"
-      catchtouchcancel="onSheetTouchCancel"
-    >
-      <view class="sheet-handle"></view>
-      <view class="sheet-header"><view class="sheet-copy"><text class="sheet-title">{{passwordSet ? '修改密码' : '设置密码'}}</text><text class="sheet-note">{{passwordSet ? '验证当前密码后进行更新' : '密码长度需为 6-64 个字符'}}</text></view></view>
+    <view class="password-sheet" catchtap="stopPropagation">
+      <!-- 顶部整块（横条 + 标题）都是下滑关闭手势区，表单输入区域不参与手势。 -->
+      <view
+        class="sheet-drag-zone"
+        catchtouchstart="onSheetTouchStart"
+        catchtouchmove="onSheetTouchMove"
+        catchtouchend="onSheetTouchEnd"
+        catchtouchcancel="onSheetTouchCancel"
+      >
+        <view class="sheet-handle"></view>
+        <view class="sheet-header"><view class="sheet-copy"><text class="sheet-title">{{passwordSet ? '修改密码' : '设置密码'}}</text><text class="sheet-note">{{passwordSet ? '验证当前密码后进行更新' : '密码长度需为 6-64 个字符'}}</text></view></view>
+      </view>
+      <form bindsubmit="onPasswordSubmit">
+        <view wx:if="{{passwordSet}}" id="password-field-current" class="password-field"><text class="field-label">当前密码</text><input class="password-input" password maxlength="64" confirm-type="next" adjust-position="{{false}}" value="{{passwordForm.current}}" placeholder="请输入当前密码" data-field="current" bindfocus="onPasswordFieldFocus" bindinput="onPasswordInput" /></view>
+        <view id="password-field-next" class="password-field"><text class="field-label">新密码</text><input class="password-input" password maxlength="64" confirm-type="next" adjust-position="{{false}}" value="{{passwordForm.next}}" placeholder="6-64 个字符" data-field="next" bindfocus="onPasswordFieldFocus" bindinput="onPasswordInput" /></view>
+        <view id="password-field-confirm" class="password-field"><text class="field-label">确认新密码</text><input class="password-input" password maxlength="64" confirm-type="done" adjust-position="{{false}}" value="{{passwordForm.confirm}}" placeholder="请再次输入新密码" data-field="confirm" bindfocus="onPasswordFieldFocus" bindinput="onPasswordInput" /></view>
+        <button class="password-submit" form-type="submit" loading="{{passwordSaving}}" disabled="{{passwordSaving}}">{{passwordSaving ? '正在保存' : (passwordSet ? '确认更新' : '确认设置')}}</button>
+      </form>
     </view>
-    <form bindsubmit="onPasswordSubmit">
-      <view wx:if="{{passwordSet}}" class="password-field"><text class="field-label">当前密码</text><input class="password-input" password maxlength="64" confirm-type="next" adjust-position value="{{passwordForm.current}}" placeholder="请输入当前密码" data-field="current" bindinput="onPasswordInput" /></view>
-      <view class="password-field"><text class="field-label">新密码</text><input class="password-input" password maxlength="64" confirm-type="next" adjust-position value="{{passwordForm.next}}" placeholder="6-64 个字符" data-field="next" bindinput="onPasswordInput" /></view>
-      <view class="password-field"><text class="field-label">确认新密码</text><input class="password-input" password maxlength="64" confirm-type="done" adjust-position value="{{passwordForm.confirm}}" placeholder="请再次输入新密码" data-field="confirm" bindinput="onPasswordInput" /></view>
-      <button class="password-submit" form-type="submit" loading="{{passwordSaving}}" disabled="{{passwordSaving}}">{{passwordSaving ? '正在保存' : (passwordSet ? '确认更新' : '确认设置')}}</button>
-    </form>
-  </view>
+  </scroll-view>
 </view>

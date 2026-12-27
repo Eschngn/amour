@@ -44,7 +44,7 @@ test('顶栏桌面与移动两处恋爱广场入口都受 plazaEnabled 控制', 
   assert.match(source, /onMounted\(\(\) => \{[\s\S]*?ensurePlazaSwitch\(\)/)
 })
 
-test('路由守卫：开关关闭时 / 与 /plaza 子路径含已登录用户一律跳转登录页', () => {
+test('路由守卫：开关关闭时未登录访客跳登录页，已登录用户访问 /plaza* 回首页且不再形成登录循环', () => {
   const source = readSource('router/index.js')
   assert.match(source, /import \{ ensurePlazaSwitch \} from '@\/utils\/plazaSwitch\.js'/)
   const guardBlock = source.slice(
@@ -55,10 +55,11 @@ test('路由守卫：开关关闭时 / 与 /plaza 子路径含已登录用户一
   assert.match(guardBlock, /const isPlazaRoute = to\.path === '\/plaza' \|\| to\.path\.startsWith\('\/plaza\/'\)/)
   assert.match(guardBlock, /if \(to\.path === '\/' \|\| isPlazaRoute\) \{/)
   assert.match(guardBlock, /await ensurePlazaSwitch\(\)/)
-  // 需求口径：按字面一律跳转登录页（含已登录用户），不再区分访客与登录态。
-  assert.match(guardBlock, /if \(!plazaSwitchOn\) return \{ path: '\/login' \}/)
-  assert.doesNotMatch(guardBlock, /isGuest/)
-  assert.doesNotMatch(guardBlock, /if \(isPlazaRoute\) return \{ path: '\/' \}/)
+  // 未登录访客跳登录页并保留回跳地址；只有未登录时才跳登录，避免登录成功后回到首页又被送回登录页。
+  assert.match(guardBlock, /if \(!isFrontendAuthenticated\(\)\) \{[\s\S]*?path: '\/login'[\s\S]*?redirect: to\.fullPath/)
+  // 已登录用户访问 /plaza* 回首页，而不是再跳登录页。
+  assert.match(guardBlock, /if \(isPlazaRoute\) return \{ path: '\/' \}/)
+  assert.doesNotMatch(guardBlock, /if \(!plazaSwitchOn\) return \{ path: '\/login' \}/)
   assert.doesNotMatch(guardBlock, /return \{ path: '\/plaza' \}/)
 })
 
