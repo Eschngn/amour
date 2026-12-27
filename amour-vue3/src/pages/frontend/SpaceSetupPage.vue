@@ -2,16 +2,18 @@
   <CouplePageScaffold>
     <main class="page-container">
       <nav class="mb-5 flex flex-wrap items-center gap-2 text-xs text-stone-500" aria-label="当前位置">
-        <RouterLink
-          to="/plaza"
-          class="inline-flex items-center gap-1.5 font-semibold text-stone-600 transition hover:text-rose-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300 focus-visible:ring-offset-2"
-        >
-          <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-            <path d="M19 12H5m5 5-5-5 5-5" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
-          恋爱广场
-        </RouterLink>
-        <span class="text-stone-300" aria-hidden="true">/</span>
+        <template v-if="plazaEnabled">
+          <RouterLink
+            to="/plaza"
+            class="inline-flex items-center gap-1.5 font-semibold text-stone-600 transition hover:text-rose-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300 focus-visible:ring-offset-2"
+          >
+            <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M19 12H5m5 5-5-5 5-5" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            恋爱广场
+          </RouterLink>
+          <span class="text-stone-300" aria-hidden="true">/</span>
+        </template>
         <span class="font-semibold text-stone-800" aria-current="page">情侣空间</span>
         <RouterLink to="/" class="ml-auto font-semibold text-stone-600 transition hover:text-rose-700">
           {{ homeLinkLabel }}
@@ -106,7 +108,7 @@
           <p class="mt-2 text-xs text-stone-400">这不代表你没有情侣空间，可能只是网络或服务暂时不可用。</p>
           <div class="mt-5 flex flex-wrap justify-center gap-2">
             <button type="button" class="btn-primary" @click="retryStatus">重新读取状态</button>
-            <RouterLink to="/plaza" class="btn-secondary">返回恋爱广场</RouterLink>
+            <RouterLink v-if="plazaEnabled" to="/plaza" class="btn-secondary">返回恋爱广场</RouterLink>
           </div>
         </section>
 
@@ -514,10 +516,10 @@
                     </RouterLink>
                     <RouterLink
                       v-else-if="previewAction === 'plaza'"
-                      to="/plaza"
+                      :to="plazaEnabled ? '/plaza' : '/'"
                       class="btn-secondary"
                     >
-                      返回恋爱广场
+                      {{ plazaEnabled ? '返回恋爱广场' : '返回首页' }}
                     </RouterLink>
                   </div>
                 </div>
@@ -621,6 +623,7 @@ import {
 import { resolveSafeRedirect } from '@/utils/safeRedirect'
 import { hasLiveSpace, readSpaceErrorMessage } from '@/utils/spaceState'
 import { createMaxDateRef } from '@/utils/datePickerBounds'
+import { plazaEnabled } from '@/utils/plazaSwitch'
 
 const route = useRoute()
 const router = useRouter()

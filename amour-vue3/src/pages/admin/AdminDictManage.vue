@@ -70,8 +70,17 @@
                 <code class="block max-w-[14rem] truncate rounded-lg bg-slate-100 px-2 py-1 font-mono text-xs text-slate-600" :title="config.configKey">{{ config.configKey }}</code>
               </td>
               <td class="config-value-cell px-4 py-4">
+                <div v-if="isPlazaSwitchKey(config.configKey)" class="space-y-1">
+                  <span
+                    class="inline-flex rounded-full px-2.5 py-1 text-[11px] font-semibold"
+                    :class="isPlazaSwitchValueClosed(config.configValue) ? 'bg-rose-50 text-rose-600' : 'bg-emerald-50 text-emerald-600'"
+                  >
+                    {{ isPlazaSwitchValueClosed(config.configValue) ? '已关闭' : '已开启' }}
+                  </span>
+                  <p class="text-[11px] leading-5 text-slate-400">该开关由「空间管理 → 广场排序」的按钮开关统一维护，此处只读。</p>
+                </div>
                 <img
-                  v-if="config.valueType === 'image' && config.configValue"
+                  v-else-if="config.valueType === 'image' && config.configValue"
                   :src="config.configValue"
                   :alt="config.configName"
                   :title="config.configValue"
@@ -84,7 +93,11 @@
               </td>
               <td class="whitespace-nowrap px-4 py-4 text-xs text-slate-400">{{ config.updateTime || '-' }}</td>
               <td class="whitespace-nowrap px-6 py-4 admin-table-actions">
-                <div class="admin-table-action-group admin-table-action-group--double">
+                <div v-if="isPlazaSwitchKey(config.configKey)" class="text-[11px] leading-5 text-slate-400">
+                  <p>只读配置</p>
+                  <RouterLink to="/admin/space" class="mt-1 inline-block font-semibold text-rose-600 underline-offset-2 hover:underline">去空间管理</RouterLink>
+                </div>
+                <div v-else class="admin-table-action-group admin-table-action-group--double">
                   <button type="button" class="admin-table-action text-slate-600 hover:bg-slate-100" @click="openEditor(config)">
                     <Edit class="h-3.5 w-3.5" aria-hidden="true" />编辑
                   </button>
@@ -210,7 +223,16 @@
           </div>
           <div>
             <p class="text-[11px] text-slate-400">配置值</p>
-            <div v-if="detail.valueType === 'image' && detail.configValue" class="mt-2 rounded-xl border border-slate-200 bg-white p-3">
+            <div v-if="isPlazaSwitchKey(detail.configKey)" class="mt-2 rounded-xl border border-slate-200 bg-white p-3">
+              <span
+                class="inline-flex rounded-full px-2.5 py-1 text-[11px] font-semibold"
+                :class="isPlazaSwitchValueClosed(detail.configValue) ? 'bg-rose-50 text-rose-600' : 'bg-emerald-50 text-emerald-600'"
+              >
+                {{ isPlazaSwitchValueClosed(detail.configValue) ? '已关闭' : '已开启' }}
+              </span>
+              <p class="mt-2 text-[11px] leading-5 text-slate-400">该开关由「空间管理 → 广场排序」的按钮开关统一维护，此处只读。</p>
+            </div>
+            <div v-else-if="detail.valueType === 'image' && detail.configValue" class="mt-2 rounded-xl border border-slate-200 bg-white p-3">
               <img :src="detail.configValue" :alt="detail.configName" class="max-h-56 max-w-full rounded-lg object-contain" />
               <p class="mt-2 break-all font-mono text-[11px] text-slate-400">{{ detail.configValue }}</p>
             </div>
@@ -218,7 +240,8 @@
           </div>
         </section>
 
-        <p class="rounded-xl border border-slate-200 bg-white p-3 text-xs leading-5 text-slate-400">这是只读详情。需要修改配置值或上传图片，请使用行内「编辑」按钮。</p>
+        <p v-if="isPlazaSwitchKey(detail.configKey)" class="rounded-xl border border-slate-200 bg-white p-3 text-xs leading-5 text-slate-400">该配置只读：请到「空间管理 → 广场排序」使用「恋爱广场开关」调整。</p>
+        <p v-else class="rounded-xl border border-slate-200 bg-white p-3 text-xs leading-5 text-slate-400">这是只读详情。需要修改配置值或上传图片，请使用行内「编辑」按钮。</p>
       </div>
       <div v-else class="py-16 text-center text-sm text-slate-400">暂无配置数据</div>
     </el-drawer>
@@ -266,6 +289,27 @@ const editableTypeOptions = [
 ]
 const typeOptions = editableTypeOptions
 
+/**
+ * 恋爱广场总开关的唯一写入口是「空间管理 → 广场排序」的按钮开关
+ * （platform_config.config_key = frontend.plaza_enabled）。
+ * 平台配置列表里这一行只读展示，不再提供文本值编辑入口；
+ * 后端同样会拦截对该键的保存 / 删除（错误码 20118），这里提前提示并兜底。
+ */
+const PLAZA_SWITCH_CONFIG_KEY = 'frontend.plaza_enabled'
+
+function isPlazaSwitchKey(configKey) {
+  return String(configKey || '').trim() === PLAZA_SWITCH_CONFIG_KEY
+}
+
+/** 与后端语义一致：仅配置值 "0" 视为关闭，其余（含缺失）按开启展示。 */
+function isPlazaSwitchValueClosed(configValue) {
+  return String(configValue ?? '').trim() === '0'
+}
+
+function warnPlazaSwitchReadonly() {
+  ElMessage.warning('恋爱广场开关由「空间管理 → 广场排序」的按钮开关统一维护，平台配置中该键只读')
+}
+
 function createForm() {
   return { id: null, configKey: '', configName: '', configValue: '', valueType: 'text', sortOrder: 0, remark: '' }
 }
@@ -284,6 +328,10 @@ async function fetchConfigs() {
 }
 
 function openEditor(config) {
+  if (config && isPlazaSwitchKey(config.configKey)) {
+    warnPlazaSwitchReadonly()
+    return
+  }
   dialog.form = config ? { ...config } : createForm()
   if (config && !editableTypeOptions.some(option => option.value === config.valueType)) dialog.form.valueType = 'text'
   previousValueType.value = dialog.form.valueType
@@ -333,6 +381,11 @@ async function handleConfigImageChange(file) {
 
 async function saveConfig() {
   if (!dialog.form.configKey.trim() || !dialog.form.configName.trim()) return ElMessage.warning('请填写配置键和配置名称')
+  // 即使手动新增同名键也不提交；后端另有 20118 拦截兜底。
+  if (isPlazaSwitchKey(dialog.form.configKey)) {
+    warnPlazaSwitchReadonly()
+    return
+  }
   saving.value = true
   try {
     const { data: response } = await api.post('/admin/dict/config/save', dialog.form)
@@ -348,6 +401,10 @@ async function saveConfig() {
 }
 
 async function deleteConfig(config) {
+  if (config && isPlazaSwitchKey(config.configKey)) {
+    warnPlazaSwitchReadonly()
+    return
+  }
   try {
     await ElMessageBox.confirm(`确定删除配置“${config.configName}”吗？删除后引用该配置的页面可能恢复默认值。`, '删除配置', { confirmButtonText: '确认删除', cancelButtonText: '取消', type: 'warning', customClass: ADMIN_MESSAGE_BOX_CLASS, modalClass: 'admin-modal-overlay' })
   } catch { return }

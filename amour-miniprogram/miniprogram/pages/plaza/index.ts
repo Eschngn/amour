@@ -1,4 +1,6 @@
 import { fetchPlazaSpaces, PLAZA_PAGE_SIZE } from '../../api/plaza'
+import { ensurePlazaSwitch } from '../../utils/plaza-switch'
+import { PROFILE_ROUTE } from '../../utils/session-constants'
 import { adaptSpaceCards } from '../../utils/plaza-adapter'
 import { PlazaPager } from '../../utils/plaza-pager'
 import type { PlazaListState } from '../../utils/plaza-pager'
@@ -72,8 +74,15 @@ Page<PlazaPageData, PlazaCustom & PlazaMethods>(withPageViewTracking<PlazaPageDa
     skeletonItems: SKELETON_ITEMS,
   },
 
-  onLoad() {
+  async onLoad() {
     this.disposed = false
+    // 先确认恋爱广场总开关：关闭时改道「我的」模块，不发起列表请求。
+    const enabled = await ensurePlazaSwitch()
+    if (this.disposed) return
+    if (!enabled) {
+      wx.reLaunch({ url: PROFILE_ROUTE })
+      return
+    }
     this.setupPager()
     this.loadFirstPage()
   },

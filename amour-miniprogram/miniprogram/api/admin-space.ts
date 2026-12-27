@@ -4,7 +4,8 @@
  * - 复用 utils/request 的 post：Authorization、401 处理都在请求层完成，本文件不读取 token；
  * - 路径与 Web 端 amour-vue3/src/api/admin/space.js 完全一致（/admin/space/*）；
  * - 成功返回后端 Response.data 解包后的业务数据，失败抛出 ApiError（保留 statusCode / message）。
- * - 只封装查询接口（列表 / 详情 / 留档列表 / 留档详情），不包含任何管理写操作。
+ * - 封装空间查询接口（列表 / 详情 / 留档列表 / 留档详情），以及本页唯一的写操作：
+ *   恋爱广场开关的查询与调整（/admin/space/plaza-switch/query|update）。
  */
 
 import { post } from '../utils/request'
@@ -284,4 +285,14 @@ export function fetchAdminSpaceArchivePage(
 /** 查询单条销毁留档详情：POST /admin/space/archive/detail */
 export function fetchAdminSpaceArchiveDetail(archiveId: number): Promise<AdminSpaceArchiveDetail> {
   return post<AdminSpaceArchiveDetail>('/admin/space/archive/detail', { archiveId: Number(archiveId) })
+}
+
+/** 查询恋爱广场模块总开关：POST /admin/space/plaza-switch/query */
+export function fetchAdminPlazaSwitch(): Promise<{ enabled: boolean }> {
+  return post<{ enabled: boolean }>('/admin/space/plaza-switch/query', {})
+}
+
+/** 调整恋爱广场模块总开关：POST /admin/space/plaza-switch/update */
+export function updateAdminPlazaSwitch(enabled: boolean): Promise<{ enabled: boolean }> {
+  return post<{ enabled: boolean }>('/admin/space/plaza-switch/update', compactPayload({ enabled: enabled === true }))
 }

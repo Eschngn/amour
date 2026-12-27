@@ -34,6 +34,7 @@
               重新读取空间状态
             </button>
             <RouterLink
+              v-if="plazaEnabled"
               to="/plaza"
               class="inline-flex items-center justify-center rounded-full border border-rose-200 bg-white px-6 py-3 text-sm font-semibold text-rose-700 transition hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 focus-visible:ring-offset-2"
             >
@@ -57,6 +58,7 @@ import LovePlazaPage from '@/pages/frontend/LovePlazaPage.vue'
 import MyCoupleSpaceHome from '@/pages/frontend/MyCoupleSpaceHome.vue'
 import { frontendLoggedIn } from '@/utils/auth'
 import { useFrontendSpace } from '@/composables/useFrontendSpace'
+import { plazaEnabled } from '@/utils/plazaSwitch'
 
 const {
   spaceStatus,

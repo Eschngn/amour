@@ -106,6 +106,37 @@ function getDetailContainerStyle() {
   return `top: ${top}px; height: calc(100% - ${top}px); width: 100%; background: transparent;`
 }
 
+/** iOS 的原生侧滑需要上一页在真实页面栈里，才能随手指移动并取消返回。 */
+function openNativeDetail(page, route, query, events) {
+  const device = typeof wx.getDeviceInfo === 'function'
+    ? wx.getDeviceInfo()
+    : wx.getSystemInfoSync?.()
+  if (device?.platform !== 'ios') return false
+  if (page._openingNativeDetail) return true
+
+  page._openingNativeDetail = true
+  wx.navigateTo({
+    url: `/${route}?${query}`,
+    events,
+    fail: () => wx.showToast({ title: '无法打开详情，请重试', icon: 'none' }),
+    complete: () => { page._openingNativeDetail = false },
+  })
+  return true
+}
+
+/** 直接进入详情且没有列表页在栈中时，回到对应的列表入口。 */
+function closeNativeDetail(page, listUrl) {
+  if (page._closingNativeDetail) return
+  page._closingNativeDetail = true
+  wx.navigateBack({
+    delta: 1,
+    fail: () => wx.redirectTo({
+      url: listUrl,
+      fail: () => { page._closingNativeDetail = false },
+    }),
+  })
+}
+
 /** 完成返回的距离阈值：屏宽的 25%，且不小于 64px。 */
 function getSwipeDistanceThreshold(width) {
   const safeWidth = Number.isFinite(Number(width)) && Number(width) > 0
@@ -130,6 +161,8 @@ module.exports = {
   getWindowWidth,
   getNavigationBarHeight,
   getDetailContainerStyle,
+  openNativeDetail,
+  closeNativeDetail,
   readSwipeTouch,
   hasSwipeEventTime,
   readSwipeEventTime,

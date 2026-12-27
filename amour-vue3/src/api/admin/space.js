@@ -118,3 +118,27 @@ export function updateAdminPlazaOrder(items) {
 export function resetAdminPlazaOrder() {
   return api.post('/admin/space/plaza-order/reset', {})
 }
+
+/**
+ * 查询恋爱广场模块总开关。
+ *
+ * 查询使用 admin:space:query 权限；返回 { enabled }，后端未配置时默认开启。
+ *
+ * @returns {Promise<import('axios').AxiosResponse>}
+ */
+export function fetchAdminPlazaSwitch() {
+  return api.post('/admin/space/plaza-switch/query', {})
+}
+
+/**
+ * 调整恋爱广场模块总开关。
+ *
+ * 需要 admin:space:plaza-switch 权限（查询权限不能用于写入）；
+ * 保存成功后服务端会立即失效开关缓存，前台 /gallery/switch 随即反映新值。
+ *
+ * @param {boolean} enabled
+ * @returns {Promise<import('axios').AxiosResponse>}
+ */
+export function updateAdminPlazaSwitch(enabled) {
+  return api.post('/admin/space/plaza-switch/update', { enabled: enabled === true })
+}

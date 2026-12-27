@@ -320,15 +320,25 @@
         </view>
 </template>
 
-<view class="page-stage">
+<view wx:if="{{!nativeDetail}}" class="page-stage">
   <!-- 列表层常驻：打开详情期间不卸载，返回后滚动位置、筛选条件、分页与已加载数据保持不变 -->
   <view class="page-layer page-layer--list">
-    <scroll-view class="page-scroll" scroll-y bounces="{{false}}" type="list" enhanced show-scrollbar="false">
+    <scroll-view
+      class="page-scroll"
+      scroll-y
+      bounces="{{false}}"
+      type="list"
+      enhanced
+      show-scrollbar="false"
+      scroll-top="{{listScrollTop}}"
+      scroll-with-animation="{{false}}"
+      bindscroll="onListScroll"
+    >
       <view class="admin-page admin-space-page">
         <view class="admin-header">
       <text class="admin-eyebrow">ADMIN CONSOLE · SPACE</text>
       <text class="admin-title">空间管理</text>
-      <text class="admin-subtitle">只读查看平台情侣空间与已销毁空间留档。人工恢复与广场排序需在 Web 管理控制台完成。</text>
+      <text class="admin-subtitle">查询平台情侣空间与已销毁空间留档。人工恢复与广场排序需在 Web 管理控制台完成，恋爱广场开关可在本页调整。</text>
         </view>
 
     <!-- 守卫未放行：不渲染业务内容、不发请求 -->
@@ -338,6 +348,26 @@
     </view>
 
         <block wx:else>
+      <!-- 恋爱广场开关：本页唯一写操作 -->
+      <view class="panel plaza-switch-card">
+        <view class="plaza-switch-head">
+          <view class="plaza-switch-copy">
+            <text class="field-caption">LOVE PLAZA SWITCH</text>
+            <view class="plaza-switch-title-row">
+              <text class="plaza-switch-title">恋爱广场</text>
+              <text class="badge badge--{{plazaSwitchEnabled ? 'emerald' : 'stone'}}">{{plazaSwitchEnabled ? '已开启' : '已关闭'}}</text>
+            </view>
+            <text class="plaza-switch-desc">关闭后 Web 端进入跳转登录页、小程序端进入落在「我的」，两端入口隐藏、公开接口拒绝访问；未配置时默认开启。</text>
+          </view>
+          <view
+            class="mini-button {{plazaSwitchEnabled ? 'mini-button--danger' : 'mini-button--primary'}} {{plazaSwitchSaving || plazaSwitchLoading ? 'is-disabled' : ''}} plaza-switch-action"
+            bindtap="onTogglePlazaSwitch"
+            aria-role="button"
+          >{{plazaSwitchEnabled ? '关闭广场' : '开启广场'}}</view>
+        </view>
+        <text wx:if="{{plazaSwitchError}}" class="danger-line plaza-switch-error">{{plazaSwitchError}}</text>
+      </view>
+
       <!-- 顶层视图切换：空间列表 / 已销毁空间（留档）；不含广场排序（写操作） -->
       <view class="view-switch" aria-role="tablist">
         <view
@@ -595,71 +625,98 @@
     </scroll-view>
   </view>
 
+</view>
+
+<!-- 详情作为页面容器内的假页：右滑手势 / 安卓返回键 / navigateBack 由客户端接管并滑出详情，
+     只关闭详情回到上一级列表，不弹出整页；容器内详情层使用捕获阶段触摸事件实现跟手位移、回弹与滑出过渡 -->
+<page-container
+  wx:if="{{!nativeDetail}}"
+  show="{{containerVisible}}"
+  overlay="{{false}}"
+  position="right"
+  duration="{{240}}"
+  custom-style="{{containerStyle}}"
+  bind:beforeleave="onDetailBeforeLeave"
+  bind:afterleave="onDetailAfterLeave"
+>
   <!-- 空间详情层：捕获阶段绑定触摸事件，跟手右滑驱动位移，松手按阈值完成返回或回弹 -->
   <view
     wx:if="{{pageReady && (detailVisible || detailClosing)}}"
-    class="page-layer page-layer--detail {{detailClosing ? 'is-leaving' : (detailEntered ? '' : 'is-entering')}} {{detailTransition || !detailDragging ? 'is-swipe-transition' : ''}}"
+    class="page-layer page-layer--detail {{detailClosing ? 'is-leaving' : ''}} {{detailTransition || !detailDragging ? 'is-swipe-transition' : ''}}"
     style="transform: translateX({{detailOffset}}px);"
     capture-bind:touchstart="onSpaceDetailTouchStart"
     capture-bind:touchmove="onSpaceDetailTouchMove"
     capture-bind:touchend="onSpaceDetailTouchEnd"
     capture-bind:touchcancel="onSpaceDetailTouchCancel"
   >
-    <scroll-view class="page-scroll" scroll-y bounces="{{false}}" type="list" enhanced show-scrollbar="false">
-      <view class="admin-page admin-space-page">
-        <view class="view-switch" aria-role="tablist">
-          <view
-            class="view-switch-item {{view === 'spaces' ? 'is-active' : ''}}"
-            data-view="spaces"
-            bindtap="onSwitchView"
-            aria-role="tab"
-          >空间列表</view>
-          <view
-            class="view-switch-item {{view === 'archives' ? 'is-active' : ''}}"
-            data-view="archives"
-            bindtap="onSwitchView"
-            aria-role="tab"
-          >已销毁空间（留档）</view>
-        </view>
-        <template
-          is="space-detail-view"
-          data="{{detail: detailClosing ? detailClosingView.detail : detail, detailLoading: detailClosing ? detailClosingView.detailLoading : detailLoading, detailError: detailClosing ? detailClosingView.detailError : detailError, activeTab: activeTab, detailTabs: detailTabs}}"
-        />
-      </view>
-    </scroll-view>
+    <template is="detail-scroll" data="{{detail: detailClosing ? detailClosingView.detail : detail, detailLoading: detailClosing ? detailClosingView.detailLoading : detailLoading, detailError: detailClosing ? detailClosingView.detailError : detailError, activeTab: activeTab, detailTabs: detailTabs, view}}" />
   </view>
 
   <!-- 留档详情层：捕获阶段绑定触摸事件，跟手右滑驱动位移，松手按阈值完成返回或回弹 -->
   <view
     wx:if="{{pageReady && (archiveDetailVisible || archiveDetailClosing)}}"
-    class="page-layer page-layer--detail {{archiveDetailClosing ? 'is-leaving' : (archiveDetailEntered ? '' : 'is-entering')}} {{archiveDetailTransition || !archiveDetailDragging ? 'is-swipe-transition' : ''}}"
+    class="page-layer page-layer--detail {{archiveDetailClosing ? 'is-leaving' : ''}} {{archiveDetailTransition || !archiveDetailDragging ? 'is-swipe-transition' : ''}}"
     style="transform: translateX({{archiveDetailOffset}}px);"
     capture-bind:touchstart="onArchiveDetailTouchStart"
     capture-bind:touchmove="onArchiveDetailTouchMove"
     capture-bind:touchend="onArchiveDetailTouchEnd"
     capture-bind:touchcancel="onArchiveDetailTouchCancel"
   >
-    <scroll-view class="page-scroll" scroll-y bounces="{{false}}" type="list" enhanced show-scrollbar="false">
-      <view class="admin-page admin-space-page">
-        <view class="view-switch" aria-role="tablist">
-          <view
-            class="view-switch-item {{view === 'spaces' ? 'is-active' : ''}}"
-            data-view="spaces"
-            bindtap="onSwitchView"
-            aria-role="tab"
-          >空间列表</view>
-          <view
-            class="view-switch-item {{view === 'archives' ? 'is-active' : ''}}"
-            data-view="archives"
-            bindtap="onSwitchView"
-            aria-role="tab"
-          >已销毁空间（留档）</view>
-        </view>
-        <template
-          is="archive-detail-view"
-          data="{{archiveDetail: archiveDetailClosing ? archiveDetailClosingView.archiveDetail : archiveDetail, archiveDetailLoading: archiveDetailClosing ? archiveDetailClosingView.archiveDetailLoading : archiveDetailLoading, archiveDetailError: archiveDetailClosing ? archiveDetailClosingView.archiveDetailError : archiveDetailError}}"
-        />
-      </view>
-    </scroll-view>
+    <template is="archive-detail-scroll" data="{{archiveDetail: archiveDetailClosing ? archiveDetailClosingView.archiveDetail : archiveDetail, archiveDetailLoading: archiveDetailClosing ? archiveDetailClosingView.archiveDetailLoading : archiveDetailLoading, archiveDetailError: archiveDetailClosing ? archiveDetailClosingView.archiveDetailError : archiveDetailError, view}}" />
   </view>
+</page-container>
+
+<template name="detail-scroll">
+  <scroll-view class="page-scroll" scroll-y bounces="{{false}}" type="list" enhanced show-scrollbar="false">
+    <view class="admin-page admin-space-page">
+      <view class="view-switch" aria-role="tablist">
+        <view
+          class="view-switch-item {{view === 'spaces' ? 'is-active' : ''}}"
+          data-view="spaces"
+          bindtap="onSwitchView"
+          aria-role="tab"
+        >空间列表</view>
+        <view
+          class="view-switch-item {{view === 'archives' ? 'is-active' : ''}}"
+          data-view="archives"
+          bindtap="onSwitchView"
+          aria-role="tab"
+        >已销毁空间（留档）</view>
+      </view>
+      <template
+        is="space-detail-view"
+        data="{{detail, detailLoading, detailError, activeTab, detailTabs, view}}"
+      />
+    </view>
+  </scroll-view>
+</template>
+
+<template name="archive-detail-scroll">
+  <scroll-view class="page-scroll" scroll-y bounces="{{false}}" type="list" enhanced show-scrollbar="false">
+    <view class="admin-page admin-space-page">
+      <view class="view-switch" aria-role="tablist">
+        <view
+          class="view-switch-item {{view === 'spaces' ? 'is-active' : ''}}"
+          data-view="spaces"
+          bindtap="onSwitchView"
+          aria-role="tab"
+        >空间列表</view>
+        <view
+          class="view-switch-item {{view === 'archives' ? 'is-active' : ''}}"
+          data-view="archives"
+          bindtap="onSwitchView"
+          aria-role="tab"
+        >已销毁空间（留档）</view>
+      </view>
+      <template
+        is="archive-detail-view"
+        data="{{archiveDetail, archiveDetailLoading, archiveDetailError, view}}"
+      />
+    </view>
+  </scroll-view>
+</template>
+
+<view wx:if="{{nativeDetail && pageReady}}" class="page-stage">
+  <template wx:if="{{view === 'archives'}}" is="archive-detail-scroll" data="{{archiveDetail, archiveDetailLoading, archiveDetailError, view}}" />
+  <template wx:else is="detail-scroll" data="{{detail, detailLoading, detailError, activeTab, detailTabs, view}}" />
 </view>

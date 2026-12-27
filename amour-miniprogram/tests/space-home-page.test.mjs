@@ -66,6 +66,7 @@ globalThis.Component = (options) => {
 }
 
 const sessionState = await import('../miniprogram/utils/session-state.js')
+const plazaSwitch = (await import('../miniprogram/utils/plaza-switch.js')).default
 await import('../miniprogram/pages/index/index.ts')
 
 function ok(data) {
@@ -165,6 +166,8 @@ test.beforeEach(() => {
   navigations.length = 0
   toasts.length = 0
   previews.length = 0
+  // 每个用例都从「开关开启」起步，避免上一例的关闭状态污染首页落点。
+  plazaSwitch.setPlazaSwitchEnabledForTests(true)
 })
 
 test('首页映射真实名称、简介、canEdit、照片与权限', async () => {
@@ -479,6 +482,49 @@ test('等待另一半加入时从统一会话状态读取等待标记', async ()
       type: 'navigateTo',
       url: '/pages/space-setup/index?mode=settings',
     })
+  } finally {
+    page.destroy()
+  }
+})
+
+test('恋爱广场开关关闭时：已有空间的用户冷启动也落「我的」且不请求首页数据', async () => {
+  prepareSession()
+  plazaSwitch.setPlazaSwitchEnabledForTests(false)
+
+  const page = createPage()
+  try {
+    await page.start()
+    await settle()
+
+    assert.equal(page.data.pageBlocked, true, '关闭时首页必须保持拦截态')
+    assert.equal(page.data.homeLoading, false)
+    const last = navigations[navigations.length - 1]
+    assert.equal(last.type, 'reLaunch')
+    assert.equal(last.url, '/pages/profile/profile')
+    assert.equal(
+      requests.some(item => item.path === '/space/home/query'),
+      false,
+      '被拦截时不得继续请求首页数据',
+    )
+  } finally {
+    page.destroy()
+    plazaSwitch.setPlazaSwitchEnabledForTests(true)
+  }
+})
+
+test('恋爱广场开关开启时：已有空间的用户冷启动停在首页并正常加载', async () => {
+  prepareSession()
+  handlers.set('/space/home/query', options => options.success(ok(HOME_DATA)))
+
+  const page = createPage()
+  try {
+    await page.start()
+    await settle()
+
+    assert.equal(page.data.pageBlocked, false)
+    assert.equal(page.data.homeLoaded, true)
+    assert.equal(navigations.length, 0, '开关开启时不得改道')
+    assert.ok(requests.some(item => item.path === '/space/home/query'))
   } finally {
     page.destroy()
   }

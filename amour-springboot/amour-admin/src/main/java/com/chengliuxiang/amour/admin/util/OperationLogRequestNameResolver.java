@@ -17,6 +17,9 @@ public final class OperationLogRequestNameResolver {
     static {
         Map<String, String> names = new HashMap<>();
         names.put("POST /analytics/page-view", "上报页面浏览");
+        names.put("POST /gallery/switch", "查询恋爱广场开关");
+        names.put("POST /admin/space/plaza-switch/query", "查询恋爱广场开关（后台）");
+        names.put("POST /admin/space/plaza-switch/update", "调整恋爱广场开关（后台）");
         names.put("POST /gallery/spaces", "恋爱广场公开空间分页");
         names.put("POST /gallery/space/detail", "恋爱广场公开空间详情");
         names.put("POST /gallery/space/story/detail", "恋爱广场公开故事详情");

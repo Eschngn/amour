@@ -1962,6 +1962,37 @@ test('全流程只访问审核相关 Web 同源接口（POST），无 unpublish 
 
 /* ============================ 返回层级（逐级返回） ============================ */
 
+test('iOS 审核详情压入真实页面栈，刷新由原列表处理，返回弹出详情页', async () => {
+  const list = await mountWithFirstPage([reviewRow()], 1)
+  let navigation
+  wx.getDeviceInfo = () => ({ platform: 'ios' })
+  wx.navigateTo = options => { navigation = options }
+  list.onOpenDetail({ currentTarget: { dataset: { id: 5001 } } })
+  assert.equal(navigation.url, '/pages/admin-space-review/index?detailId=5001')
+  assert.equal(list.data.detailVisible, false)
+  assert.equal(heldCount(DETAIL_PATH), 0)
+
+  const detail = createPage()
+  detail.getOpenerEventChannel = () => ({
+    emit: name => navigation.events[name](),
+  })
+  const load = detail.onLoad({ detailId: '5001' })
+  await settle()
+  ok(takeHeld(DETAIL_PATH).options, reviewDetail())
+  await load
+  assert.equal(detail.data.nativeDetail, true)
+  assert.equal(detail.data.containerVisible, false)
+  assert.equal(heldCount(LIST_PATH), 0)
+  const refresh = detail.onRefresherRefresh()
+  ok(takeHeld(DETAIL_PATH).options, reviewDetail())
+  await refresh
+  assert.equal(heldCount(LIST_PATH), 1)
+  ok(takeHeld(LIST_PATH).options, { total: 1, records: [reviewRow()] })
+  detail.onNavBack()
+  assert.deepEqual(navigations, [{ type: 'navigateBack', delta: 1, url: '' }])
+  assert.equal(list.data.rows.length, 1)
+})
+
 test('返回层级结构：导航栏返回交给页面自定义（delta=0 + bind:back），详情态由 page-container 假页接管右滑 / 物理返回与离场过渡', () => {
   const wxml = readFileSync(WXML_FILE, 'utf8')
   assert.match(
@@ -2064,9 +2095,16 @@ test('右滑返回手势：审核详情跟随手指位移；未达阈值回弹�
 
   // 跟手位移
   page.onDetailTouchStart({ touches: [{ clientX: 20, clientY: 200 }], timeStamp: 1000 })
+  // iOS / page-container 可能在手指松开前触发 beforeleave，活动手势仍由 touchend 判定。
+  page.onDetailBeforeLeave()
+  assert.equal(page.data.detailVisible, true)
+  assert.equal(page.data.containerVisible, true)
   page.onDetailTouchMove({ touches: [{ clientX: 70, clientY: 202 }], timeStamp: 1200 })
   assert.equal(page.data.detailOffset, 50)
   assert.equal(page.data.detailTransition, false)
+  page.onDetailBeforeLeave()
+  assert.equal(page.data.detailVisible, true)
+  assert.equal(page.data.detailOffset, 50)
 
   // 未达阈值：回弹复位
   page.onDetailTouchEnd({ changedTouches: [{ clientX: 70, clientY: 202 }], timeStamp: 1300 })
@@ -2077,6 +2115,9 @@ test('右滑返回手势：审核详情跟随手指位移；未达阈值回弹�
   // 达到距离阈值：关闭审核详情，停留在审核列表并保留筛选 / 页码 / 数据
   page.onDetailTouchStart({ touches: [{ clientX: 20, clientY: 200 }], timeStamp: 2000 })
   page.onDetailTouchMove({ touches: [{ clientX: 170, clientY: 200 }], timeStamp: 2200 })
+  assert.equal(page.data.detailOffset, 150)
+  page.onDetailBeforeLeave()
+  assert.equal(page.data.detailVisible, true, '到达组件离场事件时仍由手指控制，等待 touchend 判定')
   assert.equal(page.data.detailOffset, 150)
   page.onDetailTouchEnd({ changedTouches: [{ clientX: 170, clientY: 200 }], timeStamp: 2300 })
   assert.equal(page.data.detailVisible, false)

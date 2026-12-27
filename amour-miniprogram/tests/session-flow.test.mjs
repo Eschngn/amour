@@ -465,3 +465,26 @@ test('状态确认中不抢先改道；已绑定空间的用户留在首页（�
   assert.equal(resolveEntryLandingRoute(SESSION_STATUS.LOADING), '')
   assert.equal(resolveEntryLandingRoute(SESSION_STATUS.AUTHENTICATED_WITH_SPACE), '')
 })
+
+test('恋爱广场开关关闭时：冷启动入口页改落「我的」，纯规则落点保持不变', async () => {
+  const { resolveGuardedRedirect } = await import('../miniprogram/utils/access-control.js')
+  const plazaSwitch = (await import('../miniprogram/utils/plaza-switch.js')).default
+  try {
+    plazaSwitch.setPlazaSwitchEnabledForTests(false)
+    for (const status of [
+      SESSION_STATUS.UNAUTHENTICATED,
+      SESSION_STATUS.AUTHENTICATED_WITHOUT_SPACE,
+      SESSION_STATUS.ERROR,
+    ]) {
+      assert.equal(
+        resolveGuardedRedirect(status, { route: LAUNCH_ENTRY_ROUTE }).url,
+        '/pages/profile/profile',
+        status,
+      )
+    }
+    // resolveEntryLandingRoute 是纯规则，不感知开关，仍返回恋爱广场。
+    assert.equal(resolveEntryLandingRoute(SESSION_STATUS.UNAUTHENTICATED), '/pages/plaza/index')
+  } finally {
+    plazaSwitch.setPlazaSwitchEnabledForTests(true)
+  }
+})

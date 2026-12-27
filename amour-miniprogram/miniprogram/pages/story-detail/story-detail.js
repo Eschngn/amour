@@ -1,5 +1,6 @@
 const { post } = require('../../utils/request')
 const { hasFrontendQueryPermission } = require('../../utils/auth')
+const { resolvePublicFallbackRoute } = require('../../utils/plaza-switch')
 const { withPageViewTracking } = require('../../utils/page-view-lifecycle')
 const { guardPageReady } = require('../../utils/access-control')
 const {
@@ -81,7 +82,8 @@ Page(withPageViewTracking({
     const allowed = await guardPageReady('pages/story-detail/story-detail')
     if (!allowed || this.pageUnloaded) return
     if (!hasFrontendQueryPermission('story')) {
-      wx.reLaunch({ url: '/pages/plaza/index' })
+      // 权限缺失回到公开兜底落点（默认广场，开关关闭时落「我的」）。
+      wx.reLaunch({ url: resolvePublicFallbackRoute() })
       return
     }
     const id = Number(options.id)

@@ -16,6 +16,8 @@ export const ADMIN_PERMISSIONS = Object.freeze({
   SPACE_QUERY: 'admin:space:query',
   SPACE_RESTORE: 'admin:space:restore',
   SPACE_PLAZA_ORDER: 'admin:space:plaza-order',
+  // 恋爱广场总开关写权限：仅用于按钮显隐，真正的授权边界在服务端 AdminPermissionInterceptor。
+  SPACE_PLAZA_SWITCH: 'admin:space:plaza-switch',
   SPACE_REVIEW_QUERY: 'admin:space-review:query',
   SPACE_REVIEW_PROCESS: 'admin:space-review:process',
   CONTENT_QUERY: 'admin:content:query',

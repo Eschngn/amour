@@ -30,6 +30,7 @@ import com.chengliuxiang.amour.common.model.snapshot.AnniversaryPublicSnapshot;
 import com.chengliuxiang.amour.common.model.snapshot.PhotoPublicSnapshot;
 import com.chengliuxiang.amour.common.model.snapshot.SpacePublicSnapshot;
 import com.chengliuxiang.amour.common.model.snapshot.StoryPublicSnapshot;
+import com.chengliuxiang.amour.common.service.PlazaSwitchService;
 import com.chengliuxiang.amour.common.utils.JsonUtil;
 import com.chengliuxiang.amour.common.utils.PhotoImages;
 import com.chengliuxiang.amour.common.utils.Response;
@@ -116,9 +117,21 @@ public class GalleryServiceImpl implements GalleryService {
     /** 历史公开空间兼容读取时补齐相册分类名，仅按空间批量查询。 */
     @Resource
     private PhotoCategoryMapper photoCategoryMapper;
+    @Resource
+    private PlazaSwitchService plazaSwitchService;
+
+    /**
+     * 恋爱广场总开关关闭时统一拒绝公开读取，避免继续下发广场数据。
+     */
+    private void ensurePlazaOpen() {
+        if (!plazaSwitchService.isPlazaEnabled()) {
+            throw new BizException(ResponseCodeEnum.PLAZA_CLOSED);
+        }
+    }
 
     @Override
     public Response<PageResult<GallerySpaceCardVO>> pagePublicSpaces(GallerySpacePageQueryReqVO reqVO) {
+        ensurePlazaOpen();
         long current = normalizeCurrent(reqVO == null ? null : reqVO.getCurrent());
         long size = normalizeSize(reqVO == null ? null : reqVO.getSize());
 
@@ -166,6 +179,7 @@ public class GalleryServiceImpl implements GalleryService {
 
     @Override
     public Response<GallerySpaceDetailVO> getPublicSpaceDetail(GallerySpaceDetailReqVO reqVO) {
+        ensurePlazaOpen();
         if (reqVO == null || reqVO.getSpaceId() == null) {
             throw new BizException(ResponseCodeEnum.PARAM_NOT_VALID);
         }
@@ -216,6 +230,7 @@ public class GalleryServiceImpl implements GalleryService {
 
     @Override
     public Response<GalleryStoryDetailVO> getPublicStoryDetail(GalleryPublicStoryDetailReqVO reqVO) {
+        ensurePlazaOpen();
         if (reqVO == null || reqVO.getSpaceId() == null || reqVO.getStoryId() == null) {
             throw new BizException(ResponseCodeEnum.PARAM_NOT_VALID);
         }

@@ -64,6 +64,7 @@ globalThis.getCurrentPages = () => currentPages
 const auth = await import('../miniprogram/utils/auth.js')
 const sessionState = await import('../miniprogram/utils/session-state.js')
 const accessControl = await import('../miniprogram/utils/access-control.js')
+const plazaSwitch = (await import('../miniprogram/utils/plaza-switch.js')).default
 const { SESSION_STATUS } = await import('../miniprogram/utils/session-constants.js')
 
 const flushAll = async () => {
@@ -111,6 +112,8 @@ test.beforeEach(() => {
   toasts.length = 0
   handlers.clear()
   currentPages = [{ route: 'pages/index/index' }]
+  // 每个用例都从「开关开启」起步，避免上一例留下的关闭状态污染落点断言。
+  plazaSwitch.setPlazaSwitchEnabledForTests(true)
 })
 
 // ============================ 未登录 ============================
@@ -124,6 +127,23 @@ test('未登录进入小程序入口页（情侣空间首页）：静默改道�
   assert.equal(last.type, 'reLaunch', '必须用 reLaunch 清空页面栈')
   assert.equal(last.url, '/pages/plaza/index', '入口页应安静落到公开的恋爱广场')
   assert.equal(toasts.length, 0, `冷启动不得弹任何提示，实际：${toasts.join(' / ')}`)
+})
+
+test('恋爱广场开关关闭时：入口页守卫等待开关结果并改道「我的」模块', async () => {
+  setUnauthenticated()
+  handlers.set('/gallery/switch', options => options.success(ok({ enabled: false })))
+  plazaSwitch.invalidatePlazaSwitchCache()
+  try {
+    const allowed = await accessControl.guardPageReady('pages/index/index')
+    assert.equal(allowed, false)
+    const last = navigations[navigations.length - 1]
+    assert.equal(last.type, 'reLaunch')
+    assert.equal(last.url, '/pages/profile/profile')
+    assert.equal(toasts.length, 0)
+  } finally {
+    handlers.delete('/gallery/switch')
+    plazaSwitch.setPlazaSwitchEnabledForTests(true)
+  }
 })
 
 test('未登录访问故事页：同样被拦截（分享 / 深链入口受控）', async () => {
@@ -221,6 +241,39 @@ test('已有情侣空间时受限页面全部放行', async () => {
     const allowed = await accessControl.guardPageReady(route)
     assert.equal(allowed, true, route)
     assert.equal(navigations.length, 0, route)
+  }
+})
+
+// ============================ 恋爱广场开关口径 ============================
+
+test('已登录且有情侣空间：开关关闭时冷启动改落「我的」', async () => {
+  await setWithSpace()
+  handlers.set('/gallery/switch', options => options.success(ok({ enabled: false })))
+  plazaSwitch.invalidatePlazaSwitchCache()
+  try {
+    const allowed = await accessControl.guardPageReady('pages/index/index')
+    assert.equal(allowed, false, '开关关闭时入口页不得放行')
+    const last = navigations[navigations.length - 1]
+    assert.equal(last.type, 'reLaunch', '必须用 reLaunch 清空页面栈')
+    assert.equal(last.url, '/pages/profile/profile')
+    assert.equal(toasts.length, 0, '冷启动改道不得弹任何提示')
+  } finally {
+    handlers.delete('/gallery/switch')
+    plazaSwitch.setPlazaSwitchEnabledForTests(true)
+  }
+})
+
+test('已登录且有情侣空间：开关开启时仍停在情侣空间首页（既有行为不变）', async () => {
+  await setWithSpace()
+  handlers.set('/gallery/switch', options => options.success(ok({ enabled: true })))
+  plazaSwitch.invalidatePlazaSwitchCache()
+  try {
+    const allowed = await accessControl.guardPageReady('pages/index/index')
+    assert.equal(allowed, true)
+    assert.equal(navigations.length, 0)
+  } finally {
+    handlers.delete('/gallery/switch')
+    plazaSwitch.setPlazaSwitchEnabledForTests(true)
   }
 })
 
@@ -470,4 +523,39 @@ test('全局守卫：loading 状态不触发跳转', async () => {
   const last = navigations[navigations.length - 1]
   assert.ok(last && last.url === '/pages/plaza/index', `实际跳转：${last && last.url}`)
   assert.equal(toasts.length, 0)
+})
+
+test('全局守卫：开关关闭时历史栈恢复到广场页会改落「我的」', async () => {
+  await setWithSpace()
+  currentPages = [{ route: 'pages/plaza-detail/index' }]
+  navigations.length = 0
+  plazaSwitch.setPlazaSwitchEnabledForTests(false)
+
+  const unsubscribe = accessControl.bindSessionNavigationGuard()
+  try {
+    await sessionState.refreshSpaceStatus({ force: true, reason: 'test:plaza-closed' })
+  } finally {
+    unsubscribe()
+    plazaSwitch.setPlazaSwitchEnabledForTests(true)
+  }
+
+  const last = navigations[navigations.length - 1]
+  assert.ok(last, '应发起跳转')
+  assert.equal(last.type, 'reLaunch')
+  assert.equal(last.url, '/pages/profile/profile', '关闭后不得停留在广场页')
+  assert.equal(toasts.length, 0)
+})
+
+test('全局守卫：开关开启时广场页停留期间的会话变化照旧不跳转', async () => {
+  await setWithSpace()
+  currentPages = [{ route: 'pages/plaza-detail/index' }]
+  navigations.length = 0
+
+  const unsubscribe = accessControl.bindSessionNavigationGuard()
+  try {
+    await sessionState.refreshSpaceStatus({ force: true, reason: 'test:plaza-open' })
+  } finally {
+    unsubscribe()
+  }
+  assert.equal(navigations.length, 0)
 })

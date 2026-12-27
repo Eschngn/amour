@@ -148,6 +148,8 @@ public enum ResponseCodeEnum implements BaseExceptionInterface {
     SPACE_PLAZA_ORDER_INVALID("20114", "广场排序值必须是 0-999999 的整数"),
     SPACE_PLAZA_ORDER_TARGET_CHANGED("20115", "部分空间已不再公开或状态已变化，请刷新后重试"),
     OPERATION_LOG_NOT_EXIST("20116", "操作日志不存在"),
+    PLAZA_CLOSED("20117", "恋爱广场已关闭"),
+    PLAZA_SWITCH_READONLY("20118", "恋爱广场开关由管理台的开关按钮统一维护，请勿在平台配置中编辑"),
 
     ;
 

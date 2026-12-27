@@ -114,10 +114,20 @@
         </view>
 </template>
 
-<view class="page-stage">
+<view wx:if="{{!nativeDetail}}" class="page-stage">
   <!-- 列表层常驻：打开详情期间不卸载，返回后滚动位置、筛选条件、分页与已加载数据保持不变 -->
   <view class="page-layer page-layer--list">
-    <scroll-view class="page-scroll" scroll-y bounces="{{false}}" type="list" enhanced show-scrollbar="false">
+    <scroll-view
+      class="page-scroll"
+      scroll-y
+      bounces="{{false}}"
+      type="list"
+      enhanced
+      show-scrollbar="false"
+      scroll-top="{{listScrollTop}}"
+      scroll-with-animation="{{false}}"
+      bindscroll="onListScroll"
+    >
       <view class="admin-page admin-log">
         <view class="admin-header">
           <text class="admin-eyebrow">ADMIN CONSOLE</text>
@@ -312,23 +322,45 @@
     </scroll-view>
   </view>
 
+</view>
+
+<!-- 详情作为页面容器内的假页：右滑手势 / 安卓返回键 / navigateBack 由客户端接管并滑出详情，
+     只关闭详情回到日志列表，不弹出整页；容器内详情层使用捕获阶段触摸事件实现跟手位移、回弹与滑出过渡 -->
+<page-container
+  wx:if="{{!nativeDetail}}"
+  show="{{containerVisible}}"
+  overlay="{{false}}"
+  position="right"
+  duration="{{240}}"
+  custom-style="{{containerStyle}}"
+  bind:beforeleave="onDetailBeforeLeave"
+  bind:afterleave="onDetailAfterLeave"
+>
   <!-- 详情层：捕获阶段绑定触摸事件，跟手右滑驱动位移，松手按阈值完成返回或回弹 -->
   <view
     wx:if="{{pageReady && (detailVisible || detailClosing)}}"
-    class="page-layer page-layer--detail {{detailClosing ? 'is-leaving' : (detailEntered ? '' : 'is-entering')}} {{detailTransition || !detailDragging ? 'is-swipe-transition' : ''}}"
+    class="page-layer page-layer--detail {{detailClosing ? 'is-leaving' : ''}} {{detailTransition || !detailDragging ? 'is-swipe-transition' : ''}}"
     style="transform: translateX({{detailOffset}}px);"
     capture-bind:touchstart="onDetailTouchStart"
     capture-bind:touchmove="onDetailTouchMove"
     capture-bind:touchend="onDetailTouchEnd"
     capture-bind:touchcancel="onDetailTouchCancel"
   >
-    <scroll-view class="page-scroll" scroll-y bounces="{{false}}" type="list" enhanced show-scrollbar="false">
-      <view class="admin-page admin-log">
-        <template
-          is="operation-log-detail-view"
-          data="{{detail: detailClosing ? detailClosingView.detail : detail, detailLoading: detailClosing ? detailClosingView.detailLoading : detailLoading, detailError: detailClosing ? detailClosingView.detailError : detailError, bodyNotice: bodyNotice, emptyDetailText: emptyDetailText}}"
-        />
-      </view>
-    </scroll-view>
+    <template is="detail-scroll" data="{{detail: detailClosing ? detailClosingView.detail : detail, detailLoading: detailClosing ? detailClosingView.detailLoading : detailLoading, detailError: detailClosing ? detailClosingView.detailError : detailError, bodyNotice: bodyNotice, emptyDetailText: emptyDetailText}}" />
   </view>
+</page-container>
+
+<template name="detail-scroll">
+  <scroll-view class="page-scroll" scroll-y bounces="{{false}}" type="list" enhanced show-scrollbar="false">
+    <view class="admin-page admin-log">
+      <template
+        is="operation-log-detail-view"
+        data="{{detail, detailLoading, detailError, bodyNotice, emptyDetailText}}"
+      />
+    </view>
+  </scroll-view>
+</template>
+
+<view wx:if="{{nativeDetail && pageReady}}" class="page-stage">
+  <template is="detail-scroll" data="{{detail, detailLoading, detailError, bodyNotice, emptyDetailText}}" />
 </view>

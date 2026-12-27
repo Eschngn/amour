@@ -8,6 +8,7 @@ const { post } = require('../../utils/request')
 const { withComponentPageViewTracking } = require('../../utils/page-view-lifecycle')
 const sessionState = require('../../utils/session-state')
 const { SESSION_STATUS } = require('../../utils/session-constants')
+const { resolvePublicFallbackRoute } = require('../../utils/plaza-switch')
 const { isWaitingForPartner, deriveHasSpace } = require('../../utils/session-rules')
 const { openSpaceSetup, openSpaceStudio, navigateWithGuard } = require('../../utils/access-control')
 const { ADMIN_ENTRIES, findAdminEntry, hasAdminAccess } = require('../../utils/admin-access')
@@ -438,7 +439,7 @@ Component(withComponentPageViewTracking({
       // 重建页面栈：退出后不能通过返回键回到情侣空间相关页面。
       wx.reLaunch({
         url: '/pages/profile/profile',
-        fail: () => wx.reLaunch({ url: '/pages/plaza/index' }),
+        fail: () => wx.reLaunch({ url: resolvePublicFallbackRoute() }),
       })
     },
 

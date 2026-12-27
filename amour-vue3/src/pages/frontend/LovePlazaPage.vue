@@ -1,7 +1,28 @@
 <template>
   <CouplePageScaffold>
     <main class="relative z-10">
-      <div class="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-12 lg:px-8 lg:py-16">
+      <div v-if="plazaClosed" class="mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-24 lg:px-8">
+        <section
+          class="rounded-[1.75rem] border border-dashed border-rose-200 bg-white/55 px-6 py-16 text-center sm:py-20"
+          aria-labelledby="plaza-closed-heading"
+        >
+          <div class="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-rose-50 text-3xl text-rose-300" aria-hidden="true">♡</div>
+          <h1 id="plaza-closed-heading" class="mt-5 font-display text-xl font-semibold text-rose-900">恋爱广场已关闭</h1>
+          <p class="mx-auto mt-2 max-w-md text-sm leading-6 text-rose-700/55">
+            恋爱广场模块暂时下线，公开内容暂停浏览，感谢你的理解。
+          </p>
+          <div class="mt-5 flex flex-wrap justify-center gap-2">
+            <RouterLink
+              :to="frontendLoggedIn ? '/space/setup' : '/login'"
+              class="rounded-full bg-rose-500 px-4 py-2 text-xs font-semibold text-white transition hover:bg-rose-600"
+            >
+              {{ frontendLoggedIn ? '创建或绑定情侣空间' : '去登录' }}
+            </RouterLink>
+          </div>
+        </section>
+      </div>
+
+      <div v-else class="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-12 lg:px-8 lg:py-16">
         <!--
           顶部提示区：按“访客 / 已登录无空间 / 空间不可用”三种身份各展示一条，
           同一时刻只出现一条，避免堆叠挤压首屏。
@@ -267,6 +288,7 @@ import { useRoute } from 'vue-router'
 import CouplePageScaffold from '@/components/frontend/CouplePageScaffold.vue'
 import PublicSpaceCard from '@/components/frontend/PublicSpaceCard.vue'
 import { fetchPublicSpaces } from '@/api/gallery'
+import { ensurePlazaSwitch } from '@/utils/plazaSwitch'
 import { frontendLoggedIn } from '@/utils/auth'
 import { useFrontendSpace } from '@/composables/useFrontendSpace'
 import {
@@ -414,6 +436,9 @@ const unavailablePrompt = computed(() => {
 
 const PAGE_SIZE = 9
 
+/** 总开关关闭时整页展示关闭态；独立控制，不进入列表分页状态机。 */
+const plazaClosed = ref(false)
+
 const spaces = ref([])
 const loading = ref(true)
 const loadingMore = ref(false)
@@ -510,6 +535,14 @@ function spaceLink(space) {
  * 时保留已拿到的内容，滚动位置按实际高度尽力还原，不会卡住页面。
  */
 async function init() {
+  // 先确认恋爱广场总开关：关闭时直接渲染关闭态，不发起任何列表请求。
+  const enabled = await ensurePlazaSwitch()
+  if (!enabled) {
+    plazaClosed.value = true
+    loading.value = false
+    return
+  }
+
   const pending = savedListView.value
   const restorePages = sanitizePlazaPageCount(pending?.data?.loadedPages)
   const restoreScrollY = pending?.scrollY || 0

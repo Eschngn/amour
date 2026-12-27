@@ -15,6 +15,9 @@ import assert from 'node:assert/strict'
  */
 
 const requests = []
+/** 单独记录开关请求，不占用列表请求的序号与计数断言。 */
+const switchRequests = []
+let switchEnabled = true
 let responseHandler = null
 const toasts = []
 const navigations = []
@@ -26,6 +29,14 @@ globalThis.wx = {
   setStorageSync() {},
   removeStorageSync() {},
   request(options) {
+    if (String(options && options.url || '').indexOf('/gallery/switch') !== -1) {
+      switchRequests.push(options)
+      options.success({
+        statusCode: 200,
+        data: { success: true, data: { enabled: switchEnabled } },
+      })
+      return
+    }
     requests.push(options)
     if (responseHandler) responseHandler(options, requests.length)
   },
@@ -52,6 +63,8 @@ globalThis.Page = (options) => {
 
 const { PLAZA_PAGE_SIZE } = await import('../miniprogram/api/plaza.ts')
 await import('../miniprogram/pages/plaza/index.ts')
+const plazaSwitchModule = await import('../miniprogram/utils/plaza-switch.js')
+const { invalidatePlazaSwitchCache } = plazaSwitchModule.default
 
 /** 创建一个最小页面实例：setData 支持简单键与 a.b 路径。 */
 function createPage() {
@@ -103,6 +116,9 @@ function pageBody(ids, total, current = 1) {
 
 test.beforeEach(() => {
   requests.length = 0
+  switchRequests.length = 0
+  switchEnabled = true
+  invalidatePlazaSwitchCache()
   toasts.length = 0
   navigations.length = 0
   responseHandler = null
@@ -300,7 +316,7 @@ test('页面卸载后忽略在途响应，不再 setData', async () => {
     release = () => options.success(pageBody([1], 1))
   }
   const page = createPage()
-  page.onLoad()
+  await page.onLoad()
   page.onUnload()
   const snapshot = JSON.parse(JSON.stringify(page.data))
   release()
@@ -391,4 +407,31 @@ test('从详情返回刷新失败：保留卡片与分页状态，不展示错�
   assert.equal(page.data.loadError, '')
   assert.equal(page.data.loadMoreError, '')
   assert.equal(page.data.refreshing, false)
+})
+
+test('开关默认开启时行为不变：正常请求列表并展示卡片', async () => {
+  switchEnabled = true
+  responseHandler = options => options.success(pageBody([7, 8], 2))
+  const page = createPage()
+  page.onLoad()
+  await flush()
+
+  assert.equal(navigations.length, 0)
+  assert.equal(requests.length, 1)
+  assert.equal(requests[0].url.endsWith('/gallery/spaces'), true)
+  assert.deepEqual(page.data.cards.map(item => item.spaceId), ['7', '8'])
+  assert.equal(page.data.status, 'ready')
+})
+
+test('开关关闭时不请求列表，直接改道「我的」模块', async () => {
+  switchEnabled = false
+  responseHandler = options => options.success(pageBody([1], 1))
+  const page = createPage()
+  await page.onLoad()
+  await flush()
+
+  assert.equal(page.data.cards.length, 0)
+  assert.equal(requests.length, 0, '关闭时不得发起 /gallery/spaces 列表请求')
+  assert.equal(switchRequests.length, 1)
+  assert.equal(navigations[navigations.length - 1], '/pages/profile/profile')
 })

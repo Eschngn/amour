@@ -41,7 +41,7 @@
         </p>
         <div class="mt-5 flex flex-wrap justify-center gap-2">
           <RouterLink to="/space/setup" class="btn-primary">去空间设置</RouterLink>
-          <RouterLink to="/plaza" class="btn-secondary">返回恋爱广场</RouterLink>
+          <RouterLink v-if="plazaEnabled" to="/plaza" class="btn-secondary">返回恋爱广场</RouterLink>
         </div>
       </section>
 
@@ -190,6 +190,7 @@ import SpaceSaveToast from '@/components/frontend/space-studio/SpaceSaveToast.vu
 import { useFrontendSpace } from '@/composables/useFrontendSpace'
 import { hasFrontendQueryPermission } from '@/utils/auth'
 import { canEditSpaceContent, SPACE_STATUS } from '@/utils/spaceState'
+import { plazaEnabled } from '@/utils/plazaSwitch'
 import { confirmDiscardChanges } from '@/utils/unsavedChanges'
 import { SAVE_FEEDBACK_KIND } from '@/utils/saveFeedback'
 import {

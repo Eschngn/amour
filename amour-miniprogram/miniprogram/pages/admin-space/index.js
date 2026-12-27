@@ -1,28 +1,36 @@
 /**
- * 管理控制台 · 空间管理（只读）。
+ * 管理控制台 · 空间管理（查询 + 恋爱广场开关一个写操作）。
  *
  * - onLoad 保留 guardPageReady('pages/admin-space/index', { silent: true })，不放行不发请求；
  * - 两个只读视图：空间列表（默认） / 已销毁空间（留档），用页面内分段按钮切换；
- * - 空间详情与留档详情均为同页子视图，不新增路由；
- * - 只调用 t2 封装的 Web 同源查询接口（/admin/space/list、/admin/space/detail、
+ * - iOS 在页面栈中打开空间详情和留档详情，其余端在列表上方显示详情；
+ *   返回时保留列表视图和滚动位置；
+ * - 调用 t2 封装的 Web 同源查询接口（/admin/space/list、/admin/space/detail、
  *   /admin/space/archive/list、/admin/space/archive/detail）；
+ * - 本页唯一写操作：调整恋爱广场模块总开关（/admin/space/plaza-switch/query|update）；
  * - 明确不提供人工恢复（/admin/space/restore、/admin/space/archive/restore）与
- *   广场排序（/admin/space/plaza-order/*）等写操作；
+ *   广场排序（/admin/space/plaza-order/*）等其它写操作，这些仍需在 Web 端完成；
  * - 页面内状态变量 + 单请求序号丢弃过期响应，刷新保持当前筛选，切换视图按需加载。
  */
 const { guardPageReady } = require('../../utils/access-control')
 const { PROFILE_ROUTE } = require('../../utils/session-constants')
+const { invalidatePlazaSwitchCache } = require('../../utils/plaza-switch')
 const {
   fetchAdminSpacePage,
   fetchAdminSpaceDetail,
   fetchAdminSpaceArchivePage,
   fetchAdminSpaceArchiveDetail,
+  fetchAdminPlazaSwitch,
+  updateAdminPlazaSwitch,
 } = require('../../api/admin-space')
 const { formatAdminText, describeAdminError, ADMIN_PAGE_COPY } = require('../../utils/admin-format')
 const {
   DETAIL_SWIPE_DURATION,
   DETAIL_SWIPE_LOCK_SLOP,
   getWindowWidth,
+  getDetailContainerStyle,
+  openNativeDetail,
+  closeNativeDetail,
   readSwipeTouch,
   hasSwipeEventTime,
   readSwipeEventTime,
@@ -542,6 +550,13 @@ Page({
       loadFailed: ADMIN_PAGE_COPY.loadFailed,
     },
 
+    /* -------------------- 恋爱广场开关（本页唯一写操作） -------------------- */
+    plazaSwitchEnabled: true,
+    plazaSwitchLoaded: false,
+    plazaSwitchLoading: false,
+    plazaSwitchSaving: false,
+    plazaSwitchError: '',
+
     /* -------------------- 空间列表 -------------------- */
     spaceQuery: { keyword: '', status: null, visibility: null },
     statusIndex: 0,
@@ -557,8 +572,13 @@ Page({
     spaceHasPrev: false,
     spaceHasNext: false,
     spaceCanLoadMore: false,
+    /* 列表滚动位置：进入详情前记录，返回后由 scroll-top 对齐恢复。 */
+    listScrollTop: 0,
 
     /* -------------------- 详情页面容器（空间 / 留档详情共用） -------------------- */
+    nativeDetail: false,
+    containerVisible: false,
+    containerStyle: '',
     /* -------------------- 空间详情（同页子视图） -------------------- */
     detailVisible: false,
     detailClosing: false,
@@ -566,7 +586,6 @@ Page({
     detailOffset: 0,
     detailTransition: false,
     detailDragging: false,
-    detailEntered: false,
     detailLoading: false,
     detailError: '',
     detail: null,
@@ -595,14 +614,17 @@ Page({
     archiveDetailOffset: 0,
     archiveDetailTransition: false,
     archiveDetailDragging: false,
-    archiveDetailEntered: false,
     archiveDetailLoading: false,
     archiveDetailError: '',
     archiveDetail: null,
     archiveDetailId: null,
   },
 
-  onLoad() {
+  onLoad(options) {
+    const detailId = options?.detailId
+    this._nativeDetailId = typeof detailId === 'string' && detailId.trim() ? detailId : null
+    this._nativeArchive = options?.view === 'archives'
+    this._switchSeq = 0
     this._spaceSeq = 0
     this._detailSeq = 0
     this._archiveSeq = 0
@@ -614,11 +636,20 @@ Page({
     this._archiveDetailSwipe = null
     this._archiveDetailSwipeTimer = null
     this._ready = false
-    this.setData({ pageReady: false })
+    this._listScrollTop = 0
+    this._savedDetailScrollTop = 0
+    this.setData({
+      pageReady: false,
+      nativeDetail: this._nativeDetailId !== null,
+      view: this._nativeArchive ? 'archives' : 'spaces',
+      containerStyle: getDetailContainerStyle(),
+    })
     return this._bootstrap()
   },
 
   onUnload() {
+    this._detailSeq += 1
+    this._archiveDetailSeq += 1
     this._clearDetailCloseTimer()
     this._clearArchiveDetailCloseTimer()
     this._clearDetailSwipeTimer('space')
@@ -635,13 +666,100 @@ Page({
     if (!allowed) return
     this._ready = true
     this.setData({ pageReady: true })
-    this.loadSpaces()
+    if (this.data.nativeDetail) {
+      return this._nativeArchive
+        ? this.openArchiveDetail(this._nativeDetailId)
+        : this.openSpaceDetail(this._nativeDetailId)
+    }
+    this.loadPlazaSwitch()
+    if (this.data.view === 'archives') this.loadArchives()
+    else this.loadSpaces()
+  },
+
+  /* ============================ 恋爱广场开关 ============================ */
+
+  /** 加载恋爱广场开关；独立序号丢弃过期响应。 */
+  async loadPlazaSwitch() {
+    const requestId = (this._switchSeq || 0) + 1
+    this._switchSeq = requestId
+    this.setData({ plazaSwitchLoading: true, plazaSwitchError: '' })
+    try {
+      const result = await fetchAdminPlazaSwitch()
+      if (requestId !== this._switchSeq) return
+      const data = result && typeof result === 'object' ? result : {}
+      this.setData({
+        plazaSwitchEnabled: data.enabled !== false,
+        plazaSwitchLoaded: true,
+        plazaSwitchLoading: false,
+        plazaSwitchError: '',
+      })
+    } catch (error) {
+      if (requestId !== this._switchSeq) return
+      this.setData({
+        plazaSwitchLoading: false,
+        plazaSwitchError: describeAdminError(error, '恋爱广场开关加载失败'),
+      })
+    }
+  },
+
+  /** 切换恋爱广场开关：先确认影响范围，确认后才调用写接口，成功后刷新状态。 */
+  onTogglePlazaSwitch() {
+    if (!this._ready) return
+    if (this.data.plazaSwitchLoading || this.data.plazaSwitchSaving) return
+    const nextEnabled = !this.data.plazaSwitchEnabled
+    const actionText = nextEnabled ? '开启广场' : '关闭广场'
+    wx.showModal({
+      title: actionText,
+      content: nextEnabled
+        ? '开启后，Web 端与小程序端会恢复恋爱广场入口与公开访问。'
+        : '关闭后，Web 端进入会跳转登录页、小程序端进入会落在「我的」，两端入口同时隐藏，公开接口会拒绝访问，已公开内容暂停展示。',
+      confirmText: nextEnabled ? '确认开启' : '确认关闭',
+      confirmColor: '#b85060',
+      success: (result) => {
+        if (result && result.confirm) this._submitPlazaSwitch(nextEnabled)
+      },
+    })
+  },
+
+  async _submitPlazaSwitch(nextEnabled) {
+    if (this.data.plazaSwitchSaving) return
+    this.setData({ plazaSwitchSaving: true, plazaSwitchError: '' })
+    try {
+      const result = await updateAdminPlazaSwitch(nextEnabled)
+      const data = result && typeof result === 'object' ? result : {}
+      this.setData({
+        plazaSwitchEnabled: data.enabled !== false,
+        plazaSwitchLoaded: true,
+        plazaSwitchSaving: false,
+        plazaSwitchError: '',
+      })
+      // 两端共用同一开关：写成功后立即作废小程序内的 60 秒缓存，
+      // 避免底部 Tab 与广场页在本机还按旧值渲染到下一次自然过期。
+      invalidatePlazaSwitchCache()
+      wx.showToast({
+        title: nextEnabled ? '恋爱广场已开启' : '恋爱广场已关闭',
+        icon: 'success',
+      })
+      // 写操作成功后重新读取开关状态，以服务端结果为准。
+      this.loadPlazaSwitch()
+    } catch (error) {
+      const message = describeAdminError(error, '恋爱广场开关保存失败')
+      this.setData({
+        plazaSwitchSaving: false,
+        plazaSwitchError: message,
+      })
+      wx.showToast({ title: message, icon: 'none' })
+    }
   },
 
   /* ============================ 返回层级 ============================ */
 
   /** 导航栏返回：详情子视图打开时先回到当前菜单列表，列表态才退出页面栈。 */
   onNavBack() {
+    if (this.data.nativeDetail) {
+      closeNativeDetail(this, `/${PAGE_ROUTE}?view=${this.data.view}`)
+      return
+    }
     if (this.data.detailVisible) {
       this.onCloseSpaceDetail()
       return
@@ -667,6 +785,61 @@ Page({
     wx.reLaunch({ url: PROFILE_ROUTE })
   },
 
+  /**
+   * 活动中的触摸手势由 touchend 按自定义阈值收尾，不能被 page-container 抢先关闭。
+   * 安卓返回键 / navigateBack 等没有活动触摸的系统返回仍逐级关闭当前详情。
+   */
+  onDetailBeforeLeave() {
+    if (this._spaceDetailSwipe || this._archiveDetailSwipe) return
+    if (this.data.detailVisible) {
+      this._beginCloseSpaceDetail(0)
+      return
+    }
+    if (this.data.archiveDetailVisible) {
+      this._beginCloseArchiveDetail(0)
+    }
+  },
+
+  /** page-container 离场动画结束：收尾关闭态，避免容器残留。 */
+  onDetailAfterLeave() {
+    if (this.data.detailVisible || this.data.archiveDetailVisible) return
+    if (this.data.detailClosing) {
+      this._finishSpaceDetailClose()
+      return
+    }
+    if (this.data.archiveDetailClosing) {
+      this._finishArchiveDetailClose()
+      return
+    }
+    this._finishSpaceDetailClose()
+  },
+
+  /* ============================ 上一级列表位置 ============================ */
+
+  /** 列表 scroll-view 滚动时记录停留位置，供进入详情后再返回时恢复。 */
+  onListScroll(event) {
+    const top = event && event.detail ? Number(event.detail.scrollTop) : NaN
+    if (Number.isFinite(top) && top >= 0) this._listScrollTop = top
+  },
+
+  /** 进入详情前记住上一级列表的滚动位置（筛选、页码与已加载数据随页面保留）。 */
+  _captureListPosition() {
+    const tracked = Number(this._listScrollTop)
+    const fallback = Number(this.data.listScrollTop)
+    const top = Number.isFinite(tracked) && tracked >= 0
+      ? tracked
+      : (Number.isFinite(fallback) && fallback >= 0 ? fallback : 0)
+    this._savedDetailScrollTop = top
+  },
+
+  /** 返回上一级后显式对齐列表滚动位置，避免容器进出导致滚动位置丢失。 */
+  _restoreListPosition() {
+    const saved = Number(this._savedDetailScrollTop)
+    const target = Number.isFinite(saved) && saved >= 0 ? saved : 0
+    if (this.data.listScrollTop === target) return
+    this.setData({ listScrollTop: target })
+  },
+
   /* ============================ 视图切换 ============================ */
 
   onSwitchView(event) {
@@ -676,6 +849,11 @@ Page({
     if (target !== 'spaces' && target !== 'archives') return
     if (!this._ready) return
     if (this.data.view === target) return
+    if (this.data.nativeDetail) {
+      this.getOpenerEventChannel?.()?.emit?.('switchSpaceView', target)
+      closeNativeDetail(this, `/${PAGE_ROUTE}?view=${target}`)
+      return
+    }
     // 切换顶层视图时关闭同页详情子视图，避免详情覆盖新视图。
     this._detailSeq = (this._detailSeq || 0) + 1
     this._archiveDetailSeq = (this._archiveDetailSeq || 0) + 1
@@ -686,6 +864,7 @@ Page({
     this._spaceDetailSwipe = null
     this._archiveDetailSwipe = null
     this.setData({
+      containerVisible: false,
       view: target,
       detailVisible: false,
       detailClosing: false,
@@ -693,7 +872,6 @@ Page({
       detailOffset: 0,
       detailTransition: false,
       detailDragging: false,
-      detailEntered: false,
       detailLoading: false,
       detailError: '',
       detail: null,
@@ -704,7 +882,6 @@ Page({
       archiveDetailOffset: 0,
       archiveDetailTransition: false,
       archiveDetailDragging: false,
-      archiveDetailEntered: false,
       archiveDetailLoading: false,
       archiveDetailError: '',
       archiveDetail: null,
@@ -881,12 +1058,16 @@ Page({
     const dataset = event && event.currentTarget ? event.currentTarget.dataset : null
     const spaceId = dataset ? dataset.spaceId : null
     if (spaceId === undefined || spaceId === null || spaceId === '') return
+    if (openNativeDetail(this, PAGE_ROUTE, `detailId=${encodeURIComponent(spaceId)}`, {
+      switchSpaceView: view => this.onSwitchView({ currentTarget: { dataset: { view } } }),
+    })) return
     this.openSpaceDetail(spaceId)
   },
 
   openSpaceDetail(spaceId) {
     const requestId = (this._detailSeq || 0) + 1
     this._detailSeq = requestId
+    this._captureListPosition()
     this._clearDetailCloseTimer()
     this._clearDetailSwipeTimer('space')
     this._spaceDetailSwipe = null
@@ -894,6 +1075,7 @@ Page({
     this._clearDetailSwipeTimer('archive')
     this._archiveDetailSwipe = null
     this.setData({
+      containerVisible: !this.data.nativeDetail,
       detailVisible: true,
       detailClosing: false,
       detailClosingView: null,
@@ -1014,13 +1196,12 @@ Page({
       distance: 0,
     }
     // 手指按下即清掉残留过渡并进入跟手态；记录 drags 次数，仅本次手势维持无过渡。
-    // detailEntered=true 立即撤掉入场 animation，避免动画期间行内 transform 被覆盖。
+    // 进入动画由 page-container 负责，手势期间位移直接由 translateX 接管。
     const drags = (this[`${config.gestureKey}Drags`] || 0) + 1
     this[`${config.gestureKey}Drags`] = drags
     const patch = {
       [config.draggingKey]: true,
       [config.transitionKey]: false,
-      [kind === 'archive' ? 'archiveDetailEntered' : 'detailEntered']: true,
     }
     if (this.data[config.offsetKey] !== 0) patch[config.offsetKey] = 0
     this.setData(patch)
@@ -1114,10 +1295,14 @@ Page({
   },
 
   /**
-   * 关闭后让旧请求的响应失效；详情内容用离开瞬间的快照继续渲染，
-   * 再从当前位置滑出到屏幕右侧后卸载，避免返回时内容空白闪烁。
+   * 关闭后让旧请求的响应失效；详情内容用离开瞬间的快照继续渲染。
+   * 点击返回 / 导航栏返回交给 page-container 滑出；右滑松手从手指当前位置继续滑出。
    */
   onCloseSpaceDetail() {
+    if (this.data.nativeDetail) {
+      this.onNavBack()
+      return
+    }
     this._beginCloseSpaceDetail(0)
   },
 
@@ -1138,10 +1323,12 @@ Page({
     }
     const width = getWindowWidth()
     const start = Math.max(0, Math.min(Number(startOffset) || 0, width))
-    // 右滑跟手松手完成：详情层从手指当前位置继续滑出；
-    // 其余关闭（返回按钮 / 导航栏返回）从当前位置平滑滑出到屏宽。
+    // 右滑跟手松手完成：详情层从手指当前位置继续滑出，假页容器保持显示；
+    // 其余关闭（返回按钮 / 导航栏返回）交给 page-container 的右侧滑出过渡。
     const swipeClose = start > 0
+    this._restoreListPosition()
     this.setData({
+      containerVisible: swipeClose ? true : false,
       detailVisible: false,
       detailLoading: false,
       detailError: '',
@@ -1150,17 +1337,19 @@ Page({
       detailClosing: true,
       detailClosingView: closingView,
       detailOffset: swipeClose ? start : 0,
-      detailTransition: true,
-      detailDragging: !swipeClose,
+      detailTransition: swipeClose,
+      detailDragging: false,
     }, () => {
+      if (!swipeClose) return
       this.setData({ detailOffset: width })
     })
-    // 离场过渡结束后清掉快照与位移过渡。
+    // 容器离场由 page-container 的 afterleave 收尾；定时器仅作兜底。
+    const cleanupDelay = swipeClose ? DETAIL_LEAVE_DURATION : DETAIL_LEAVE_DURATION + 60
     const timer = setTimeout(() => {
       if (this._detailCloseTimer !== timer) return
       this._detailCloseTimer = null
       this._finishSpaceDetailClose()
-    }, DETAIL_LEAVE_DURATION + 20)
+    }, cleanupDelay)
     this._detailCloseTimer = timer
   },
 
@@ -1168,15 +1357,19 @@ Page({
   _finishSpaceDetailClose() {
     this._clearDetailCloseTimer()
     if (!this.data.detailClosing) {
+      if (this.data.containerVisible && !this.data.archiveDetailVisible) {
+        this.setData({ containerVisible: false })
+      }
       return
     }
+    this._restoreListPosition()
     this.setData({
+      containerVisible: false,
       detailClosing: false,
       detailClosingView: null,
       detailOffset: 0,
       detailTransition: false,
       detailDragging: false,
-      detailEntered: false,
     })
   },
 
@@ -1337,12 +1530,16 @@ Page({
     const dataset = event && event.currentTarget ? event.currentTarget.dataset : null
     const archiveId = dataset ? dataset.archiveId : null
     if (archiveId === undefined || archiveId === null || archiveId === '') return
+    if (openNativeDetail(this, PAGE_ROUTE, `detailId=${encodeURIComponent(archiveId)}&view=archives`, {
+      switchSpaceView: view => this.onSwitchView({ currentTarget: { dataset: { view } } }),
+    })) return
     this.openArchiveDetail(archiveId)
   },
 
   openArchiveDetail(archiveId) {
     const requestId = (this._archiveDetailSeq || 0) + 1
     this._archiveDetailSeq = requestId
+    this._captureListPosition()
     this._clearArchiveDetailCloseTimer()
     this._clearDetailSwipeTimer('archive')
     this._archiveDetailSwipe = null
@@ -1350,7 +1547,7 @@ Page({
     this._clearDetailSwipeTimer('space')
     this._spaceDetailSwipe = null
     this.setData({
-      containerVisible: true,
+      containerVisible: !this.data.nativeDetail,
       archiveDetailVisible: true,
       archiveDetailClosing: false,
       archiveDetailClosingView: null,
@@ -1393,10 +1590,14 @@ Page({
   },
 
   /**
-   * 关闭留档详情：同步清理详情状态并保存快照用于滑出动画，
-   * 再从当前位置滑出到屏幕右侧后卸载详情层。
+   * 关闭留档详情：同步清理详情状态并保存快照用于滑出动画。
+   * 点击返回 / 导航栏返回交给 page-container 滑出；右滑松手从手指当前位置继续滑出。
    */
   onCloseArchiveDetail() {
+    if (this.data.nativeDetail) {
+      this.onNavBack()
+      return
+    }
     this._beginCloseArchiveDetail(0)
   },
 
@@ -1417,10 +1618,12 @@ Page({
     }
     const width = getWindowWidth()
     const start = Math.max(0, Math.min(Number(startOffset) || 0, width))
-    // 右滑跟手松手完成：详情层从手指当前位置继续滑出；
-    // 其余关闭（返回按钮 / 导航栏返回）从当前位置平滑滑出到屏宽。
+    // 右滑跟手松手完成：详情层从手指当前位置继续滑出，假页容器保持显示；
+    // 其余关闭（返回按钮 / 导航栏返回）交给 page-container 的右侧滑出过渡。
     const swipeClose = start > 0
+    this._restoreListPosition()
     this.setData({
+      containerVisible: swipeClose ? true : false,
       archiveDetailVisible: false,
       archiveDetailLoading: false,
       archiveDetailError: '',
@@ -1429,17 +1632,19 @@ Page({
       archiveDetailClosing: true,
       archiveDetailClosingView: closingView,
       archiveDetailOffset: swipeClose ? start : 0,
-      archiveDetailTransition: true,
-      archiveDetailDragging: !swipeClose,
+      archiveDetailTransition: swipeClose,
+      archiveDetailDragging: false,
     }, () => {
+      if (!swipeClose) return
       this.setData({ archiveDetailOffset: width })
     })
-    // 离场过渡结束后清掉快照与位移过渡。
+    // 容器离场由 page-container 的 afterleave 收尾；定时器仅作兜底。
+    const cleanupDelay = swipeClose ? DETAIL_LEAVE_DURATION : DETAIL_LEAVE_DURATION + 60
     const timer = setTimeout(() => {
       if (this._archiveDetailCloseTimer !== timer) return
       this._archiveDetailCloseTimer = null
       this._finishArchiveDetailClose()
-    }, DETAIL_LEAVE_DURATION + 20)
+    }, cleanupDelay)
     this._archiveDetailCloseTimer = timer
   },
 
@@ -1447,15 +1652,19 @@ Page({
   _finishArchiveDetailClose() {
     this._clearArchiveDetailCloseTimer()
     if (!this.data.archiveDetailClosing) {
+      if (this.data.containerVisible && !this.data.detailVisible) {
+        this.setData({ containerVisible: false })
+      }
       return
     }
+    this._restoreListPosition()
     this.setData({
+      containerVisible: false,
       archiveDetailClosing: false,
       archiveDetailClosingView: null,
       archiveDetailOffset: 0,
       archiveDetailTransition: false,
       archiveDetailDragging: false,
-      archiveDetailEntered: false,
     })
   },
 

@@ -44,6 +44,7 @@
               看看恋爱相册
             </RouterLink>
             <RouterLink
+              v-if="plazaEnabled"
               to="/plaza"
               class="inline-flex items-center gap-2 rounded-full border border-rose-200/80 bg-rose-50/70 px-6 py-3 text-sm font-semibold text-rose-600 shadow-sm transition duration-300 hover:-translate-y-0.5 hover:border-rose-300 hover:bg-rose-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 focus-visible:ring-offset-2"
             >
@@ -307,6 +308,7 @@
                 </svg>
               </RouterLink>
               <RouterLink
+                v-if="plazaEnabled"
                 to="/plaza"
                 class="inline-flex items-center justify-center gap-2 rounded-full px-6 py-3 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 focus-visible:ring-offset-2"
                 :class="statusView.showSetup
@@ -415,6 +417,7 @@ import CoupleHeroPhoto from '@/components/frontend/CoupleHeroPhoto.vue'
 import api from '@/axios'
 import { hasFrontendQueryPermission } from '@/utils/auth'
 import { useFrontendSpace } from '@/composables/useFrontendSpace'
+import { plazaEnabled } from '@/utils/plazaSwitch'
 import { formatSpaceDateTime, formatSpaceContentDateTime } from '@/utils/spaceFormat'
 import { SPACE_STATUS, canAccessSpaceModules, hasLiveSpace, isUnbindPendingForPartner } from '@/utils/spaceState'
 import { dismissUnbindPrompt, isUnbindPromptDismissed } from '@/utils/spaceUnbindPrompt'

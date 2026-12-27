@@ -16,6 +16,8 @@ import com.chengliuxiang.amour.admin.model.vo.space.AdminSpacePlazaOrderItemVO;
 import com.chengliuxiang.amour.admin.model.vo.space.AdminSpacePlazaOrderPageReqVO;
 import com.chengliuxiang.amour.admin.model.vo.space.AdminSpacePlazaOrderRspVO;
 import com.chengliuxiang.amour.admin.model.vo.space.AdminSpacePlazaOrderUpdateReqVO;
+import com.chengliuxiang.amour.admin.model.vo.space.AdminSpacePlazaSwitchUpdateReqVO;
+import com.chengliuxiang.amour.admin.model.vo.space.AdminSpacePlazaSwitchVO;
 import com.chengliuxiang.amour.admin.model.vo.space.AdminSpaceRestoreConflictVO;
 import com.chengliuxiang.amour.admin.model.vo.space.AdminSpaceRestoreReqVO;
 import com.chengliuxiang.amour.admin.model.vo.space.AdminSpaceRestoreRspVO;
@@ -28,6 +30,7 @@ import com.chengliuxiang.amour.admin.service.AdminSpaceService;
 import com.chengliuxiang.amour.common.constant.AdminAuditConstants;
 import com.chengliuxiang.amour.common.constant.AdminPermissionConstants;
 import com.chengliuxiang.amour.common.constant.ContentGovernanceConstants;
+import com.chengliuxiang.amour.common.constant.FrontendSiteConfigConstants;
 import com.chengliuxiang.amour.common.constant.SpaceReviewConstants;
 import com.chengliuxiang.amour.common.domain.dos.AdminAuditLogDO;
 import com.chengliuxiang.amour.common.domain.dos.AnniversaryDO;
@@ -39,6 +42,7 @@ import com.chengliuxiang.amour.common.domain.dos.CoupleSpaceUnbindRequestDO;
 import com.chengliuxiang.amour.common.domain.dos.MessageDO;
 import com.chengliuxiang.amour.common.domain.dos.PhotoCategoryDO;
 import com.chengliuxiang.amour.common.domain.dos.PhotoDO;
+import com.chengliuxiang.amour.common.domain.dos.PlatformConfigDO;
 import com.chengliuxiang.amour.common.domain.dos.SpaceReviewItemDO;
 import com.chengliuxiang.amour.common.domain.dos.SpaceReviewSubmissionDO;
 import com.chengliuxiang.amour.common.domain.dos.StoryChapterDO;
@@ -53,6 +57,7 @@ import com.chengliuxiang.amour.common.domain.mapper.CoupleSpaceUnbindRequestMapp
 import com.chengliuxiang.amour.common.domain.mapper.MessageMapper;
 import com.chengliuxiang.amour.common.domain.mapper.PhotoCategoryMapper;
 import com.chengliuxiang.amour.common.domain.mapper.PhotoMapper;
+import com.chengliuxiang.amour.common.domain.mapper.PlatformConfigMapper;
 import com.chengliuxiang.amour.common.domain.mapper.SpaceReviewItemMapper;
 import com.chengliuxiang.amour.common.domain.mapper.SpaceReviewSubmissionMapper;
 import com.chengliuxiang.amour.common.domain.mapper.StoryChapterMapper;
@@ -61,6 +66,7 @@ import com.chengliuxiang.amour.common.domain.mapper.UserMapper;
 import com.chengliuxiang.amour.common.enums.ResponseCodeEnum;
 import com.chengliuxiang.amour.common.exception.BizException;
 import com.chengliuxiang.amour.common.model.PageResult;
+import com.chengliuxiang.amour.common.service.PlazaSwitchService;
 import com.chengliuxiang.amour.common.utils.Response;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -131,6 +137,14 @@ public class AdminSpaceServiceImpl implements AdminSpaceService {
     private static final int MAX_PLAZA_SORT_PRIORITY = 999999;
     private static final int MAX_PLAZA_ORDER_BATCH = 200;
 
+    /** 恋爱广场总开关配置行的固定字段：配置缺失时首次写入完整行。 */
+    private static final String PLAZA_SWITCH_CONFIG_NAME = "恋爱广场开关";
+    private static final String PLAZA_SWITCH_CONFIG_VALUE_TYPE = "number";
+    private static final int PLAZA_SWITCH_CONFIG_SORT_ORDER = 60;
+    private static final String PLAZA_SWITCH_CONFIG_REMARK = "恋爱广场模块总开关：1 开启，0 关闭；未配置时默认开启";
+    private static final String PLAZA_SWITCH_VALUE_ENABLED = "1";
+    private static final String PLAZA_SWITCH_VALUE_DISABLED = "0";
+
     private static final DateTimeFormatter DATE_FORMATTER =
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
@@ -166,6 +180,10 @@ public class AdminSpaceServiceImpl implements AdminSpaceService {
     private AdminAuditService adminAuditService;
     @Resource
     private AdminAuthorizationService adminAuthorizationService;
+    @Resource
+    private PlatformConfigMapper platformConfigMapper;
+    @Resource
+    private PlazaSwitchService plazaSwitchService;
     @Resource
     private PlatformTransactionManager transactionManager;
 
@@ -466,6 +484,67 @@ public class AdminSpaceServiceImpl implements AdminSpaceService {
         log.info("管理员 {} 恢复恋爱广场默认排序，重置 {} 条", adminUserId, updated);
         return Response.success(AdminSpacePlazaOrderRspVO.builder()
                 .updatedCount(updated)
+                .build());
+    }
+
+    @Override
+    public Response<AdminSpacePlazaSwitchVO> findPlazaSwitch() {
+        // 只读管理员也能查看：查询沿用空间查询权限，写入才需要独立开关权限。
+        adminAuthorizationService.requirePermission(AdminPermissionConstants.SPACE_QUERY);
+        return Response.success(AdminSpacePlazaSwitchVO.builder()
+                .enabled(plazaSwitchService.isPlazaEnabled())
+                .build());
+    }
+
+    @Override
+    public Response<AdminSpacePlazaSwitchVO> updatePlazaSwitch(AdminSpacePlazaSwitchUpdateReqVO reqVO) {
+        adminAuthorizationService.requirePermission(AdminPermissionConstants.SPACE_PLAZA_SWITCH);
+        if (reqVO == null || reqVO.getEnabled() == null) {
+            throw new BizException(ResponseCodeEnum.PARAM_NOT_VALID);
+        }
+        boolean enabled = reqVO.getEnabled();
+        // 配置写入与审计同事务：审计失败时回滚配置，避免出现无审计的开关变更。
+        Response<AdminSpacePlazaSwitchVO> response = transactionTemplate.execute(
+                status -> doUpdatePlazaSwitch(enabled));
+        // 保存成功后清空本进程开关缓存，下一次查询立即读取最新值。
+        plazaSwitchService.invalidate();
+        return response;
+    }
+
+    private Response<AdminSpacePlazaSwitchVO> doUpdatePlazaSwitch(boolean enabled) {
+        LocalDateTime now = LocalDateTime.now();
+        String configValue = enabled ? PLAZA_SWITCH_VALUE_ENABLED : PLAZA_SWITCH_VALUE_DISABLED;
+        PlatformConfigDO current = platformConfigMapper.selectByConfigKey(
+                FrontendSiteConfigConstants.PLAZA_ENABLED);
+        if (current == null) {
+            platformConfigMapper.insertConfig(PlatformConfigDO.builder()
+                    .configKey(FrontendSiteConfigConstants.PLAZA_ENABLED)
+                    .configName(PLAZA_SWITCH_CONFIG_NAME)
+                    .configValue(configValue)
+                    .valueType(PLAZA_SWITCH_CONFIG_VALUE_TYPE)
+                    .sortOrder(PLAZA_SWITCH_CONFIG_SORT_ORDER)
+                    .remark(PLAZA_SWITCH_CONFIG_REMARK)
+                    .createTime(now)
+                    .updateTime(now)
+                    .build());
+        } else {
+            current.setConfigValue(configValue);
+            current.setUpdateTime(now);
+            platformConfigMapper.updateConfig(current);
+        }
+        Long adminUserId = StpUtil.getLoginIdAsLong();
+        adminAuditService.record(AdminAuditLogDO.builder()
+                .adminUserId(adminUserId)
+                .action(AdminAuditConstants.ACTION_PLAZA_SWITCH_UPDATE)
+                .targetType(AdminAuditConstants.TARGET_SPACE)
+                .reason("调整恋爱广场开关")
+                .result(AdminAuditConstants.RESULT_SUCCESS)
+                .detail("enabled=" + enabled + ", value=" + configValue)
+                .createTime(now)
+                .build());
+        log.info("管理员 {} 调整恋爱广场开关为 {}", adminUserId, enabled);
+        return Response.success(AdminSpacePlazaSwitchVO.builder()
+                .enabled(enabled)
                 .build());
     }
 

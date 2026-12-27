@@ -6,9 +6,17 @@
 //   只展示「恋爱广场」和「我的」，隐藏所有依赖情侣空间的 Tab；
 // - authenticated_with_space：展示项目原有的完整 Tab 结构与顺序。
 //
+// 恋爱广场总开关关闭时隐藏「广场」Tab（其余 Tab 仍由用户状态决定），
+// 开关请求失败或未配置时按开启处理，行为保持不变。
+//
 // 隐藏 Tab 只是入口收敛，真正的权限拦截在 utils/access-control 的页面守卫里，
 // 因此深链 / 分享 / 历史栈进入受限页面仍会被安静改道到公开页。
 const { canOpenTab, resolveVisibleTabIds } = require('../../utils/session-rules')
+const {
+  ensurePlazaSwitch,
+  getPlazaSwitchEnabled,
+  resolvePublicFallbackRoute,
+} = require('../../utils/plaza-switch')
 const {
   SESSION_STATUS,
   TAB_ID,
@@ -59,6 +67,11 @@ Component({
   lifetimes: {
     attached() {
       this.unsubscribe = sessionState.subscribe(snapshot => this.applySession(snapshot))
+      // 预取恋爱广场总开关；完成后按最新会话状态重算一次可见 Tab。
+      ensurePlazaSwitch().then(() => {
+        if (typeof this.unsubscribe !== 'function') return
+        this.applySession(sessionState.getSnapshot())
+      }).catch(() => undefined)
     },
 
     detached() {
@@ -92,7 +105,7 @@ Component({
       this.setData({
         tabLoading: false,
         minimalTabs: visibleIds.length <= 2,
-        showPlaza: canShow(TAB_ID.PLAZA),
+        showPlaza: canShow(TAB_ID.PLAZA) && getPlazaSwitchEnabled(),
         showHome: canShow(TAB_ID.HOME),
         showStory: canShow(TAB_ID.STORY),
         showPhoto: canShow(TAB_ID.PHOTO),
@@ -120,7 +133,8 @@ Component({
       // 公开的恋爱广场即可 —— 不再弹「创建或绑定情侣空间后才能使用」这种负向
       // 提示，避免未绑定空间的用户一进小程序就被指责。
       if (!canOpenTab(page, status)) {
-        if (this.data.current !== TAB_ID.PLAZA) wx.reLaunch({ url: PLAZA_ROUTE })
+        // 公开兜底默认落广场；广场开关关闭时落「我的」。
+        if (this.data.current !== TAB_ID.PLAZA) wx.reLaunch({ url: resolvePublicFallbackRoute() })
         return
       }
       wx.reLaunch({ url })

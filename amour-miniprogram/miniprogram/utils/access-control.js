@@ -41,6 +41,36 @@ const {
 } = require('./session-rules')
 const { isAdminRoute } = require('./admin-access')
 const { buildSpaceSetupUrl } = require('./space-setup-route')
+const {
+  ensurePlazaSwitch,
+  getPlazaSwitchEnabled,
+  isPlazaSwitchLoaded,
+  resolvePublicFallbackRoute,
+} = require('./plaza-switch')
+
+/**
+ * 恋爱广场模块的公开页面。
+ *
+ * 总开关关闭时这些页面不再允许停留：深链 / 分享由页面自身的 onLoad 守卫改道，
+ * 历史栈恢复与后台切回前台由全局守卫（bindSessionNavigationGuard）改道。
+ */
+const PLAZA_MODULE_ROUTES = [
+  PLAZA_ROUTE,
+  '/pages/plaza-detail/index',
+  '/pages/plaza-story/plaza-story',
+  '/pages/plaza-photo/plaza-photo',
+].map(item => normalizeRoute(item))
+
+/** 目标路由是否恋爱广场模块页面。 */
+function isPlazaModuleRoute(route) {
+  const normalized = normalizeRoute(route)
+  return Boolean(normalized) && PLAZA_MODULE_ROUTES.indexOf(normalized) !== -1
+}
+
+/** 目标路由是否小程序冷启动入口页（app.json pages[0]）。 */
+function isLaunchEntryRoute(route) {
+  return normalizeRoute(route) === normalizeRoute(LAUNCH_ENTRY_ROUTE)
+}
 
 /** 从当前页面栈顶取路由（不含 query）。 */
 function resolveCurrentRoute() {
@@ -60,7 +90,7 @@ function relaunch(url) {
       url,
       fail() {
         // reLaunch 失败（极端情况）时退化为 switchTab 兜底，仍不保留受限页面。
-        wx.switchTab({ url: PLAZA_ROUTE, fail: () => undefined })
+        wx.switchTab({ url: resolvePublicFallbackRoute(), fail: () => undefined })
       },
     })
   } catch (error) {
@@ -103,9 +133,17 @@ function resolveGuardedRedirect(status, options) {
   const redirect = adminTarget
     ? resolveAccessRedirect(status, { access: PAGE_ACCESS.ADMIN })
     : resolveAccessRedirect(status)
-  if (route && normalizeRoute(LAUNCH_ENTRY_ROUTE) === route) {
-    // 入口页交给纯规则决定落点（非 with_space 状态 → 恋爱广场）。
-    return { url: resolveEntryLandingRoute(status) || redirect.url, notice: redirect.notice }
+  // 恋爱广场关闭：入口页与广场模块页面统一改落「我的」，且不带 guide 参数
+  // （已有空间的用户不应该被误报「需要情侣空间」）。
+  if (route && getPlazaSwitchEnabled() === false
+    && (isLaunchEntryRoute(route) || isPlazaModuleRoute(route))) {
+    return { url: PROFILE_ROUTE, notice: redirect.notice }
+  }
+  if (route && isLaunchEntryRoute(route)) {
+    // 开关开启：入口页交给纯规则决定落点（非 with_space 状态 → 恋爱广场）；
+    // 纯规则 resolveEntryLandingRoute 本身不感知开关，保持不变。
+    const landingUrl = resolveEntryLandingRoute(status) || redirect.url
+    return { url: landingUrl, notice: redirect.notice }
   }
   return redirect
 }
@@ -152,6 +190,13 @@ function guardPage(route, options) {
   // 状态未确认：先不放行也不跳转，由 ensureSessionReady() 完成后重新判断。
   if (snapshot.status === SESSION_STATUS.LOADING) return false
 
+  // 恋爱广场关闭时，入口页（情侣空间首页）不再是冷启动落点：
+  // 无论未登录、无空间还是已有空间，一进入小程序都应改落「我的」。
+  if (isLaunchEntryRoute(target) && getPlazaSwitchEnabled() === false) {
+    redirectToGuidedProfile(snapshot.status, Object.assign({}, options, { route: target }))
+    return false
+  }
+
   // 管理员资格读取 snapshot.auth（唯一状态源）：platformAdmin 撤销 / 退出登录 / ERROR
   // 都会在 refreshSession 的 applyState 通知后由 guardPage 与全局守卫重新判定。
   if (canAccessPage(access, snapshot.status, snapshot.auth)) return true
@@ -176,9 +221,14 @@ function guardPage(route, options) {
  */
 function guardPageReady(route, options) {
   const session = require('./session-state')
-  return session.ensureSessionReady()
-    .catch(() => undefined)
-    .then(() => guardPage(route, options))
+  const sessionReady = session.ensureSessionReady().catch(() => undefined)
+  // 入口页冷启动落点由恋爱广场开关决定：必须等待开关结果再判断，
+  // 防止开关请求较慢时按默认开启把未登录 / 无空间用户送进已关闭的广场。
+  if (isLaunchEntryRoute(route)) {
+    return Promise.all([sessionReady, ensurePlazaSwitch()])
+      .then(() => guardPage(route, options))
+  }
+  return sessionReady.then(() => guardPage(route, options))
 }
 
 /**
@@ -248,7 +298,7 @@ function redirectWithGuard(url, options) {
     wx.redirectTo({
       url,
       fail() {
-        relaunch(PLAZA_ROUTE)
+        relaunch(resolvePublicFallbackRoute())
       },
     })
   } catch (error) {
@@ -327,24 +377,51 @@ function bindSessionNavigationGuard() {
   const session = require('./session-state')
   if (typeof session.subscribe !== 'function') return () => undefined
   let redirecting = false
+  const applyRedirect = (status, route) => {
+    // 避免重入：跳转本身会切换页面栈，期间不再重复跳。
+    redirecting = true
+    // 静默改道：状态变化（token 失效 / 退出登录 / 历史栈恢复）不是用户主动
+    // 点受限入口，弹「后才能使用」只会让用户困惑，因此不再 toast。
+    redirectToGuidedProfile(status, { route })
+    setTimeout(() => {
+      redirecting = false
+    }, 1000)
+  }
+  /** 当前停留在该路由时，是否必须离开。 */
+  const mustLeave = (snapshot, route) => {
+    // 总开关关闭：入口页（冷启动落点）与广场模块页面都不再可达。
+    // 历史栈恢复、分享进入后又收到状态变化，都在这里统一收敛。
+    if (getPlazaSwitchEnabled() === false
+      && (isLaunchEntryRoute(route) || isPlazaModuleRoute(route))) {
+      return true
+    }
+    const access = resolvePageAccess(route)
+    if (access === PAGE_ACCESS.PUBLIC) return false
+    // ADMIN 级别同样纳入检查（不是 PUBLIC）：退出登录、platformAdmin 变为 false、
+    // 状态变为 ERROR 都会在这里把管理员页面 reLaunch 回安全页面。
+    return !canAccessPage(access, snapshot.status, snapshot.auth)
+  }
+  /** 判定依赖总开关的路由：开关请求可能晚于会话状态返回，需要等一次再判定。 */
+  const isSwitchSensitive = route => isLaunchEntryRoute(route) || isPlazaModuleRoute(route)
   return session.subscribe((snapshot) => {
     if (!snapshot || snapshot.status === SESSION_STATUS.LOADING) return
     if (redirecting) return
     const route = resolveCurrentRoute()
     if (!route) return
-    const access = resolvePageAccess(route)
-    if (access === PAGE_ACCESS.PUBLIC) return
-    // ADMIN 级别同样纳入检查（不是 PUBLIC）：退出登录、platformAdmin 变为 false、
-    // 状态变为 ERROR 都会在这里把管理员页面 reLaunch 回安全页面。
-    if (canAccessPage(access, snapshot.status, snapshot.auth)) return
-    // 避免重入：跳转本身会切换页面栈，期间不再重复跳。
-    redirecting = true
-    // 静默改道：状态变化（token 失效 / 退出登录 / 历史栈恢复）不是用户主动
-    // 点受限入口，弹「后才能使用」只会让用户困惑，因此不再 toast。
-    redirectToGuidedProfile(snapshot.status, { route })
-    setTimeout(() => {
-      redirecting = false
-    }, 1000)
+    if (!mustLeave(snapshot, route)) return
+    // 开关尚未确认时不急着改道（默认开启可能放行已关闭的广场），
+    // 等结果出来后再按最新会话状态重新判定。
+    if (isSwitchSensitive(route) && !isPlazaSwitchLoaded()) {
+      ensurePlazaSwitch().then(() => {
+        if (redirecting) return
+        const latest = session.getSnapshot()
+        if (!latest || latest.status === SESSION_STATUS.LOADING) return
+        if (!mustLeave(latest, route)) return
+        applyRedirect(latest.status, route)
+      }).catch(() => undefined)
+      return
+    }
+    applyRedirect(snapshot.status, route)
   })
 }
 

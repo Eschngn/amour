@@ -83,6 +83,13 @@ public class AdminPermissionInterceptor implements HandlerInterceptor {
                 || path.startsWith("/admin/space/plaza-order/reset")) {
             return AdminPermissionConstants.SPACE_PLAZA_ORDER;
         }
+        // 恋爱广场总开关：查询沿用空间查询权限，写入必须使用独立的开关写权限。
+        if (path.startsWith("/admin/space/plaza-switch/query")) {
+            return AdminPermissionConstants.SPACE_QUERY;
+        }
+        if (path.startsWith("/admin/space/plaza-switch/update")) {
+            return AdminPermissionConstants.SPACE_PLAZA_SWITCH;
+        }
         if (path.startsWith("/admin/space/restore")) {
             return AdminPermissionConstants.SPACE_RESTORE;
         }

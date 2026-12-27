@@ -1,5 +1,7 @@
 import { fetchPlazaSpaceDetail } from '../../api/plaza'
 import type { PlazaError } from '../../api/plaza'
+import { ensurePlazaSwitch } from '../../utils/plaza-switch'
+import { PROFILE_ROUTE } from '../../utils/session-constants'
 import { CATEGORY_ALL_KEY, adaptSpaceDetail, filterByCategory } from '../../utils/plaza-adapter'
 import {
   PLAZA_DETAIL_PAGE_SIZE,
@@ -211,8 +213,15 @@ Page<DetailPageData, DetailCustom & DetailMethods>(withPageViewTracking<DetailPa
     anniversaryPageCount: 1,
   },
 
-  onLoad(query: Record<string, string | undefined>) {
+  async onLoad(query: Record<string, string | undefined>) {
     this.disposed = false
+    // 恋爱广场总开关关闭时不再加载详情数据，直接改道「我的」模块。
+    const plazaEnabled = await ensurePlazaSwitch()
+    if (this.disposed) return
+    if (!plazaEnabled) {
+      wx.reLaunch({ url: PROFILE_ROUTE })
+      return
+    }
     this.requestSeq = 0
     this.storyScrollTimer = null
     const rawId = typeof query.spaceId === 'string' ? query.spaceId.trim() : ''

@@ -203,6 +203,68 @@
 
     <!-- ==================== 广场排序 ==================== -->
     <template v-else-if="view === 'plaza'">
+      <!-- 恋爱广场开关：模块总开关，关闭后 Web 与小程序入口同时隐藏、公开接口拒绝访问 -->
+      <section class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div class="flex flex-wrap items-center justify-between gap-4 px-6 py-5">
+          <div class="min-w-0">
+            <div class="flex flex-wrap items-center gap-2">
+              <h3 class="text-sm font-semibold text-slate-800">恋爱广场开关</h3>
+              <span
+                v-if="plazaSwitchLoading"
+                class="text-[11px] text-slate-400"
+              >加载中…</span>
+              <span
+                v-else-if="plazaSwitchError"
+                class="text-[11px] text-rose-500"
+              >状态读取失败</span>
+              <span
+                v-else
+                class="inline-flex rounded-full px-2.5 py-1 text-[11px] font-semibold"
+                :class="plazaSwitchEnabled ? 'bg-emerald-50 text-emerald-600' : 'bg-rose-50 text-rose-600'"
+              >
+                {{ plazaSwitchEnabled ? '已开启' : '已关闭' }}
+              </span>
+            </div>
+            <p class="mt-1 text-[11px] leading-5 text-slate-500">
+              关闭后 Web 端进入将跳转登录页、小程序端进入将落在「我的」，两端入口同时隐藏、公开接口拒绝访问；未配置时默认开启。
+            </p>
+          </div>
+          <div class="flex shrink-0 items-center gap-3">
+            <button
+              type="button"
+              class="admin-filter-button admin-filter-button--secondary admin-filter-button--icon"
+              aria-label="刷新恋爱广场开关"
+              title="刷新恋爱广场开关"
+              :disabled="plazaSwitchLoading || plazaSwitchSaving"
+              @click="loadPlazaSwitch"
+            >
+              <Refresh class="h-3.5 w-3.5" :class="{ 'animate-spin': plazaSwitchLoading }" aria-hidden="true" />
+            </button>
+            <el-switch
+              v-model="plazaSwitchEnabled"
+              :disabled="!canWritePlazaSwitch || plazaSwitchLoading || plazaSwitchSaving"
+              :loading="plazaSwitchSaving"
+              active-text="开启"
+              inactive-text="关闭"
+              aria-label="恋爱广场总开关"
+              @change="onPlazaSwitchChange"
+            />
+          </div>
+        </div>
+        <div v-if="plazaSwitchError" class="border-t border-rose-100 px-6 py-3 text-xs text-rose-600">
+          {{ plazaSwitchError }}
+          <button type="button" class="ml-2 font-semibold underline" @click="loadPlazaSwitch">重试</button>
+        </div>
+      </section>
+
+      <p
+        v-if="!canWritePlazaSwitch"
+        class="rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-xs leading-5 text-amber-700"
+        role="status"
+      >
+        当前账号只有查看权限，不能调整恋爱广场开关。如需修改，请使用具备「恋爱广场开关」写权限的管理员账号。
+      </p>
+
       <section class="admin-filter-panel">
         <div class="admin-filter-bar">
           <div class="admin-filter-fields">
@@ -754,6 +816,7 @@ import { CircleCheck, Connection, Refresh, Search, View } from '@element-plus/ic
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   fetchAdminPlazaOrderPage,
+  fetchAdminPlazaSwitch,
   fetchAdminSpaceArchiveDetail,
   fetchAdminSpaceArchivePage,
   fetchAdminSpaceDetail,
@@ -762,6 +825,7 @@ import {
   restoreAdminSpace,
   restoreAdminSpaceFromArchive,
   updateAdminPlazaOrder,
+  updateAdminPlazaSwitch,
 } from '@/api/admin/space'
 import AdminPagination from '@/components/admin/AdminPagination.vue'
 import {
@@ -805,6 +869,15 @@ const plazaDraft = reactive({})
 const savingPlazaId = ref(null)
 const resettingPlaza = ref(false)
 const canWritePlazaOrder = computed(() => hasAdminPermission(ADMIN_PERMISSIONS.SPACE_PLAZA_ORDER))
+
+/* -------------------- 恋爱广场开关 -------------------- */
+
+/** 当前已确认的开关状态；默认按开启展示，加载成功后以服务端为准。 */
+const plazaSwitchEnabled = ref(true)
+const plazaSwitchLoading = ref(false)
+const plazaSwitchSaving = ref(false)
+const plazaSwitchError = ref('')
+const canWritePlazaSwitch = computed(() => hasAdminPermission(ADMIN_PERMISSIONS.SPACE_PLAZA_SWITCH))
 
 /* -------------------- 已销毁空间留档 -------------------- */
 
@@ -855,7 +928,10 @@ function archiveContentBreakdown(row) {
 function switchView(next) {
   if (view.value === next) return
   view.value = next
-  if (next === 'plaza') loadPlazaOrder()
+  if (next === 'plaza') {
+    loadPlazaSwitch()
+    loadPlazaOrder()
+  }
   if (next === 'archives') loadArchives()
 }
 const hasContentPermission = computed(() => hasAdminPermission(ADMIN_PERMISSIONS.CONTENT_QUERY))
@@ -934,6 +1010,75 @@ async function load() {
 function applyFilters() {
   if (current.value === 1) load()
   else current.value = 1
+}
+
+/* -------------------- 恋爱广场开关：加载 / 切换确认 -------------------- */
+
+let plazaSwitchLoadSequence = 0
+
+async function loadPlazaSwitch() {
+  const requestId = ++plazaSwitchLoadSequence
+  plazaSwitchLoading.value = true
+  plazaSwitchError.value = ''
+  try {
+    const { data } = await fetchAdminPlazaSwitch()
+    if (requestId !== plazaSwitchLoadSequence) return
+    if (!data?.success) throw new Error(data?.message || '恋爱广场开关加载失败')
+    plazaSwitchEnabled.value = data.data?.enabled !== false
+  } catch (e) {
+    if (requestId !== plazaSwitchLoadSequence) return
+    plazaSwitchError.value = e.response?.data?.message || e.message || '恋爱广场开关加载失败'
+  } finally {
+    if (requestId === plazaSwitchLoadSequence) plazaSwitchLoading.value = false
+  }
+}
+
+async function onPlazaSwitchChange(nextValue) {
+  const target = nextValue === true
+  const previous = !target
+  if (!canWritePlazaSwitch.value) {
+    plazaSwitchEnabled.value = previous
+    ElMessage.warning('当前账号没有调整恋爱广场开关的权限')
+    return
+  }
+  if (plazaSwitchSaving.value) {
+    plazaSwitchEnabled.value = previous
+    return
+  }
+  const actionText = target ? '开启' : '关闭'
+  try {
+    await ElMessageBox.confirm(
+      target
+        ? '确定要开启恋爱广场吗？开启后 Web 端与小程序端将恢复恋爱广场入口与公开访问，已公开内容重新展示。'
+        : '确定要关闭恋爱广场吗？关闭后 Web 端进入将跳转登录页、小程序端进入将落在「我的」，两端入口同时隐藏，公开接口会拒绝访问，已公开内容暂停展示。',
+      `确认${actionText}恋爱广场`,
+      {
+        confirmButtonText: `确认${actionText}`,
+        cancelButtonText: '取消',
+        type: 'warning',
+        modalClass: 'admin-modal-overlay',
+      },
+    )
+  } catch {
+    // 取消确认时回退开关显示，不发保存请求。
+    plazaSwitchEnabled.value = previous
+    return
+  }
+  plazaSwitchSaving.value = true
+  try {
+    const { data } = await updateAdminPlazaSwitch(target)
+    if (!data?.success) throw new Error(data?.message || '恋爱广场开关保存失败')
+    ElMessage.success(target ? '恋爱广场已开启' : '恋爱广场已关闭')
+    plazaSwitchError.value = ''
+    // 保存成功后重新读取本区块状态，以服务端结果为准。
+    await loadPlazaSwitch()
+  } catch (e) {
+    // 保存失败回退到切换前状态，避免界面与服务端不一致。
+    plazaSwitchEnabled.value = previous
+    ElMessage.error(e.response?.data?.message || e.message || '恋爱广场开关保存失败')
+  } finally {
+    plazaSwitchSaving.value = false
+  }
 }
 
 /* -------------------- 广场排序：加载 / 保存 / 恢复默认 -------------------- */

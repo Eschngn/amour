@@ -30,7 +30,7 @@
           disabled="{{authenticating}}"
           hover-class="button-hover"
         >{{authenticating ? '正在登录…' : '微信登录'}}</button>
-        <button class="secondary-button" bindtap="onSkip" disabled="{{authenticating}}" hover-class="button-hover">先去逛逛恋爱广场</button>
+        <button class="secondary-button" bindtap="onSkip" disabled="{{authenticating}}" hover-class="button-hover">{{skipLabel}}</button>
         <text class="login-note">登录仅用于识别你的账号，不会获取你的微信昵称与头像以外的信息。</text>
       </view>
     </block>

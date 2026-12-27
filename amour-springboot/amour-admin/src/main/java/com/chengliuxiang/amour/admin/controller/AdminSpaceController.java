@@ -8,6 +8,8 @@ import com.chengliuxiang.amour.admin.model.vo.space.AdminSpacePlazaOrderItemVO;
 import com.chengliuxiang.amour.admin.model.vo.space.AdminSpacePlazaOrderPageReqVO;
 import com.chengliuxiang.amour.admin.model.vo.space.AdminSpacePlazaOrderRspVO;
 import com.chengliuxiang.amour.admin.model.vo.space.AdminSpacePlazaOrderUpdateReqVO;
+import com.chengliuxiang.amour.admin.model.vo.space.AdminSpacePlazaSwitchUpdateReqVO;
+import com.chengliuxiang.amour.admin.model.vo.space.AdminSpacePlazaSwitchVO;
 import com.chengliuxiang.amour.admin.model.vo.space.AdminSpaceRestoreReqVO;
 import com.chengliuxiang.amour.admin.model.vo.space.AdminSpaceRestoreRspVO;
 import com.chengliuxiang.amour.admin.service.AdminSpaceService;
@@ -82,5 +84,26 @@ public class AdminSpaceController {
     @ApiOperationLog(description = "恢复恋爱广场默认排序（后台）")
     public Response<AdminSpacePlazaOrderRspVO> resetPlazaOrder() {
         return adminSpaceService.resetPlazaOrder();
+    }
+
+    /**
+     * 查询恋爱广场模块总开关。
+     *
+     * <p>只读管理员使用 admin:space:query 即可查看。</p>
+     */
+    @PostMapping("/plaza-switch/query")
+    @ApiOperationLog(description = "查询恋爱广场开关（后台）")
+    public Response<AdminSpacePlazaSwitchVO> findPlazaSwitch() {
+        return adminSpaceService.findPlazaSwitch();
+    }
+
+    /**
+     * 调整恋爱广场模块总开关，需要独立的 admin:space:plaza-switch 写权限。
+     */
+    @PostMapping("/plaza-switch/update")
+    @ApiOperationLog(description = "调整恋爱广场开关（后台）")
+    public Response<AdminSpacePlazaSwitchVO> updatePlazaSwitch(
+            @RequestBody @Validated AdminSpacePlazaSwitchUpdateReqVO reqVO) {
+        return adminSpaceService.updatePlazaSwitch(reqVO);
     }
 }

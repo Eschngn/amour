@@ -143,7 +143,7 @@
           </button>
         </form>
 
-        <p class="mt-6 text-center">
+        <p v-if="plazaEnabled" class="mt-6 text-center">
           <RouterLink
             to="/"
             class="text-sm text-rose-400 underline-offset-2 hover:text-rose-600 hover:underline"
@@ -168,6 +168,7 @@ import api from '@/axios'
 import { setFrontendProfile, setFrontendToken } from '@/utils/auth'
 import { encryptPassword } from '@/utils/loginCrypto'
 import { resolveSafeRedirect } from '@/utils/safeRedirect'
+import { ensurePlazaSwitch, plazaEnabled } from '@/utils/plazaSwitch'
 import {
   CODE_LENGTH,
   LOGIN_MODES,
@@ -194,6 +195,8 @@ const countdown = ref(0)
 let countdownTimer = null
 
 onMounted(() => {
+  // 恋爱广场关闭时登录页是前台公开落点，不再提供会再次跳回登录页的「返回首页」入口。
+  ensurePlazaSwitch()
   if (route.query.expired === '1') {
     const message = '登录过期，请重新登录'
     error.value = `${message}。`

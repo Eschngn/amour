@@ -26,6 +26,11 @@ globalThis.wx = {
   getStorageSync: () => '',
   removeStorageSync() {},
   request(options) {
+    // 开关预取不占用详情请求的计数与序号断言。
+    if (String(options && options.url || '').indexOf('/gallery/switch') !== -1) {
+      options.success({ statusCode: 200, data: { success: true, data: { enabled: true } } })
+      return
+    }
     requests.push(options)
     if (responseHandler) responseHandler(options, requests.length)
   },
@@ -151,13 +156,14 @@ test('合法空间标识：请求公开详情并渲染真实内容', async () =>
   assert.equal(space.members[1].initial, '子')
 })
 
-test('缺失或非法空间标识：不请求接口，给出可返回的不可用状态', () => {
+test('缺失或非法空间标识：不请求接口，给出可返回的不可用状态', async () => {
   const missing = createPage({})
+  const invalid = createPage({ spaceId: '2001abc' })
+  await flush()
   assert.equal(missing.data.loading, false)
   assert.equal(missing.data.unavailable, true)
   assert.match(missing.data.loadError, /空间编号无效/)
 
-  const invalid = createPage({ spaceId: '2001abc' })
   assert.equal(invalid.data.loading, false)
   assert.equal(invalid.data.unavailable, true)
   assert.equal(requests.length, 0)
@@ -231,6 +237,7 @@ test('卸载后忽略在途响应', async () => {
     release = () => options.success({ statusCode: 200, data: { success: true, data: detailBody } })
   }
   const page = createPage({ spaceId: '2001' })
+  await flush()
   page.onUnload()
   const snapshot = JSON.parse(JSON.stringify(page.data))
   release()
@@ -615,4 +622,18 @@ test('分类筛选：静默刷新后选中项仍然存在时保留筛选，分�
   assert.equal(page.data.activeStoryCategory, 'all')
   assert.deepEqual(page.data.visibleStories.map(item => item.storyId), ['8002'])
   assert.equal(page.data.storySummary, '1 篇')
+})
+
+test('恋爱广场开关关闭时：详情页直接改道「我的」且不请求详情接口', async () => {
+  const plazaSwitch = (await import('../miniprogram/utils/plaza-switch.js')).default
+  plazaSwitch.setPlazaSwitchEnabledForTests(false)
+  try {
+    createPage({ spaceId: '2001' })
+    await flush()
+    assert.equal(requests.length, 0)
+    assert.equal(navigations[navigations.length - 1].type, 'reLaunch')
+    assert.equal(navigations[navigations.length - 1].url, '/pages/profile/profile')
+  } finally {
+    plazaSwitch.setPlazaSwitchEnabledForTests(true)
+  }
 })

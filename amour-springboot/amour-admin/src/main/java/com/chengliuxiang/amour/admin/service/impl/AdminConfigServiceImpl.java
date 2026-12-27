@@ -16,6 +16,7 @@ import com.chengliuxiang.amour.admin.model.vo.dict.FindDictTypePageListRspVO;
 import com.chengliuxiang.amour.admin.model.vo.dict.SaveDictItemReqVO;
 import com.chengliuxiang.amour.admin.model.vo.dict.SaveDictTypeReqVO;
 import com.chengliuxiang.amour.admin.service.AdminConfigService;
+import com.chengliuxiang.amour.common.constant.FrontendSiteConfigConstants;
 import com.chengliuxiang.amour.common.domain.dos.PlatformConfigDO;
 import com.chengliuxiang.amour.common.domain.mapper.PlatformConfigMapper;
 import com.chengliuxiang.amour.common.enums.ResponseCodeEnum;
@@ -93,6 +94,7 @@ public class AdminConfigServiceImpl implements AdminConfigService {
     @Override
     public Response<Void> saveSiteConfig(SaveSiteConfigReqVO reqVO) {
         String configKey = reqVO.getConfigKey().trim();
+        rejectPlazaSwitchConfig(configKey);
         Long duplicateCount = platformConfigMapper.countByConfigKey(configKey, reqVO.getId());
         if (duplicateCount != null && duplicateCount > 0) {
             throw new BizException(ResponseCodeEnum.SITE_CONFIG_DUPLICATE);
@@ -117,6 +119,7 @@ public class AdminConfigServiceImpl implements AdminConfigService {
         if (current == null) {
             throw new BizException(ResponseCodeEnum.SITE_CONFIG_NOT_EXIST);
         }
+        rejectPlazaSwitchConfig(current.getConfigKey());
         current.setConfigKey(configKey);
         current.setConfigName(reqVO.getConfigName().trim());
         current.setConfigValue(StrUtil.nullToEmpty(reqVO.getConfigValue()));
@@ -130,9 +133,11 @@ public class AdminConfigServiceImpl implements AdminConfigService {
 
     @Override
     public Response<Void> deleteSiteConfig(DeleteSiteConfigReqVO reqVO) {
-        if (platformConfigMapper.selectConfigById(reqVO.getId()) == null) {
+        PlatformConfigDO current = platformConfigMapper.selectConfigById(reqVO.getId());
+        if (current == null) {
             throw new BizException(ResponseCodeEnum.SITE_CONFIG_NOT_EXIST);
         }
+        rejectPlazaSwitchConfig(current.getConfigKey());
         platformConfigMapper.deleteConfigById(reqVO.getId());
         return Response.success();
     }
@@ -309,6 +314,7 @@ public class AdminConfigServiceImpl implements AdminConfigService {
     public Response<Void> deleteDictItem(DeleteDictItemReqVO reqVO) {
         PlatformConfigDO legacyConfig = platformConfigMapper.selectConfigById(reqVO.getId());
         if (legacyConfig != null && isLegacyConfig(legacyConfig)) {
+            rejectPlazaSwitchConfig(legacyConfig.getConfigKey());
             platformConfigMapper.deleteConfigById(legacyConfig.getId());
             return Response.success();
         }
@@ -346,6 +352,15 @@ public class AdminConfigServiceImpl implements AdminConfigService {
                 && !DICT_ITEM_VALUE_TYPE.equals(config.getValueType());
     }
 
+    /**
+     * 恋爱广场开关只能从独立按钮开关写入；通用配置/字典编辑器再写会形成第二个写入口。
+     */
+    private void rejectPlazaSwitchConfig(String configKey) {
+        if (FrontendSiteConfigConstants.PLAZA_ENABLED.equals(StrUtil.trim(configKey))) {
+            throw new BizException(ResponseCodeEnum.PLAZA_SWITCH_READONLY);
+        }
+    }
+
     private FindDictItemListRspVO toLegacyItemResponse(PlatformConfigDO config) {
         return FindDictItemListRspVO.builder()
                 .id(config.getId())
@@ -362,6 +377,7 @@ public class AdminConfigServiceImpl implements AdminConfigService {
     }
 
     private Response<Void> saveLegacyConfig(SaveDictItemReqVO reqVO, String configKey) {
+        rejectPlazaSwitchConfig(configKey);
         PlatformConfigDO duplicate = platformConfigMapper.selectByConfigKey(configKey);
         if (duplicate != null && !duplicate.getId().equals(reqVO.getId())) {
             throw new BizException(ResponseCodeEnum.DICT_ITEM_DUPLICATE);
@@ -387,6 +403,7 @@ public class AdminConfigServiceImpl implements AdminConfigService {
         if (!isLegacyConfig(current)) {
             throw new BizException(ResponseCodeEnum.DICT_ITEM_NOT_EXIST);
         }
+        rejectPlazaSwitchConfig(current.getConfigKey());
         current.setConfigKey(configKey);
         current.setConfigName(reqVO.getItemLabel().trim());
         current.setConfigValue(StrUtil.nullToEmpty(reqVO.getConfigValue()));

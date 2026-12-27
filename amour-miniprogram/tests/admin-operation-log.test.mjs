@@ -1247,14 +1247,46 @@ test('整行点击与「查看详情」按钮共用 onOpenDetail；无 id 的点
 
 /* ============================ 返回层级（逐级返回） ============================ */
 
-test('返回层级结构：导航栏返回交给页面自定义（delta=0 + bind:back），详情层直接承载跟手右滑与离场过渡，不再用 page-container 拦截手势', () => {
+test('iOS 日志详情压入真实页面栈，返回后仍使用原列表实例', async () => {
+  const list = await mountWithFirstPage([logRow()], 1)
+  wx.getDeviceInfo = () => ({ platform: 'ios' })
+  list.onOpenDetail({ currentTarget: { dataset: { id: 1001 } } })
+  assert.deepEqual(navigations, [{
+    type: 'navigateTo', url: '/pages/admin-operation-log/index?detailId=1001',
+  }])
+  assert.equal(list.data.detailVisible, false)
+  assert.equal(heldCount(DETAIL_PATH), 0)
+
+  const detail = createPage()
+  const load = detail.onLoad({ detailId: '1001' })
+  await settle()
+  ok(takeHeld(DETAIL_PATH).options, logDetail())
+  await load
+  assert.equal(detail.data.nativeDetail, true)
+  assert.equal(detail.data.containerVisible, false)
+  assert.equal(heldCount(LIST_PATH), 0)
+  detail.onCloseDetail()
+  assert.deepEqual(navigations.at(-1), { type: 'navigateBack', delta: 1, url: '' })
+  assert.equal(list.data.rows[0].id, 1001)
+})
+
+test('返回层级结构：导航栏返回交给页面自定义（delta=0 + bind:back），详情态由 page-container 假页接管右滑 / 物理返回与离场过渡', () => {
   const wxml = readFileSync(WXML_FILE, 'utf8')
   assert.match(
     wxml,
     /<navigation-bar[^>]*back="\{\{true\}\}"[^>]*delta="\{\{0\}\}"[^>]*bind:back="onNavBack"/,
     '导航栏返回不能默认弹出一整页，需由 onNavBack 按详情 / 列表层级处理',
   )
-  assert.doesNotMatch(wxml, /<page-container[\s>]/, 'page-container 会抢占系统右滑但不能带动详情位移，不能用于详情返回')
+  const containers = wxml.match(/<page-container[\s>]/g) || []
+  assert.equal(containers.length, 1, '每页最多一个 page-container')
+  assert.match(wxml, /<page-container[^>]*show="\{\{containerVisible\}\}"/, '仅详情打开时展示假页容器')
+  assert.match(wxml, /<page-container[^>]*overlay="\{\{false\}\}"/, '不显示遮罩、不遮挡详情内容')
+  assert.match(wxml, /<page-container[^>]*position="right"/, '详情从右侧滑入 / 滑出')
+  assert.match(wxml, /<page-container[^>]*custom-style="\{\{containerStyle\}\}"/, '容器定位在导航栏以下')
+  assert.match(wxml, /<page-container[^>]*bind:beforeleave="onDetailBeforeLeave"/)
+  assert.match(wxml, /<page-container[^>]*bind:afterleave="onDetailAfterLeave"/, '离场动画结束后收尾关闭态')
+  assert.match(wxml, /scroll-top="\{\{listScrollTop\}\}"/, '列表滚动位置由 scroll-top 对齐恢复')
+  assert.match(wxml, /bindscroll="onListScroll"/, '记录列表滚动位置')
   assert.match(wxml, /class="page-layer page-layer--detail [\s\S]*?style="transform: translateX\(\{\{detailOffset\}\}px\);"/)
 })
 
@@ -1274,13 +1306,15 @@ test('返回层级：日志详情打开时导航栏返回 / 右滑返回只关�
   assert.equal(page.data.detailTargetId, null)
   assert.equal(page.data.detailClosing, true, '离场期间用离开瞬间快照继续渲染')
   assert.equal(page.data.detailClosingView.detail.idText, '#1001')
-  assert.equal(page.data.detailTransition, true, '点击返回时也以连续过渡滑出')
-  assert.equal(page.data.detailOffset, 375, '滑出至屏宽')
+  assert.equal(page.data.containerVisible, false, '点击返回交给 page-container 的右侧滑出过渡')
+  assert.equal(page.data.detailTransition, false)
+  assert.equal(page.data.detailOffset, 0)
   assert.equal(page.data.rows.length, 2, '列表数据与页码保持不变')
   assert.equal(page.data.total, 2)
   assert.equal(navigations.length, 0, '详情态返回不能离开操作日志页')
   // 离场动画结束后收尾关闭态。
   page._finishDetailClose()
+  assert.equal(page.data.containerVisible, false)
   assert.equal(page.data.detailClosing, false)
   assert.equal(page.data.detailClosingView, null)
   assert.equal(page.data.detailOffset, 0)
@@ -1349,9 +1383,15 @@ test('右滑返回手势：详情跟随手指位移；未达阈值回弹；达�
 
   // 跟手位移：位移与手指位移一致，拖动期间不开启过渡
   page.onDetailTouchStart({ touches: [{ clientX: 20, clientY: 200 }], timeStamp: 1000 })
+  page.onDetailBeforeLeave()
+  assert.equal(page.data.detailVisible, true, '活动触摸手势不能被 page-container 提前关闭')
+  assert.equal(page.data.containerVisible, true)
   page.onDetailTouchMove({ touches: [{ clientX: 70, clientY: 202 }], timeStamp: 1200 })
   assert.equal(page.data.detailOffset, 50)
   assert.equal(page.data.detailTransition, false)
+  page.onDetailBeforeLeave()
+  assert.equal(page.data.detailVisible, true)
+  assert.equal(page.data.detailOffset, 50)
 
   // 距离 / 速度均未达阈值：回弹回详情原位置
   page.onDetailTouchEnd({ changedTouches: [{ clientX: 70, clientY: 202 }], timeStamp: 1300 })
@@ -1363,6 +1403,9 @@ test('右滑返回手势：详情跟随手指位移；未达阈值回弹；达�
   // 达到距离阈值：滑出后关闭详情，留在日志列表且不弹出页面
   page.onDetailTouchStart({ touches: [{ clientX: 20, clientY: 200 }], timeStamp: 2000 })
   page.onDetailTouchMove({ touches: [{ clientX: 170, clientY: 200 }], timeStamp: 2200 })
+  assert.equal(page.data.detailOffset, 150)
+  page.onDetailBeforeLeave()
+  assert.equal(page.data.detailVisible, true, '距离阈值仍在松手时判定')
   assert.equal(page.data.detailOffset, 150)
   page.onDetailTouchEnd({ changedTouches: [{ clientX: 170, clientY: 200 }], timeStamp: 2300 })
   assert.equal(page.data.detailVisible, false)
@@ -1469,4 +1512,99 @@ test('右滑返回跟手态：纵向滚动与左滑不算右滑返回，不打�
   page.onDetailTouchEnd({ changedTouches: [{ clientX: 120, clientY: 200 }], timeStamp: 2300 })
   assert.equal(page.data.detailVisible, true)
   assert.equal(page.data.detailDragging, true)
+})
+
+test('系统右滑返回：日志详情由 page-container 接管，只关闭详情回到日志列表，保留筛选 / 页码 / 数据并恢复滚动位置', async () => {
+  const page = await mountWithFirstPage([logRow({ id: 1001 })], 45)
+  fillFilters(page)
+  page.onQuery()
+  ok(takeHeld(LIST_PATH).options, { current: 1, size: 20, total: 45, records: [logRow({ id: 1001 })] })
+  await settle()
+  page.onNextPage()
+  ok(takeHeld(LIST_PATH).options, { current: 2, size: 20, total: 45, records: [logRow({ id: 2001 })] })
+  await settle()
+  page.onListScroll({ detail: { scrollTop: 540 } })
+  page.onOpenDetail({ currentTarget: { dataset: { id: 2001 } } })
+  ok(takeHeld(DETAIL_PATH).options, logDetail({ id: 2001 }))
+  await settle()
+  assert.equal(page.data.containerVisible, true)
+  navigations.length = 0
+
+  // 系统右滑 / 安卓返回键 / navigateBack 被 page-container 接管：beforeleave 只关闭日志详情，不弹栈。
+  page.onDetailBeforeLeave()
+  assert.equal(page.data.containerVisible, false)
+  assert.equal(page.data.detailVisible, false)
+  assert.equal(page.data.detail, null)
+  assert.equal(page.data.detailTargetId, null)
+  assert.equal(page.data.detailClosing, true, '离场期间用离开瞬间快照继续渲染')
+  assert.equal(page.data.detailClosingView.detail.idText, '#2001')
+  assert.equal(page.data.detailOffset, 0)
+  assert.equal(page.data.detailTransition, false)
+  assert.equal(page.data.rows.length, 1)
+  assert.equal(page.data.rows[0].id, 2001)
+  assert.equal(page.data.current, 2)
+  assert.equal(page.data.total, 45)
+  assert.equal(page.data.filters.traceId, 'trace-abc-001')
+  assert.equal(page.data.startDate, '2026-02-01')
+  assert.equal(page.data.endDate, '2026-02-28')
+  assert.equal(page.data.listScrollTop, 540, '返回上一级时恢复进入详情前的列表滚动位置')
+  assert.equal(navigations.length, 0, '系统右滑不能退出到「我的」')
+
+  page.onDetailAfterLeave()
+  assert.equal(page.data.containerVisible, false)
+  assert.equal(page.data.detailClosing, false)
+  assert.equal(page.data.detailClosingView, null)
+  assert.equal(page.data.detailOffset, 0)
+})
+
+test('列表位置恢复：日志详情跟手右滑 / 返回按钮关闭后恢复列表滚动位置，筛选与页码保持不变', async () => {
+  const page = await mountWithFirstPage([logRow({ id: 1001 }), logRow({ id: 1002 })], 45)
+  fillFilters(page)
+  page.onQuery()
+  ok(takeHeld(LIST_PATH).options, { current: 1, size: 20, total: 45, records: [logRow({ id: 1001 })] })
+  await settle()
+  page.onNextPage()
+  ok(takeHeld(LIST_PATH).options, { current: 2, size: 20, total: 45, records: [logRow({ id: 2001 })] })
+  await settle()
+  page.onListScroll({ detail: { scrollTop: 360 } })
+  navigations.length = 0
+
+  // 跟手右滑达到阈值关闭：容器保持展示，滑出结束后收起容器，列表回到进入前位置。
+  page.onOpenDetail({ currentTarget: { dataset: { id: 2001 } } })
+  ok(takeHeld(DETAIL_PATH).options, logDetail({ id: 2001 }))
+  await settle()
+  page.onDetailTouchStart({ touches: [{ clientX: 20, clientY: 200 }], timeStamp: 1000 })
+  page.onDetailTouchMove({ touches: [{ clientX: 170, clientY: 200 }], timeStamp: 1200 })
+  page.onDetailTouchEnd({ changedTouches: [{ clientX: 170, clientY: 200 }], timeStamp: 1300 })
+  assert.equal(page.data.containerVisible, true)
+  assert.equal(page.data.detailVisible, false)
+  assert.equal(page.data.detailClosing, true)
+  assert.equal(page.data.detailOffset, 375)
+  assert.equal(page.data.detailTransition, true)
+  assert.equal(page.data.listScrollTop, 360, '开始返回即恢复列表滚动位置')
+  assert.equal(page.data.rows.length, 1)
+  assert.equal(page.data.rows[0].id, 2001)
+  assert.equal(page.data.current, 2)
+  assert.equal(page.data.total, 45)
+  assert.equal(page.data.filters.traceId, 'trace-abc-001')
+  assert.equal(navigations.length, 0)
+  page._finishDetailClose()
+  assert.equal(page.data.containerVisible, false)
+  assert.equal(page.data.detailClosing, false)
+  assert.equal(page.data.listScrollTop, 360)
+
+  // 再次进入后滚动到新位置：点击返回按钮关闭后恢复最新停留位置。
+  page.onListScroll({ detail: { scrollTop: 780 } })
+  page.onOpenDetail({ currentTarget: { dataset: { id: 1001 } } })
+  ok(takeHeld(DETAIL_PATH).options, logDetail({ id: 1001 }))
+  await settle()
+  page.onCloseDetail()
+  assert.equal(page.data.containerVisible, false)
+  assert.equal(page.data.listScrollTop, 780)
+  page._finishDetailClose()
+  assert.equal(page.data.rows.length, 1)
+  assert.equal(page.data.rows[0].id, 2001)
+  assert.equal(page.data.current, 2)
+  assert.equal(page.data.filters.traceId, 'trace-abc-001')
+  assert.equal(navigations.length, 0)
 })

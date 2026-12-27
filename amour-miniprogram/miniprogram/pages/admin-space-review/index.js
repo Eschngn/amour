@@ -7,7 +7,7 @@
  * - POST /admin/space-review/item/approve、/admin/space-review/item/reject（项级通过 / 驳回）
  * 不提供 Web 之外的管理能力；未封装的「下架公开内容 / 暂停空间公开」不在小程序端提供。
  *
- * 页面为单页：列表 ⇄ 详情子视图切换（不新增路由），关闭详情后列表条件 / 页码 / 数据保持不变。
+ * iOS 在页面栈中打开详情，其余端在列表上方显示详情；返回保留列表条件、页码和数据。
  * 竞态：列表、详情各自维护递增序号（_listSeq / _detailSeq），成功与失败都只在「当前序号」时落地，
  * 过期响应 / 错误直接丢弃。审核动作全局互斥（_processing），提交期间按钮禁用防重复提交；
  * 成功后先落地成功提示、再 await Promise.all 重新拉取详情与当前页列表（保持筛选与页码）。
@@ -20,6 +20,8 @@ const {
   DETAIL_SWIPE_LOCK_SLOP,
   getWindowWidth,
   getDetailContainerStyle,
+  openNativeDetail,
+  closeNativeDetail,
   readSwipeTouch,
   hasSwipeEventTime,
   readSwipeEventTime,
@@ -92,6 +94,7 @@ Page({
     canLoadMore: false,
     refresherTriggered: false,
 
+    nativeDetail: false,
     containerVisible: false,
     containerStyle: '',
     detailVisible: false,
@@ -117,7 +120,9 @@ Page({
     emptyDetailText: EMPTY_DETAIL_TEXT,
   },
 
-  async onLoad() {
+  async onLoad(options) {
+    const id = Number(options?.detailId)
+    this._nativeDetailId = Number.isFinite(id) && id > 0 ? id : null
     this._ready = false
     this._listSeq = 0
     this._detailSeq = 0
@@ -125,11 +130,18 @@ Page({
     this._detailCloseTimer = null
     this._detailSwipe = null
     this._detailSwipeTimer = null
-    this.setData({ pageReady: false, containerStyle: getDetailContainerStyle() })
+    this.setData({
+      pageReady: false,
+      nativeDetail: this._nativeDetailId !== null,
+      containerStyle: getDetailContainerStyle(),
+    })
     return this._bootstrap()
   },
 
   onUnload() {
+    this._detailSeq += 1
+    this._listSeq += 1
+    this._ready = false
     this._clearDetailCloseTimer()
     this._clearDetailSwipeTimer()
   },
@@ -143,6 +155,10 @@ Page({
     }
     if (!allowed) return
     this._ready = true
+    if (this.data.nativeDetail) {
+      this.setData({ pageReady: true, detailVisible: true })
+      return this.loadDetail(this._nativeDetailId)
+    }
     this.setData({ pageReady: true })
     // 不阻塞 onLoad：列表加载自行管理 loading / 错误状态。
     this.loadList(1)
@@ -152,15 +168,16 @@ Page({
 
   /** 导航栏返回：详情子视图打开时先回到审核列表，列表态才退出页面栈。 */
   onNavBack() {
-    if (this.data.detailVisible) {
+    if (this.data.nativeDetail || this.data.detailVisible) {
       this.onCloseDetail()
       return
     }
     this.leavePage()
   },
 
-  /** 系统返回（右滑手势 / 安卓返回键）被 page-container 接管时，只关闭详情，不弹出菜单页。 */
+  /** page-container 的系统返回事件不能抢先结束正在进行的自定义触摸手势。 */
   onDetailBeforeLeave() {
+    if (this._detailSwipe) return
     if (this.data.detailVisible) this.onCloseDetail()
   },
 
@@ -291,8 +308,7 @@ Page({
         if (id !== null && id !== undefined) {
           await this.loadDetail(id, { keepDetail: true })
         }
-        const page = this.data.current
-        await this.loadList(page)
+        await this._refreshReviewList()
         return
       }
       await this.loadList(this.data.current)
@@ -398,6 +414,9 @@ Page({
     if (rawId === undefined || rawId === null || rawId === '') return
     const id = typeof rawId === 'number' ? rawId : Number(rawId)
     if (!Number.isFinite(id) || id <= 0) return
+    if (openNativeDetail(this, PAGE_ROUTE, `detailId=${id}`, {
+      refreshReviewList: () => { this.loadList(this.data.current) },
+    })) return
     this._clearDetailCloseTimer()
     this._clearDetailSwipeTimer()
     this._detailSwipe = null
@@ -585,7 +604,19 @@ Page({
 
   /** 关闭详情回列表：清理详情状态并递增详情序号，列表条件 / 页码 / 数据保持不变。 */
   onCloseDetail() {
+    if (this.data.nativeDetail) {
+      closeNativeDetail(this, `/${PAGE_ROUTE}`)
+      return
+    }
     this._beginCloseDetail(0)
+  },
+
+  _refreshReviewList() {
+    if (this.data.nativeDetail) {
+      this.getOpenerEventChannel?.()?.emit?.('refreshReviewList')
+      return
+    }
+    return this.loadList(this.data.current)
   },
 
   _beginCloseDetail(startOffset) {
@@ -840,7 +871,7 @@ Page({
     wx.showToast({ title: message, icon: 'none', duration: 2500 })
 
     try {
-      const tasks = [this.loadList(this.data.current)]
+      const tasks = [this._refreshReviewList()]
       if (this.data.detailVisible && this.data.detailTargetId === detailId) {
         tasks.unshift(this.loadDetail(detailId, { keepDetail: true }))
       }

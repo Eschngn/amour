@@ -22,6 +22,14 @@ public final class FrontendSiteConfigConstants {
     public static final String DEFAULT_COUPLE_HERO_PHOTO_2 = "frontend.default_couple_hero_photo_2";
 
     /**
+     * 恋爱广场开关配置键：值为 "0" 表示关闭，值为 "1" 表示开启。
+     *
+     * <p>默认开启：配置缺失、值为空或非法时一律按开启处理，避免配置尚未初始化时误关广场。
+     * 该键只用于开关判断，不属于公开图片键白名单 {@link #DEFAULT_IMAGE_KEYS}。</p>
+     */
+    public static final String PLAZA_ENABLED = "frontend.plaza_enabled";
+
+    /**
      * 公开接口允许返回的默认图片键；顺序与首页展示顺序一致。
      * 仅限图片类型，且服务端会再次校验 URL 合法性。
      */

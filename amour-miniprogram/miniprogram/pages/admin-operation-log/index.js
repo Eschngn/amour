@@ -4,6 +4,7 @@
  * 仅管理员可进入（guardPageReady → ADMIN 访问级别）；只调用 Web 同源的两个查询接口：
  * POST /admin/operation-log/list 与 POST /admin/operation-log/detail。
  * 不提供任何写 / 删 / 导出入口；请求正文、响应正文仅原样纯文本展示。
+ * iOS 在页面栈中打开详情，其余端在列表上方显示详情；返回保留列表位置。
  *
  * 竞态：列表与详情各自维护递增序号（_listSeq / _detailSeq），成功与失败都只在
  * 「当前序号」时落地状态，过期响应 / 错误直接丢弃；列表请求失败会清空旧列表并展示错误。
@@ -15,6 +16,9 @@ const {
   DETAIL_SWIPE_DURATION,
   DETAIL_SWIPE_LOCK_SLOP,
   getWindowWidth,
+  getDetailContainerStyle,
+  openNativeDetail,
+  closeNativeDetail,
   readSwipeTouch,
   hasSwipeEventTime,
   readSwipeEventTime,
@@ -76,14 +80,18 @@ Page({
     hasPrev: false,
     hasNext: false,
     canLoadMore: false,
+    /* 列表滚动位置：进入详情前记录，返回后由 scroll-top 对齐恢复。 */
+    listScrollTop: 0,
 
+    nativeDetail: false,
+    containerVisible: false,
+    containerStyle: '',
     detailVisible: false,
     detailClosing: false,
     detailClosingView: null,
     detailOffset: 0,
     detailTransition: false,
     detailDragging: false,
-    detailEntered: false,
     detailLoading: false,
     detailError: '',
     detail: null,
@@ -93,18 +101,28 @@ Page({
     bodyNotice: BODY_NOTICE,
   },
 
-  async onLoad() {
+  async onLoad(options) {
+    const id = Number(options?.detailId)
+    this._nativeDetailId = Number.isFinite(id) ? id : null
     this._ready = false
     this._listSeq = 0
     this._detailSeq = 0
     this._detailCloseTimer = null
     this._detailSwipe = null
     this._detailSwipeTimer = null
-    this.setData({ pageReady: false })
+    this._listScrollTop = 0
+    this._savedDetailScrollTop = 0
+    this.setData({
+      pageReady: false,
+      nativeDetail: this._nativeDetailId !== null,
+      containerStyle: getDetailContainerStyle(),
+    })
     return this._bootstrap()
   },
 
   onUnload() {
+    this._detailSeq += 1
+    this._listSeq += 1
     this._clearDetailCloseTimer()
     this._clearDetailSwipeTimer()
   },
@@ -118,6 +136,10 @@ Page({
     }
     if (!allowed) return
     this._ready = true
+    if (this.data.nativeDetail) {
+      this.setData({ pageReady: true, detailVisible: true })
+      return this.loadDetail(this._nativeDetailId)
+    }
     this.setData({ pageReady: true })
     // 不阻塞 onLoad：列表加载自行管理 loading / 错误状态。
     this.loadList(1)
@@ -324,17 +346,19 @@ Page({
     if (rawId === undefined || rawId === null || rawId === '') return
     const id = typeof rawId === 'number' ? rawId : Number(rawId)
     if (!Number.isFinite(id)) return
+    if (openNativeDetail(this, PAGE_ROUTE, `detailId=${id}`)) return
+    this._captureListPosition()
     this._clearDetailCloseTimer()
     this._clearDetailSwipeTimer()
     this._detailSwipe = null
     this.setData({
+      containerVisible: true,
       detailVisible: true,
       detailClosing: false,
       detailClosingView: null,
       detailOffset: 0,
       detailTransition: false,
       detailDragging: false,
-      detailEntered: false,
     })
     return this.loadDetail(id)
   },
@@ -396,8 +420,8 @@ Page({
       distance: 0,
     }
     // 手指按下即清掉残留过渡并进入跟手态；记录 drags 次数，仅本次手势维持无过渡。
-    // detailEntered=false 立即撤掉入场 animation，避免动画期间行内 transform 被覆盖。
-    const patch = { detailDragging: true, detailTransition: false, detailEntered: true }
+    // 进入动画由 page-container 负责，手势期间位移直接由 translateX 接管。
+    const patch = { detailDragging: true, detailTransition: false }
     if (this.data.detailOffset !== 0) patch.detailOffset = 0
     this.setData(patch)
   },
@@ -495,9 +519,13 @@ Page({
 
   /**
    * 关闭详情回列表：同步清理详情状态并递增详情序号，列表条件 / 页码 / 数据保持不变。
-   * 详情内容用离开瞬间的快照继续渲染，页面容器从右侧滑出后卸载。
+   * 点击返回 / 导航栏返回交给 page-container 滑出；右滑松手从手指当前位置继续滑出。
    */
   onCloseDetail() {
+    if (this.data.nativeDetail) {
+      closeNativeDetail(this, `/${PAGE_ROUTE}`)
+      return
+    }
     this._beginCloseDetail(0)
   },
 
@@ -518,10 +546,12 @@ Page({
     }
     const width = getWindowWidth()
     const start = Math.max(0, Math.min(Number(startOffset) || 0, width))
-    // 右滑跟手松手完成：详情层从手指当前位置继续滑出；
-    // 其余关闭（返回按钮 / 导航栏返回）从当前位置平滑滑出到屏宽。
+    // 右滑跟手松手完成：详情层从手指当前位置继续滑出，假页容器保持显示；
+    // 其余关闭（返回按钮 / 导航栏返回）交给 page-container 的右侧滑出过渡。
     const swipeClose = start > 0
+    this._restoreListPosition()
     this.setData({
+      containerVisible: swipeClose ? true : false,
       detailVisible: false,
       detailLoading: false,
       detailError: '',
@@ -530,25 +560,32 @@ Page({
       detailClosing: true,
       detailClosingView: closingView,
       detailOffset: swipeClose ? start : 0,
-      detailTransition: true,
-      detailDragging: !swipeClose,
+      detailTransition: swipeClose,
+      detailDragging: false,
     }, () => {
+      if (!swipeClose) return
       this.setData({ detailOffset: width })
     })
-    // 离场过渡结束后清掉快照与位移过渡。
+    // 容器离场由 page-container 的 afterleave 收尾；定时器仅作兜底。
+    const cleanupDelay = swipeClose ? DETAIL_LEAVE_DURATION : DETAIL_LEAVE_DURATION + 60
     const timer = setTimeout(() => {
       if (this._detailCloseTimer !== timer) return
       this._detailCloseTimer = null
       this._finishDetailClose()
-    }, DETAIL_LEAVE_DURATION + 20)
+    }, cleanupDelay)
     this._detailCloseTimer = timer
   },
 
   /** 收起详情层与页面容器：离场动画结束后清掉快照与位移过渡。 */
   _finishDetailClose() {
     this._clearDetailCloseTimer()
-    if (!this.data.detailClosing) return
+    if (!this.data.detailClosing) {
+      if (this.data.containerVisible) this.setData({ containerVisible: false })
+      return
+    }
+    this._restoreListPosition()
     this.setData({
+      containerVisible: false,
       detailClosing: false,
       detailClosingView: null,
       detailOffset: 0,
@@ -566,9 +603,50 @@ Page({
 
   /* ------------------------------ 返回层级 ------------------------------ */
 
+  /**
+   * 活动中的触摸手势由 touchend 按自定义阈值收尾，不能被 page-container 抢先关闭。
+   * 安卓返回键 / navigateBack 等没有活动触摸的系统返回仍逐级关闭详情。
+   */
+  onDetailBeforeLeave() {
+    if (this._detailSwipe) return
+    if (this.data.detailVisible) this._beginCloseDetail(0)
+  },
+
+  /** page-container 离场动画结束：收尾关闭态，避免容器残留。 */
+  onDetailAfterLeave() {
+    if (this.data.detailVisible) return
+    this._finishDetailClose()
+  },
+
+  /* ------------------------------ 上一级列表位置 ------------------------------ */
+
+  /** 列表 scroll-view 滚动时记录停留位置，供进入详情后再返回时恢复。 */
+  onListScroll(event) {
+    const top = event && event.detail ? Number(event.detail.scrollTop) : NaN
+    if (Number.isFinite(top) && top >= 0) this._listScrollTop = top
+  },
+
+  /** 进入详情前记住上一级日志列表的滚动位置（筛选、页码与已加载数据随页面保留）。 */
+  _captureListPosition() {
+    const tracked = Number(this._listScrollTop)
+    const fallback = Number(this.data.listScrollTop)
+    const top = Number.isFinite(tracked) && tracked >= 0
+      ? tracked
+      : (Number.isFinite(fallback) && fallback >= 0 ? fallback : 0)
+    this._savedDetailScrollTop = top
+  },
+
+  /** 返回上一级后显式对齐列表滚动位置，避免容器进出导致滚动位置丢失。 */
+  _restoreListPosition() {
+    const saved = Number(this._savedDetailScrollTop)
+    const target = Number.isFinite(saved) && saved >= 0 ? saved : 0
+    if (this.data.listScrollTop === target) return
+    this.setData({ listScrollTop: target })
+  },
+
   /** 导航栏返回：详情打开时先回到日志列表，列表态才退出页面栈。 */
   onNavBack() {
-    if (this.data.detailVisible) {
+    if (this.data.nativeDetail || this.data.detailVisible) {
       this.onCloseDetail()
       return
     }

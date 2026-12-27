@@ -84,6 +84,8 @@ globalThis.Component = (options) => {
 
 const auth = await import('../miniprogram/utils/auth.js')
 const sessionState = await import('../miniprogram/utils/session-state.js')
+const plazaSwitchModule = await import('../miniprogram/utils/plaza-switch.js')
+const plazaSwitch = plazaSwitchModule.default
 const { SESSION_STATUS, TAB_DEFINITIONS } = await import('../miniprogram/utils/session-constants.js')
 
 await import('../miniprogram/components/bottom-nav/bottom-nav.js')
@@ -175,12 +177,15 @@ function pushStatus(status, overrides = {}) {
   return snapshot
 }
 
-test.beforeEach(() => {
+test.beforeEach(async () => {
   storage.clear()
   navigations.length = 0
   toasts.length = 0
   handlers.clear()
   sessionState.resetForTests()
+  // 开关模块缓存跨用例共享：每个用例前重置为「默认开启」，避免关闭用例污染后续断言。
+  plazaSwitch.invalidatePlazaSwitchCache()
+  await plazaSwitch.ensurePlazaSwitch({ fetcher: async () => ({ enabled: true }) })
 })
 
 // ============================ bottom-nav ============================
@@ -340,6 +345,33 @@ test('点击当前 Tab 不做任何跳转', () => {
   const before = navigations.length
   nav.navigate({ currentTarget: { dataset: { page: 'home' } } })
   assert.equal(navigations.length, before)
+})
+
+test('恋爱广场开关关闭时隐藏「广场」Tab，其余 Tab 保持不变', async () => {
+  handlers.set('/gallery/switch', options => options.success(ok({ enabled: false })))
+  plazaSwitch.invalidatePlazaSwitchCache()
+  // 让订阅时的全局快照就是未登录，便于验证 ensurePlazaSwitch 完成后会重算可见 Tab。
+  sessionState.handleAuthCleared('test')
+  const nav = createNav()
+  await settle()
+
+  assert.equal(nav.data.tabLoading, false)
+  assert.equal(nav.data.showPlaza, false)
+  assert.equal(nav.data.showProfile, true)
+  assert.equal(nav.data.minimalTabs, true)
+})
+
+test('恋爱广场开关关闭时，有空间的完整 Tab 仅隐藏「广场」', async () => {
+  handlers.set('/gallery/switch', options => options.success(ok({ enabled: false })))
+  await loginWithSpace()
+  plazaSwitch.invalidatePlazaSwitchCache()
+  const nav = createNav()
+  await settle()
+
+  assert.equal(nav.data.tabLoading, false)
+  assert.equal(nav.data.showPlaza, false)
+  assert.equal(nav.data.showProfile, true)
+  assert.equal(nav.data.showHome, true)
 })
 
 // ============================ 「我的」页面 ============================

@@ -1,5 +1,6 @@
 import { post } from '../../utils/request'
 import { hasFrontendQueryPermission } from '../../utils/auth'
+import { resolvePublicFallbackRoute } from '../../utils/plaza-switch'
 import { withComponentPageViewTracking } from '../../utils/page-view-lifecycle'
 import { guardPageReady } from '../../utils/access-control'
 
@@ -100,7 +101,8 @@ Component(withComponentPageViewTracking({
       const allowed = await guardPageReady('pages/photo/photo')
       if (!allowed) return
       if (!hasFrontendQueryPermission('photo')) {
-        wx.reLaunch({ url: '/pages/plaza/index' })
+        // 权限缺失回到公开兜底落点（默认广场，开关关闭时落「我的」）。
+        wx.reLaunch({ url: resolvePublicFallbackRoute() })
         return
       }
       this.initialize()

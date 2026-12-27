@@ -1,5 +1,7 @@
 import { fetchPlazaSpaceDetail } from '../../api/plaza'
 import type { PlazaError } from '../../api/plaza'
+import { ensurePlazaSwitch } from '../../utils/plaza-switch'
+import { PROFILE_ROUTE } from '../../utils/session-constants'
 import { adaptPhotoDetail, formatPhotoDateTime } from '../../utils/plaza-adapter'
 import type { SpacePhotoView } from '../../types/plaza'
 import { withPageViewTracking } from '../../utils/page-view-lifecycle'
@@ -75,8 +77,15 @@ Page<PhotoPageData, PhotoCustom & PhotoMethods>(withPageViewTracking<PhotoPageDa
     unavailable: false,
   },
 
-  onLoad(query: Record<string, string | undefined>) {
+  async onLoad(query: Record<string, string | undefined>) {
     this.disposed = false
+    // 恋爱广场总开关关闭时不再加载照片详情，直接改道「我的」模块。
+    const plazaEnabled = await ensurePlazaSwitch()
+    if (this.disposed) return
+    if (!plazaEnabled) {
+      wx.reLaunch({ url: PROFILE_ROUTE })
+      return
+    }
     this.requestSeq = 0
     // 进入时先记录一次深度，避免 onShow 之前的返回兜底判断拿到 undefined。
     this.pageDepth = getCurrentPages().length

@@ -1,5 +1,6 @@
 import { post } from '../../utils/request'
 import { hasFrontendQueryPermission } from '../../utils/auth'
+import { resolvePublicFallbackRoute } from '../../utils/plaza-switch'
 import { withComponentPageViewTracking } from '../../utils/page-view-lifecycle'
 import { guardPageReady } from '../../utils/access-control'
 import { formatStoryStartYear } from '../../utils/story-content'
@@ -70,11 +71,11 @@ Component(withComponentPageViewTracking({
   lifetimes: {
     async attached() {
       // 页面守卫：未登录 / 无情侣空间时跳回「我的」并展示创建 / 绑定提示；
-      // 模块查询权限沿用项目原有逻辑，缺失时回到公开的恋爱广场。
+      // 模块查询权限沿用项目原有逻辑，缺失时回到公开兜底落点（广场关闭时落「我的」）。
       const allowed = await guardPageReady('pages/story/story')
       if (!allowed) return
       if (!hasFrontendQueryPermission('story')) {
-        wx.reLaunch({ url: '/pages/plaza/index' })
+        wx.reLaunch({ url: resolvePublicFallbackRoute() })
         return
       }
       this.loadOverview()

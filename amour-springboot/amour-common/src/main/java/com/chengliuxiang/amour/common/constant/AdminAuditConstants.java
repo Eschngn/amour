@@ -27,6 +27,8 @@ public final class AdminAuditConstants {
     public static final String ACTION_SPACE_PLAZA_ORDER_UPDATE = "SPACE_PLAZA_ORDER_UPDATE";
     /** 后台恢复恋爱广场默认排序。 */
     public static final String ACTION_SPACE_PLAZA_ORDER_RESET = "SPACE_PLAZA_ORDER_RESET";
+    /** 后台调整恋爱广场模块总开关。 */
+    public static final String ACTION_PLAZA_SWITCH_UPDATE = "PLAZA_SWITCH_UPDATE";
 
     public static final String ACTION_CONTENT_VIEW = "CONTENT_VIEW";
     public static final String ACTION_CONTENT_VISIBILITY = "CONTENT_VISIBILITY";

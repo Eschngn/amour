@@ -61,6 +61,24 @@ function normalizeRequestError(error: unknown, fallback: string): PlazaError {
   return toPlazaError(error, fallback)
 }
 
+/**
+ * 查询恋爱广场模块总开关。
+ *
+ * 匿名可访问，返回 { enabled }；后端配置缺失或查询异常时默认返回开启。
+ * 请求失败 / 返回缺失或非法时由 utils/plaza-switch 按开启兜底，不阻断广场访问。
+ */
+export async function fetchPlazaSwitch(): Promise<{ enabled: boolean }> {
+  try {
+    const result = await post<{ enabled: boolean }>('/gallery/switch', {})
+    if (!result || typeof result !== 'object' || Array.isArray(result)) {
+      return { enabled: true }
+    }
+    return result
+  } catch (error) {
+    throw normalizeRequestError(error, '恋爱广场开关查询失败')
+  }
+}
+
 /** 列表分页查询。current 从 1 开始。 */
 export async function fetchPlazaSpaces(query: PlazaPageQuery): Promise<PageResult<GallerySpaceCard>> {
   const current = Math.max(1, Math.floor(Number(query && query.current) || 1))

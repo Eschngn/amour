@@ -1,4 +1,5 @@
 import { reportPageView } from './api/analytics'
+import { ensurePlazaSwitch } from './utils/plaza-switch'
 import {
   configurePageViewReporting,
   notifyAppHide,
@@ -43,6 +44,9 @@ App<IAppOption>({
   },
 
   onLaunch() {
+    // 预取恋爱广场总开关：底部 Tab 显隐与公开详情页守卫需要尽早拿到开关值；
+    // 失败静默忽略，开关默认按开启处理，不阻塞启动流程。
+    ensurePlazaSwitch().catch(() => undefined)
     // 全局导航守卫：状态在停留期间变为不可访问时（退出登录 / token 失效 / 历史栈恢复），
     // 立即把当前受限页面安静改道到公开页（入口页 → 恋爱广场，其它页 → 「我的」），
     // 避免通过返回键继续浏览受限内容。

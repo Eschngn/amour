@@ -328,6 +328,7 @@
 <!-- 详情作为页面容器内的假页：右滑手势 / 安卓返回由客户端接管并滑出详情；
      容器内详情层使用捕获阶段触摸事件实现跟手位移、回弹与滑出过渡 -->
 <page-container
+  wx:if="{{!nativeDetail}}"
   show="{{containerVisible}}"
   overlay="{{false}}"
   position="right"
@@ -345,30 +346,11 @@
     capture-bind:touchend="onDetailTouchEnd"
     capture-bind:touchcancel="onDetailTouchCancel"
   >
-    <scroll-view
-      class="page-scroll"
-      scroll-y
-      enhanced
-      bounces="{{false}}"
-      show-scrollbar="{{false}}"
-      type="list"
-      refresher-enabled="{{true}}"
-      refresher-triggered="{{refresherTriggered}}"
-      refresher-background="#fdf9f6"
-      refresher-default-style="black"
-      bindrefresherrefresh="onRefresherRefresh"
-    >
-      <view class="admin-page admin-review">
-        <template
-          is="space-review-detail-view"
-          data="{{detail: detailClosing ? detailClosingView.detail : detail, detailLoading: detailClosing ? detailClosingView.detailLoading : detailLoading, detailError: detailClosing ? detailClosingView.detailError : detailError, actionNotice: detailClosing ? detailClosingView.actionNotice : actionNotice, actionError: detailClosing ? detailClosingView.actionError : actionError, approveReason: detailClosing ? detailClosingView.approveReason : approveReason, rejectReason: detailClosing ? detailClosingView.rejectReason : rejectReason, processing: processing, processingKey: processingKey, emptyDetailText: emptyDetailText}}"
-        />
-      </view>
-    </scroll-view>
+    <template is="detail-scroll" data="{{detail: detailClosing ? detailClosingView.detail : detail, detailLoading: detailClosing ? detailClosingView.detailLoading : detailLoading, detailError: detailClosing ? detailClosingView.detailError : detailError, actionNotice: detailClosing ? detailClosingView.actionNotice : actionNotice, actionError: detailClosing ? detailClosingView.actionError : actionError, approveReason: detailClosing ? detailClosingView.approveReason : approveReason, rejectReason: detailClosing ? detailClosingView.rejectReason : rejectReason, processing: processing, processingKey: processingKey, emptyDetailText: emptyDetailText, refresherTriggered}}" />
   </view>
 </page-container>
 
-<view class="page-stage">
+<view wx:if="{{!nativeDetail}}" class="page-stage">
   <!-- 列表层常驻：打开详情期间不卸载，返回后滚动位置、筛选条件、分页与已加载数据保持不变 -->
   <view class="page-layer page-layer--list">
     <scroll-view
@@ -563,4 +545,31 @@
   </view>
 
   <!-- 列表层常驻；详情打开期间由 page-container 以假页形式覆盖在其上 -->
+</view>
+
+<template name="detail-scroll">
+  <scroll-view
+    class="page-scroll"
+    scroll-y
+    enhanced
+    bounces="{{false}}"
+    show-scrollbar="{{false}}"
+    type="list"
+    refresher-enabled="{{true}}"
+    refresher-triggered="{{refresherTriggered}}"
+    refresher-background="#fdf9f6"
+    refresher-default-style="black"
+    bindrefresherrefresh="onRefresherRefresh"
+  >
+    <view class="admin-page admin-review">
+      <template
+        is="space-review-detail-view"
+        data="{{detail, detailLoading, detailError, actionNotice, actionError, approveReason, rejectReason, processing, processingKey, emptyDetailText, refresherTriggered}}"
+      />
+    </view>
+  </scroll-view>
+</template>
+
+<view wx:if="{{nativeDetail && pageReady}}" class="page-stage">
+  <template is="detail-scroll" data="{{detail, detailLoading, detailError, actionNotice, actionError, approveReason, rejectReason, processing, processingKey, emptyDetailText, refresherTriggered}}" />
 </view>

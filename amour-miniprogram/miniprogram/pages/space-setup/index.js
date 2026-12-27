@@ -12,6 +12,7 @@
  * - 失败保留当前输入与页面状态，展示明确错误和重试入口。
  */
 const { guardPageReady, navigateWithGuard, openSpaceSetup } = require('../../utils/access-control')
+const { resolvePublicFallbackRoute } = require('../../utils/plaza-switch')
 const { withPageViewTracking } = require('../../utils/page-view-lifecycle')
 const {
   createCoupleSpace,
@@ -32,7 +33,6 @@ const {
   SESSION_STATUS,
   SPACE_HOME_ROUTE,
   PROFILE_ROUTE,
-  PLAZA_ROUTE,
 } = require('../../utils/session-constants')
 const {
   canDestroySpace,
@@ -698,8 +698,9 @@ Page(withPageViewTracking({
       spaceInfoSyncError: '',
     })
     wx.showToast({ title: '情侣空间已销毁', icon: 'success', duration: 1500 })
+    // 销毁成功后的公开落点：默认恋爱广场，开关关闭时落「我的」。
     wx.reLaunch({
-      url: PLAZA_ROUTE,
+      url: resolvePublicFallbackRoute(),
       fail: () => wx.reLaunch({ url: PROFILE_ROUTE }),
     })
   },
@@ -1502,11 +1503,11 @@ Page(withPageViewTracking({
     this.spaceInfoDiscardConfirming = false
   },
 
-  /** 兜底离开：回到「我的」，失败时退到公开的恋爱广场。 */
+  /** 兜底离开：回到「我的」，失败时退到公开兜底落点（开关关闭时落「我的」）。 */
   onBackToProfile() {
     wx.reLaunch({
       url: PROFILE_ROUTE,
-      fail: () => wx.reLaunch({ url: PLAZA_ROUTE }),
+      fail: () => wx.reLaunch({ url: resolvePublicFallbackRoute() }),
     })
   },
 

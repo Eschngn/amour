@@ -3,12 +3,15 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
 /**
- * 管理员「空间管理」页面（只读）页面级测试。
+ * 管理员「空间管理」页面（查询 + 恋爱广场开关写操作）页面级测试。
  *
  * 用最小的小程序运行时桩（wx / Page / getApp）加载真实页面定义与真实的基础层
  * （guardPageReady / session-state / auth / request / admin-space API），覆盖：
  * - 页面结构：自定义 navigation-bar、无 bottom-nav、wx:for 与 wx:if 不同元素、
- *   WXML 事件处理器均有定义、只读边界（无人工恢复 / 广场排序写入口）；
+ *   WXML 事件处理器均有定义、查询接口 + 唯一写接口边界（无人工恢复 / 广场排序写入口）；
+ * - 恋爱广场开关：加载成功 / 失败、确认弹窗取消不发写请求、切换成功刷新与失败提示；
+ * - 空间列表：筛选 payload（keyword / status 0..6 / visibility 0..1）、分页与加载更多、
+ *   空态、错误 + 重试、刷新保持筛选、重置、过期响应丢弃；
  * - onLoad 守卫：非管理员静默拦截回「我的」、未登录走登录引导、不放行不发请求；
  * - 空间列表：筛选 payload（keyword / status 0..6 / visibility 0..1）、分页与加载更多、
  *   空态、错误 + 重试、刷新保持筛选、重置、过期响应丢弃；
@@ -17,8 +20,10 @@ import { readFileSync } from 'node:fs'
  * - 留档视图：按需加载与视图切换、keyword / restored 筛选、分页、错误重试、竞态；
  * - 留档详情：字段 / 完整性 / 冲突 / 成员 / 生命周期、已恢复与空数据回退、错误重试与竞态。
  *
- * 只允许调用四个 Web 同源查询接口：
- * /admin/space/list、/admin/space/detail、/admin/space/archive/list、/admin/space/archive/detail。
+ * 允许调用四个 Web 同源查询接口：
+ * /admin/space/list、/admin/space/detail、/admin/space/archive/list、/admin/space/archive/detail，
+ * 以及本页唯一写操作对应的开关查询 / 写入接口：
+ * /admin/space/plaza-switch/query、/admin/space/plaza-switch/update。
  */
 
 const storage = new Map()
@@ -27,6 +32,8 @@ const held = []
 const routes = new Map()
 const navigations = []
 const toasts = []
+const modals = []
+let modalConfirm = true
 let pageOptions = null
 /** 模拟真实页面栈：默认停留在「我的」→ 空间管理；可临时替换以覆盖栈底直达场景。 */
 let currentPages = [
@@ -55,6 +62,12 @@ function installWx() {
       toasts.push(options && options.title)
       if (options && options.success) options.success()
     },
+    showModal(options) {
+      modals.push(options)
+      if (options && typeof options.success === 'function') {
+        options.success({ confirm: modalConfirm, cancel: !modalConfirm })
+      }
+    },
     reLaunch(options) {
       navigations.push({ type: 'reLaunch', url: options.url })
       if (options.success) options.success()
@@ -62,6 +75,7 @@ function installWx() {
     navigateTo(options) {
       navigations.push({ type: 'navigateTo', url: options.url })
       if (options.success) options.success()
+      if (options.complete) options.complete()
     },
     switchTab(options) {
       navigations.push({ type: 'switchTab', url: options.url })
@@ -87,6 +101,7 @@ await import('../miniprogram/pages/admin-space/index.js')
 const auth = await import('../miniprogram/utils/auth.js')
 const sessionState = await import('../miniprogram/utils/session-state.js')
 const spaceApi = await import('../miniprogram/api/admin-space.ts')
+const plazaSwitch = (await import('../miniprogram/utils/plaza-switch.js')).default
 
 const PAGE_FILE = new URL('../miniprogram/pages/admin-space/index.js', import.meta.url)
 const WXML_FILE = new URL('../miniprogram/pages/admin-space/index.wxml', import.meta.url)
@@ -588,9 +603,11 @@ test.beforeEach(() => {
   routes.clear()
   navigations.length = 0
   toasts.length = 0
+  modals.length = 0
+  modalConfirm = true
 })
 
-/* ============================ 页面结构与只读边界 ============================ */
+/* ============================ 页面结构与查询 + 唯一写接口边界 ============================ */
 
 test('页面结构：自定义 navigation-bar、无 bottom-nav、wx:for 与 wx:if 不同元素、事件处理器均有定义', () => {
   const wxml = readFileSync(WXML_FILE, 'utf8')
@@ -633,10 +650,24 @@ test('页面结构：自定义 navigation-bar、无 bottom-nav、wx:for 与 wx:i
     assert.equal(typeof pageOptions[name], 'function', `WXML 事件 ${name} 必须有页面方法`)
   })
 
-  // 只读边界：不提供人工恢复 / 广场排序等写方法
+  // 写操作边界：仅恋爱广场开关一个写入口，不提供人工恢复 / 广场排序等写方法
+  assert.equal(typeof pageOptions.onTogglePlazaSwitch, 'function')
   ;['restore', 'restoreSpace', 'restoreArchive', 'onRestore', 'savePlazaPriority', 'resetPlazaOrder', 'openPlazaOrder'].forEach((name) => {
     assert.equal(pageOptions[name], undefined, `不应存在写操作入口 ${name}`)
   })
+
+  // 恋爱广场开关卡片与页头副标题文案
+  ;[
+    '恋爱广场',
+    '已开启',
+    '已关闭',
+    '关闭广场',
+    '开启广场',
+    '人工恢复与广场排序需在 Web 管理控制台完成，恋爱广场开关可在本页调整',
+  ].forEach((text) => {
+    assert.ok(wxml.includes(text), `WXML 缺少开关卡片文案：${text}`)
+  })
+  assert.equal(typeof pageOptions.onTogglePlazaSwitch, 'function', 'WXML 的 onTogglePlazaSwitch 必须有页面方法')
 
   // 文案：空态 / 只读提示
   ;[
@@ -660,7 +691,7 @@ test('页面结构：自定义 navigation-bar、无 bottom-nav、wx:for 与 wx:i
   assert.match(js, /guardPageReady\(PAGE_ROUTE, \{ silent: true \}\)/)
 })
 
-test('只读边界：API 仅封装四个 Web 同源查询接口；全流程只访问这四个路径', async () => {
+test('查询接口 + 唯一写接口：API 封装四个查询与开关读写；全流程只访问这些路径', async () => {
   const apiSource = readFileSync(API_FILE, 'utf8')
   const exported = [...apiSource.matchAll(/export function (\w+)/g)].map(m => m[1])
   assert.deepEqual(exported, [
@@ -668,6 +699,8 @@ test('只读边界：API 仅封装四个 Web 同源查询接口；全流程只�
     'fetchAdminSpaceDetail',
     'fetchAdminSpaceArchivePage',
     'fetchAdminSpaceArchiveDetail',
+    'fetchAdminPlazaSwitch',
+    'updateAdminPlazaSwitch',
   ])
   const paths = [...apiSource.matchAll(/post<(?:[^()']|'[^']*')*?>\('(\/admin\/space[^']+)'/g)].map(m => m[1])
   assert.deepEqual(paths.sort(), [
@@ -675,11 +708,24 @@ test('只读边界：API 仅封装四个 Web 同源查询接口；全流程只�
     '/admin/space/archive/list',
     '/admin/space/detail',
     '/admin/space/list',
+    '/admin/space/plaza-switch/query',
+    '/admin/space/plaza-switch/update',
   ])
+  // 写接口仅此一个：除四个查询与开关查询外，只剩 plaza-switch/update。
+  const queryPaths = [
+    '/admin/space/archive/detail',
+    '/admin/space/archive/list',
+    '/admin/space/detail',
+    '/admin/space/list',
+    '/admin/space/plaza-switch/query',
+  ]
+  assert.deepEqual(paths.filter(path => !queryPaths.includes(path)), ['/admin/space/plaza-switch/update'])
+  assert.deepEqual(exported.filter(name => !name.startsWith('fetch')), ['updateAdminPlazaSwitch'])
   assert.equal(typeof spaceApi.fetchAdminSpaceRestore, 'undefined')
   assert.equal(typeof spaceApi.fetchAdminSpaceArchiveRestore, 'undefined')
 
   const page = await mountAdminPage()
+  ok(takeHeld('/admin/space/plaza-switch/query').options, { enabled: true })
   ok(takeHeld('/admin/space/list').options, { records: [spaceRow()], total: 1 })
   await settle()
 
@@ -702,6 +748,7 @@ test('只读边界：API 仅封装四个 Web 同源查询接口；全流程只�
     '/admin/space/archive/list',
     '/admin/space/detail',
     '/admin/space/list',
+    '/admin/space/plaza-switch/query',
   ])
   admin.forEach((record) => {
     assert.doesNotMatch(record.path, /restore|plaza-order/i)
@@ -2604,14 +2651,64 @@ test('视图切换会关闭留档详情并使其在途请求失效', async () =>
 
 /* ============================ 返回层级（逐级返回） ============================ */
 
-test('返回层级结构：导航栏返回交给页面自定义（delta=0 + bind:back），空间 / 留档详情层直接承载跟手右滑与离场过渡，不再用 page-container 拦截手势', () => {
+test('iOS 空间和留档详情各自压入真实页面栈，返回到原列表', async () => {
+  const list = await mountAdminPage()
+  ok(takeHeld('/admin/space/plaza-switch/query').options, { enabled: true })
+  ok(takeHeld('/admin/space/list').options, { total: 1, records: [spaceRow()] })
+  await settle()
+  wx.getDeviceInfo = () => ({ platform: 'ios' })
+  list.onOpenSpaceDetail({ currentTarget: { dataset: { spaceId: 101 } } })
+  let detail = createPage()
+  let load = detail.onLoad({ detailId: '101' })
+  await settle()
+  ok(takeHeld('/admin/space/detail').options, spaceDetail())
+  await load
+  assert.equal(detail.data.nativeDetail, true)
+  assert.equal(detail.data.containerVisible, false)
+  assert.equal(detail.data.detailVisible, true)
+  detail.onCloseSpaceDetail()
+  assert.equal(list.data.detailVisible, false)
+
+  list.onSwitchView({ currentTarget: { dataset: { view: 'archives' } } })
+  ok(takeHeld('/admin/space/archive/list').options, { total: 1, records: [archiveRow()] })
+  await settle()
+  list.onOpenArchiveDetail({ currentTarget: { dataset: { archiveId: 501 } } })
+  detail = createPage()
+  load = detail.onLoad({ detailId: '501', view: 'archives' })
+  await settle()
+  ok(takeHeld('/admin/space/archive/detail').options, archiveDetail())
+  await load
+  assert.equal(detail.data.nativeDetail, true)
+  assert.equal(detail.data.containerVisible, false)
+  assert.equal(detail.data.archiveDetailVisible, true)
+  detail.onCloseArchiveDetail()
+  assert.equal(list.data.archiveDetailVisible, false)
+  assert.equal(list.data.view, 'archives')
+  assert.deepEqual(navigations, [
+    { type: 'navigateTo', url: '/pages/admin-space/index?detailId=101' },
+    { type: 'navigateBack', delta: 1, url: '' },
+    { type: 'navigateTo', url: '/pages/admin-space/index?detailId=501&view=archives' },
+    { type: 'navigateBack', delta: 1, url: '' },
+  ])
+})
+
+test('返回层级结构：导航栏返回交给页面自定义（delta=0 + bind:back），详情态由 page-container 假页接管右滑 / 物理返回与离场过渡', () => {
   const wxml = readFileSync(WXML_FILE, 'utf8')
   assert.match(
     wxml,
     /<navigation-bar[^>]*back="\{\{true\}\}"[^>]*delta="\{\{0\}\}"[^>]*bind:back="onNavBack"/,
     '导航栏返回不能默认弹出一整页，需由 onNavBack 按详情 / 列表层级处理',
   )
-  assert.doesNotMatch(wxml, /<page-container[\s>]/, 'page-container 会抢占系统右滑但不能带动详情位移，不能用于详情返回')
+  const containers = wxml.match(/<page-container[\s>]/g) || []
+  assert.equal(containers.length, 1, '每页最多一个 page-container')
+  assert.match(wxml, /<page-container[^>]*show="\{\{containerVisible\}\}"/, '仅详情打开时展示假页容器')
+  assert.match(wxml, /<page-container[^>]*overlay="\{\{false\}\}"/, '不显示遮罩、不遮挡详情内容')
+  assert.match(wxml, /<page-container[^>]*position="right"/, '详情从右侧滑入 / 滑出')
+  assert.match(wxml, /<page-container[^>]*custom-style="\{\{containerStyle\}\}"/, '容器定位在导航栏以下')
+  assert.match(wxml, /<page-container[^>]*bind:beforeleave="onDetailBeforeLeave"/)
+  assert.match(wxml, /<page-container[^>]*bind:afterleave="onDetailAfterLeave"/, '离场动画结束后收尾关闭态')
+  assert.match(wxml, /scroll-top="\{\{listScrollTop\}\}"/, '列表滚动位置由 scroll-top 对齐恢复')
+  assert.match(wxml, /bindscroll="onListScroll"/, '记录列表滚动位置')
   assert.match(wxml, /style="transform: translateX\(\{\{detailOffset\}\}px\);"/)
   assert.match(wxml, /style="transform: translateX\(\{\{archiveDetailOffset\}\}px\);"/)
 })
@@ -2633,14 +2730,16 @@ test('返回层级：空间详情打开时导航栏返回 / 右滑返回只关�
   assert.equal(page.data.detail, null)
   assert.equal(page.data.detailSpaceId, null)
   assert.equal(page.data.detailClosing, true, '离场期间用离开瞬间快照继续渲染')
-  assert.equal(page.data.detailTransition, true, '点击返回时也以连续过渡滑出')
-  assert.equal(page.data.detailOffset, 375, '滑出至屏宽')
+  assert.equal(page.data.containerVisible, false, '点击返回交给 page-container 的右侧滑出过渡')
+  assert.equal(page.data.detailTransition, false)
+  assert.equal(page.data.detailOffset, 0)
   assert.equal(page.data.view, 'spaces')
   assert.equal(page.data.spaceRows.length, 1, '列表数据与筛选保持不变')
   assert.equal(page.data.spaceCurrent, 1)
   assert.equal(navigations.length, 0, '详情态返回不能离开空间管理页')
   // 离场动画结束后收尾关闭态。
   page._finishSpaceDetailClose()
+  assert.equal(page.data.containerVisible, false)
   assert.equal(page.data.detailClosing, false)
   assert.equal(page.data.detailClosingView, null)
   assert.equal(page.data.detailOffset, 0)
@@ -2678,9 +2777,14 @@ test('返回层级：留档详情打开时返回只关闭留档详情并留在�
   assert.equal(page.data.archiveDetailId, null)
   assert.equal(page.data.view, 'archives', '返回后仍停留在留档菜单视图')
   assert.equal(page.data.archiveRows.length, 1, '留档列表数据与页码保持不变')
-  assert.equal(page.data.archiveDetailTransition, true)
-  assert.equal(page.data.archiveDetailOffset, 375)
+  assert.equal(page.data.containerVisible, false)
+  assert.equal(page.data.archiveDetailClosing, true)
+  assert.equal(page.data.archiveDetailTransition, false)
+  assert.equal(page.data.archiveDetailOffset, 0)
   assert.equal(navigations.length, 0)
+  page._finishArchiveDetailClose()
+  assert.equal(page.data.archiveDetailClosing, false)
+  assert.equal(page.data.containerVisible, false)
 
   page.onOpenArchiveDetail({ currentTarget: { dataset: { archiveId: 501 } } })
   ok(takeHeld('/admin/space/archive/detail').options, archiveDetail())
@@ -2749,9 +2853,15 @@ test('右滑返回手势：空间详情跟手位移 / 回弹 / 完成返回保�
 
   // 跟手位移
   page.onSpaceDetailTouchStart({ touches: [{ clientX: 20, clientY: 200 }], timeStamp: 1000 })
+  page.onDetailBeforeLeave()
+  assert.equal(page.data.detailVisible, true, 'page-container 不能在活动触摸期间关闭详情')
+  assert.equal(page.data.containerVisible, true)
   page.onSpaceDetailTouchMove({ touches: [{ clientX: 70, clientY: 201 }], timeStamp: 1200 })
   assert.equal(page.data.detailOffset, 50)
   assert.equal(page.data.detailTransition, false)
+  page.onDetailBeforeLeave()
+  assert.equal(page.data.detailVisible, true)
+  assert.equal(page.data.detailOffset, 50)
 
   // 未达阈值：回弹复位
   page.onSpaceDetailTouchEnd({ changedTouches: [{ clientX: 70, clientY: 201 }], timeStamp: 1300 })
@@ -2763,10 +2873,14 @@ test('右滑返回手势：空间详情跟手位移 / 回弹 / 完成返回保�
   page.onSpaceDetailTouchStart({ touches: [{ clientX: 20, clientY: 200 }], timeStamp: 2000 })
   page.onSpaceDetailTouchMove({ touches: [{ clientX: 170, clientY: 200 }], timeStamp: 2200 })
   assert.equal(page.data.detailOffset, 150)
+  page.onDetailBeforeLeave()
+  assert.equal(page.data.detailVisible, true, '阈值在 touchend 时判定，不能被组件提前完成')
+  assert.equal(page.data.detailOffset, 150)
   page.onSpaceDetailTouchEnd({ changedTouches: [{ clientX: 170, clientY: 200 }], timeStamp: 2300 })
   assert.equal(page.data.detailVisible, false)
   assert.equal(page.data.detail, null)
   assert.equal(page.data.detailClosing, true)
+  assert.equal(page.data.containerVisible, true, '跟手滑出阶段由详情层接管位移，假页容器保持展示')
   assert.equal(page.data.detailOffset, 375, '松手后从手指位置连续滑出到屏宽')
   assert.equal(page.data.detailTransition, true, '松手完成返回时开启过渡')
   assert.equal(page.data.view, 'spaces')
@@ -2785,6 +2899,9 @@ test('右滑返回手势：空间详情跟手位移 / 回弹 / 完成返回保�
   navigations.length = 0
   page.onArchiveDetailTouchStart({ touches: [{ clientX: 20, clientY: 200 }], timeStamp: 3000 })
   page.onArchiveDetailTouchMove({ touches: [{ clientX: 170, clientY: 200 }], timeStamp: 3200 })
+  assert.equal(page.data.archiveDetailOffset, 150)
+  page.onDetailBeforeLeave()
+  assert.equal(page.data.archiveDetailVisible, true, '留档详情触摸未松开时不提前关闭')
   assert.equal(page.data.archiveDetailOffset, 150)
   page.onArchiveDetailTouchEnd({ changedTouches: [{ clientX: 170, clientY: 200 }], timeStamp: 3300 })
   assert.equal(page.data.archiveDetailVisible, false)
@@ -2851,4 +2968,251 @@ test('右滑返回跟手态：空间 / 留档详情确认横向右滑后进入 d
   await new Promise(resolve => setTimeout(resolve, DETAIL_BOUNCE_WAIT))
   assert.equal(page.data.archiveDetailTransition, false)
   assert.equal(page.data.archiveDetailDragging, false)
+})
+
+test('系统右滑返回：空间 / 留档详情由 page-container 接管，只关闭详情回到上一级列表并恢复进入前滚动位置', async () => {
+  const page = await mountAdminPage()
+  ok(takeHeld('/admin/space/list').options, {
+    records: [spaceRow({ spaceId: 101 }), spaceRow({ spaceId: 102 })],
+    total: 2,
+  })
+  await settle()
+  page.onListScroll({ detail: { scrollTop: 468 } })
+  page.onOpenSpaceDetail({ currentTarget: { dataset: { spaceId: 101 } } })
+  ok(takeHeld('/admin/space/detail').options, spaceDetail())
+  await settle()
+  assert.equal(page.data.containerVisible, true)
+  assert.equal(page.data.detailVisible, true)
+  navigations.length = 0
+
+  // 系统右滑 / 安卓返回键 / navigateBack 被 page-container 接管：beforeleave 只关闭详情，不弹栈。
+  page.onDetailBeforeLeave()
+  assert.equal(page.data.containerVisible, false)
+  assert.equal(page.data.detailVisible, false)
+  assert.equal(page.data.detail, null)
+  assert.equal(page.data.detailSpaceId, null)
+  assert.equal(page.data.detailClosing, true, '离场期间用离开瞬间快照继续渲染')
+  assert.equal(page.data.detailOffset, 0)
+  assert.equal(page.data.detailTransition, false)
+  assert.equal(page.data.view, 'spaces')
+  assert.equal(page.data.spaceRows.length, 2)
+  assert.equal(page.data.listScrollTop, 468, '返回上一级时恢复进入详情前的列表滚动位置')
+  assert.equal(navigations.length, 0, '系统右滑不能退出到「我的」')
+
+  page.onDetailAfterLeave()
+  assert.equal(page.data.containerVisible, false)
+  assert.equal(page.data.detailClosing, false)
+  assert.equal(page.data.detailClosingView, null)
+  assert.equal(page.data.detailOffset, 0)
+
+  // 留档详情走同一容器：只关留档详情，停留留档菜单并恢复滚动位置。
+  page.onSwitchView({ currentTarget: { dataset: { view: 'archives' } } })
+  ok(takeHeld('/admin/space/archive/list').options, { records: [archiveRow()], total: 1 })
+  await settle()
+  page.onListScroll({ detail: { scrollTop: 240 } })
+  page.onOpenArchiveDetail({ currentTarget: { dataset: { archiveId: 501 } } })
+  ok(takeHeld('/admin/space/archive/detail').options, archiveDetail())
+  await settle()
+  assert.equal(page.data.containerVisible, true)
+  navigations.length = 0
+
+  page.onDetailBeforeLeave()
+  assert.equal(page.data.containerVisible, false)
+  assert.equal(page.data.archiveDetailVisible, false)
+  assert.equal(page.data.archiveDetail, null)
+  assert.equal(page.data.archiveDetailClosing, true)
+  assert.equal(page.data.archiveDetailOffset, 0)
+  assert.equal(page.data.view, 'archives')
+  assert.equal(page.data.archiveRows.length, 1)
+  assert.equal(page.data.listScrollTop, 240)
+  assert.equal(navigations.length, 0)
+
+  page.onDetailAfterLeave()
+  assert.equal(page.data.archiveDetailClosing, false)
+  assert.equal(page.data.containerVisible, false)
+})
+
+test('列表位置恢复：空间详情跟手右滑 / 返回按钮关闭后，列表滚动位置与筛选、页码、数据保持不变', async () => {
+  const page = await mountAdminPage()
+  ok(takeHeld('/admin/space/list').options, { records: [spaceRow({ spaceId: 101 })], total: 25 })
+  await settle()
+  page.onSpaceNext()
+  ok(takeHeld('/admin/space/list').options, { records: [spaceRow({ spaceId: 111 })], total: 25 })
+  await settle()
+  page.onSpaceKeywordInput({ detail: { value: '星河' } })
+  page.onSpaceKeywordConfirm()
+  ok(takeHeld('/admin/space/list').options, { records: [spaceRow({ spaceId: 101 })], total: 25 })
+  await settle()
+  page.onListScroll({ detail: { scrollTop: 512 } })
+  navigations.length = 0
+
+  // 跟手右滑达到阈值关闭：容器保持展示，滑出结束后收起容器，列表回到进入前位置。
+  page.onOpenSpaceDetail({ currentTarget: { dataset: { spaceId: 101 } } })
+  ok(takeHeld('/admin/space/detail').options, spaceDetail())
+  await settle()
+  page.onSpaceDetailTouchStart({ touches: [{ clientX: 20, clientY: 200 }], timeStamp: 1000 })
+  page.onSpaceDetailTouchMove({ touches: [{ clientX: 170, clientY: 200 }], timeStamp: 1200 })
+  page.onSpaceDetailTouchEnd({ changedTouches: [{ clientX: 170, clientY: 200 }], timeStamp: 1300 })
+  assert.equal(page.data.containerVisible, true)
+  assert.equal(page.data.detailOffset, 375)
+  assert.equal(page.data.listScrollTop, 512, '开始返回即恢复列表滚动位置')
+  assert.equal(page.data.spaceCurrent, 1)
+  assert.equal(page.data.spaceQuery.keyword, '星河')
+  assert.equal(page.data.spaceRows[0].spaceId, 101)
+  assert.equal(navigations.length, 0)
+  page._finishSpaceDetailClose()
+  assert.equal(page.data.containerVisible, false)
+  assert.equal(page.data.detailClosing, false)
+  assert.equal(page.data.listScrollTop, 512)
+
+  // 再次进入后滚动到新位置：点击返回按钮关闭后恢复最新停留位置。
+  page.onListScroll({ detail: { scrollTop: 688 } })
+  page.onOpenSpaceDetail({ currentTarget: { dataset: { spaceId: 101 } } })
+  ok(takeHeld('/admin/space/detail').options, spaceDetail())
+  await settle()
+  page.onCloseSpaceDetail()
+  assert.equal(page.data.containerVisible, false)
+  assert.equal(page.data.listScrollTop, 688)
+  page._finishSpaceDetailClose()
+  assert.equal(page.data.spaceRows.length, 1)
+  assert.equal(page.data.spaceRows[0].spaceId, 101)
+  assert.equal(page.data.spaceQuery.keyword, '星河')
+  assert.equal(page.data.spaceCurrent, 1)
+  assert.equal(navigations.length, 0)
+})
+
+/* ============================ 恋爱广场开关 ============================ */
+
+test('恋爱广场开关：加载成功展示当前状态，加载失败展示错误且不影响空间列表', async () => {
+  const page = await mountAdminPage()
+  ok(takeHeld('/admin/space/plaza-switch/query').options, { enabled: false })
+  ok(takeHeld('/admin/space/list').options, { records: [spaceRow()], total: 1 })
+  await settle()
+  assert.equal(page.data.plazaSwitchEnabled, false)
+  assert.equal(page.data.plazaSwitchLoaded, true)
+  assert.equal(page.data.plazaSwitchLoading, false)
+  assert.equal(page.data.plazaSwitchError, '')
+
+  // 加载失败：保留错误文案，不阻塞空间列表。
+  page.loadPlazaSwitch()
+  bizError(takeHeld('/admin/space/plaza-switch/query').options, '开关查询异常')
+  await settle()
+  assert.equal(page.data.plazaSwitchError, '开关查询异常')
+  assert.equal(page.data.plazaSwitchLoading, false)
+  assert.equal(page.data.spaceRows.length, 1)
+
+  // 再次加载成功清除错误。
+  page.loadPlazaSwitch()
+  ok(takeHeld('/admin/space/plaza-switch/query').options, { enabled: true })
+  await settle()
+  assert.equal(page.data.plazaSwitchEnabled, true)
+  assert.equal(page.data.plazaSwitchError, '')
+})
+
+test('恋爱广场开关：确认后调用写接口，成功后提示并刷新状态', async () => {
+  const page = await mountAdminPage()
+  ok(takeHeld('/admin/space/plaza-switch/query').options, { enabled: true })
+  ok(takeHeld('/admin/space/list').options, { records: [], total: 0 })
+  await settle()
+
+  // 关闭广场：确认弹窗说明两端落点与入口变化，确认后带 enabled=false 调用写接口。
+  modalConfirm = true
+  page.onTogglePlazaSwitch()
+  const closeModal = modals[modals.length - 1]
+  assert.ok(closeModal)
+  assert.match(closeModal.title, /关闭广场/)
+  assert.match(closeModal.content, /Web 端进入会跳转登录页、小程序端进入会落在「我的」/)
+  const closeRequest = takeHeld('/admin/space/plaza-switch/update')
+  assert.deepEqual(closeRequest.data, { enabled: false })
+  ok(closeRequest.options, { enabled: false })
+  await settle()
+  assert.equal(page.data.plazaSwitchSaving, false)
+  assert.equal(page.data.plazaSwitchEnabled, false)
+  assert.equal(page.data.plazaSwitchLoaded, true)
+  assert.ok(toasts.includes('恋爱广场已关闭'))
+  // 写成功后刷新开关状态。
+  ok(takeHeld('/admin/space/plaza-switch/query').options, { enabled: false })
+  await settle()
+  assert.equal(page.data.plazaSwitchEnabled, false)
+
+  // 开启广场：确认文案说明入口恢复，成功后刷新回开启。
+  modalConfirm = true
+  page.onTogglePlazaSwitch()
+  const openModal = modals[modals.length - 1]
+  assert.match(openModal.title, /开启广场/)
+  assert.match(openModal.content, /Web 端与小程序端会恢复恋爱广场入口与公开访问/)
+  const openRequest = takeHeld('/admin/space/plaza-switch/update')
+  assert.deepEqual(openRequest.data, { enabled: true })
+  ok(openRequest.options, { enabled: true })
+  await settle()
+  assert.equal(page.data.plazaSwitchEnabled, true)
+  assert.ok(toasts.includes('恋爱广场已开启'))
+  ok(takeHeld('/admin/space/plaza-switch/query').options, { enabled: true })
+  await settle()
+  assert.equal(page.data.plazaSwitchEnabled, true)
+})
+
+test('恋爱广场开关：取消确认不发写请求；保存失败保留原状态并展示 describeAdminError 文案', async () => {
+  const page = await mountAdminPage()
+  ok(takeHeld('/admin/space/plaza-switch/query').options, { enabled: true })
+  ok(takeHeld('/admin/space/list').options, { records: [], total: 0 })
+  await settle()
+
+  // 取消确认：不发写请求，状态不变。
+  modalConfirm = false
+  page.onTogglePlazaSwitch()
+  await settle()
+  assert.equal(modals.length, 1)
+  assert.equal(adminRequests().filter(r => r.path === '/admin/space/plaza-switch/update').length, 0)
+  assert.equal(heldCount('/admin/space/plaza-switch/update'), 0)
+  assert.equal(page.data.plazaSwitchEnabled, true)
+
+  // 确认后写接口失败：保留原状态，展示错误文案，不触发刷新请求。
+  modalConfirm = true
+  page.onTogglePlazaSwitch()
+  const failed = takeHeld('/admin/space/plaza-switch/update')
+  assert.deepEqual(failed.data, { enabled: false })
+  bizError(failed.options, '调整恋爱广场开关失败')
+  await settle()
+  assert.equal(page.data.plazaSwitchSaving, false)
+  assert.equal(page.data.plazaSwitchEnabled, true)
+  assert.equal(page.data.plazaSwitchError, '调整恋爱广场开关失败')
+  assert.ok(toasts.includes('调整恋爱广场开关失败'))
+  assert.equal(adminRequests().filter(r => r.path === '/admin/space/plaza-switch/query').length, 1)
+})
+
+test('恋爱广场开关：写成功后作废小程序本地缓存，下一次读取重新查询', async () => {
+  const page = await mountAdminPage()
+  ok(takeHeld('/admin/space/plaza-switch/query').options, { enabled: true })
+  ok(takeHeld('/admin/space/list').options, { records: [], total: 0 })
+  await settle()
+
+  // 模拟此前已从 /gallery/switch 读到过值，缓存处于新鲜状态。
+  plazaSwitch.setPlazaSwitchEnabledForTests(true)
+  assert.equal(plazaSwitch.isPlazaSwitchLoaded(), true)
+
+  modalConfirm = true
+  page.onTogglePlazaSwitch()
+  ok(takeHeld('/admin/space/plaza-switch/update').options, { enabled: false })
+  await settle()
+
+  assert.equal(plazaSwitch.isPlazaSwitchLoaded(), false, '两端共用同一开关：写成功后必须作废本地缓存')
+  // 缓存失效不代表新增查询：页面仍只按原逻辑重新读取一次开关。
+  ok(takeHeld('/admin/space/plaza-switch/query').options, { enabled: false })
+  await settle()
+  assert.equal(page.data.plazaSwitchEnabled, false)
+
+  let calls = 0
+  try {
+    const enabled = await plazaSwitch.ensurePlazaSwitch({
+      fetcher: async () => {
+        calls += 1
+        return { enabled: false }
+      },
+    })
+    assert.equal(calls, 1, '缓存已作废，应重新查询')
+    assert.equal(enabled, false)
+  } finally {
+    plazaSwitch.setPlazaSwitchEnabledForTests(true)
+  }
 })

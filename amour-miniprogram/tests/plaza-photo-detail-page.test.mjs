@@ -29,6 +29,11 @@ globalThis.wx = {
   },
   removeStorageSync() {},
   request(options) {
+    // 开关预取不占用详情请求的计数与序号断言。
+    if (String(options && options.url || '').indexOf('/gallery/switch') !== -1) {
+      options.success({ statusCode: 200, data: { success: true, data: { enabled: true } } })
+      return
+    }
     requests.push(options)
     if (responseHandler) responseHandler(options, requests.length)
   },
@@ -264,13 +269,13 @@ test('网络失败：可重试，成功后展示照片', async () => {
 
 test('缺失或非法参数：不请求接口，直接给出可返回的错误态', async () => {
   const missing = createPage({})
+  const badSpace = createPage({ spaceId: 'x', photoId: '11001' })
+  const badPhoto = createPage({ spaceId: '2001', photoId: '../1' })
+  await flush()
   assert.equal(missing.data.unavailable, true)
   assert.match(missing.data.error, /照片编号无效/)
 
-  const badSpace = createPage({ spaceId: 'x', photoId: '11001' })
   assert.equal(badSpace.data.unavailable, true)
-
-  const badPhoto = createPage({ spaceId: '2001', photoId: '../1' })
   assert.equal(badPhoto.data.unavailable, true)
 
   assert.equal(requests.length, 0)
@@ -533,6 +538,7 @@ test('卸载后忽略在途响应', async () => {
     release = () => options.success(okBody(spaceDetail()))
   }
   const page = createPage({ spaceId: '2001', photoId: '11001' })
+  await flush()
   page.onUnload()
   const snapshot = JSON.parse(JSON.stringify(page.data))
   release()
@@ -578,4 +584,18 @@ test('导航栏返回：从公开空间进入时交给 navigateBack，栈底时�
   navigations.length = 0
   page.onNavBack()
   assert.deepEqual(navigations, [{ type: 'reLaunch', url: '/pages/plaza-detail/index?spaceId=2001' }])
+})
+
+test('恋爱广场开关关闭时：照片详情直接改道「我的」且不请求详情接口', async () => {
+  const plazaSwitch = (await import('../miniprogram/utils/plaza-switch.js')).default
+  plazaSwitch.setPlazaSwitchEnabledForTests(false)
+  try {
+    createPage({ spaceId: '2001', photoId: '11001' })
+    await flush()
+    assert.equal(requests.length, 0)
+    assert.equal(navigations[navigations.length - 1].type, 'reLaunch')
+    assert.equal(navigations[navigations.length - 1].url, '/pages/profile/profile')
+  } finally {
+    plazaSwitch.setPlazaSwitchEnabledForTests(true)
+  }
 })

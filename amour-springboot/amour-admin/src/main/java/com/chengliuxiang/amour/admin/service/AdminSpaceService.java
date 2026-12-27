@@ -8,6 +8,8 @@ import com.chengliuxiang.amour.admin.model.vo.space.AdminSpacePlazaOrderItemVO;
 import com.chengliuxiang.amour.admin.model.vo.space.AdminSpacePlazaOrderPageReqVO;
 import com.chengliuxiang.amour.admin.model.vo.space.AdminSpacePlazaOrderRspVO;
 import com.chengliuxiang.amour.admin.model.vo.space.AdminSpacePlazaOrderUpdateReqVO;
+import com.chengliuxiang.amour.admin.model.vo.space.AdminSpacePlazaSwitchUpdateReqVO;
+import com.chengliuxiang.amour.admin.model.vo.space.AdminSpacePlazaSwitchVO;
 import com.chengliuxiang.amour.admin.model.vo.space.AdminSpaceRestoreReqVO;
 import com.chengliuxiang.amour.admin.model.vo.space.AdminSpaceRestoreRspVO;
 import com.chengliuxiang.amour.common.model.PageResult;
@@ -55,4 +57,18 @@ public interface AdminSpaceService {
      * 把所有公开空间的排序优先级恢复为默认值 0。
      */
     Response<AdminSpacePlazaOrderRspVO> resetPlazaOrder();
+
+    /**
+     * 查询恋爱广场模块总开关。
+     *
+     * <p>只读管理员使用 {@code admin:space:query} 即可查看。</p>
+     */
+    Response<AdminSpacePlazaSwitchVO> findPlazaSwitch();
+
+    /**
+     * 调整恋爱广场模块总开关，需要独立写权限 {@code admin:space:plaza-switch}。
+     *
+     * <p>保存后立即失效服务端开关缓存；配置不存在时写入完整配置行，默认语义为开启。</p>
+     */
+    Response<AdminSpacePlazaSwitchVO> updatePlazaSwitch(AdminSpacePlazaSwitchUpdateReqVO reqVO);
 }

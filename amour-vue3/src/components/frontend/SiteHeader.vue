@@ -29,6 +29,7 @@
         aria-label="主导航"
       >
         <RouterLink
+          v-if="plazaEnabled"
           to="/plaza"
           class="nav-link"
           :class="{ 'nav-link-active': isPlazaSection }"
@@ -156,6 +157,7 @@
       aria-label="移动端主导航"
     >
       <RouterLink
+        v-if="plazaEnabled"
         to="/plaza"
         class="mobile-nav-link"
         :class="{ 'mobile-nav-link-active': isPlazaSection }"
@@ -306,6 +308,7 @@ import {
 import { useFrontendSpace } from '@/composables/useFrontendSpace'
 import { canAccessSpaceModules, canEditSpaceContent, hasLiveSpace } from '@/utils/spaceState'
 import { resolveSiteNavState } from '@/utils/siteNav'
+import { ensurePlazaSwitch, plazaEnabled } from '@/utils/plazaSwitch'
 
 const router = useRouter()
 const route = useRoute()
@@ -427,6 +430,7 @@ function onDocumentClick(e) {
 }
 
 onMounted(() => {
+  ensurePlazaSwitch()
   document.addEventListener('click', onDocumentClick)
   measureHeaderHeight()
   if (typeof ResizeObserver === 'function' && headerRef.value) {

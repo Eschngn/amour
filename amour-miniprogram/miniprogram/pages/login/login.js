@@ -15,8 +15,9 @@ const {
   loginSession,
   refreshSession,
 } = require('../../utils/session-state')
-const { SESSION_STATUS, PROFILE_ROUTE, SPACE_HOME_ROUTE, PLAZA_ROUTE } = require('../../utils/session-constants')
+const { SESSION_STATUS, PROFILE_ROUTE, SPACE_HOME_ROUTE } = require('../../utils/session-constants')
 const { normalizeRoute } = require('../../utils/session-rules')
+const { resolvePublicFallbackRoute, ensurePlazaSwitch } = require('../../utils/plaza-switch')
 
 const MAX_REDIRECT_LENGTH = 256
 
@@ -54,6 +55,8 @@ Page({
     /** 未登录时展示微信登录按钮；已登录则自动跳转 */
     canLogin: true,
     redirect: '',
+    /** 放弃登录后的落点文案：恋爱广场关闭时实际落到「我的」。 */
+    skipLabel: '先去逛逛恋爱广场',
   },
 
   onLoad(query) {
@@ -71,8 +74,12 @@ Page({
   async restore() {
     this.setData({ loading: true, errorMessage: '' })
     try {
-      const snapshot = await ensureSessionReady()
+      const [snapshot, plazaEnabled] = await Promise.all([
+        ensureSessionReady(),
+        ensurePlazaSwitch(),
+      ])
       if (this.pageDisposed) return
+      this.setData({ skipLabel: plazaEnabled === false ? '返回我的' : '先去逛逛恋爱广场' })
       this.applySnapshot(snapshot)
       if (snapshot.status === SESSION_STATUS.AUTHENTICATED_WITH_SPACE
         || snapshot.status === SESSION_STATUS.AUTHENTICATED_WITHOUT_SPACE) {
@@ -151,16 +158,16 @@ Page({
     })
   },
 
-  /** 放弃登录：回到公开的恋爱广场，不保留受限页面。 */
+  /** 放弃登录：回到公开兜底落点（默认恋爱广场，开关关闭时落「我的」），不保留受限页面。 */
   onSkip() {
-    this.leave(PLAZA_ROUTE)
+    this.leave(resolvePublicFallbackRoute())
   },
 
   leave(url) {
-    const target = normalizeRoute(url) ? url : PLAZA_ROUTE
+    const target = normalizeRoute(url) ? url : resolvePublicFallbackRoute()
     wx.reLaunch({
       url: target,
-      fail: () => wx.reLaunch({ url: PLAZA_ROUTE }),
+      fail: () => wx.reLaunch({ url: resolvePublicFallbackRoute() }),
     })
   },
 })

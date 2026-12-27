@@ -33,6 +33,7 @@ import { fetchAdminPermissions } from '@/api/admin/auth'
 import { reportPageView } from '@/api/analytics'
 import { clearFrontendSession, hasFrontendQueryPermission, isFrontendAuthenticated, setFrontendProfile } from '@/utils/auth.js'
 import { isSpaceReady, isSpaceStatusUnknown, refreshSpaceStatus, spaceStatus } from '@/composables/useFrontendSpace.js'
+import { ensurePlazaSwitch } from '@/utils/plazaSwitch.js'
 import { canAccessSpaceModules, canEditSpaceContent } from '@/utils/spaceState.js'
 import { createPageViewTracker } from '@/utils/pageViewTracker.js'
 import api from '@/axios'
@@ -398,6 +399,17 @@ router.beforeEach(async (to) => {
     }
   }
   if (!to.path.startsWith('/admin')) {
+    // 恋爱广场总开关关闭时，Web 端公开入口统一改道登录页：
+    // - 首页 /（原本展示恋爱广场）与 /plaza 及其详情子路径都不再展示；
+    // - 按需求口径不区分登录态：未登录访客与已登录用户一律直接跳转 /login，
+    //   不再对已登录用户改道首页，避免公开入口残留广场痕迹。
+    // ensurePlazaSwitch 有 60 秒缓存，请求失败时默认返回开启，保持可用性。
+    const isPlazaRoute = to.path === '/plaza' || to.path.startsWith('/plaza/')
+    if (to.path === '/' || isPlazaRoute) {
+      const plazaSwitchOn = await ensurePlazaSwitch()
+      if (!plazaSwitchOn) return { path: '/login' }
+    }
+
     if (to.meta?.requiresCoupleSpace && !(await ensureCoupleSpaceReady(to.meta?.allowsWaitingSpace === true))) {
       return {
         path: '/space/setup',
