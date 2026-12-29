@@ -45,24 +45,14 @@ const CLIENT_TYPE_BADGE_CLASSES = Object.freeze({
   unknown: 'bg-slate-100 text-slate-500',
 })
 
-/** 常见请求方法：下拉可直接选，也允许输入其它方法名。 */
-export const HTTP_METHOD_OPTIONS = Object.freeze([
-  Object.freeze({ value: 'GET', label: 'GET' }),
-  Object.freeze({ value: 'POST', label: 'POST' }),
-  Object.freeze({ value: 'PUT', label: 'PUT' }),
-  Object.freeze({ value: 'DELETE', label: 'DELETE' }),
-  Object.freeze({ value: 'PATCH', label: 'PATCH' }),
-  Object.freeze({ value: 'HEAD', label: 'HEAD' }),
-  Object.freeze({ value: 'OPTIONS', label: 'OPTIONS' }),
-])
-
 /** 重置/初始化时使用的空筛选条件；每次返回全新对象，避免页面间共享引用。 */
 export function createEmptyOperationLogFilters() {
   return {
     timeRange: null,
     userId: null,
     clientType: null,
-    httpMethod: null,
+    onlyFailed: false,
+    requestName: '',
     httpStatus: null,
     businessErrorCode: '',
     traceId: '',
@@ -116,6 +106,7 @@ export function clientTypeBadgeClass(value) {
  */
 export const REQUEST_NAME_MAP = Object.freeze({
   'POST /analytics/page-view': '上报页面浏览',
+  'POST /gallery/switch': '查询恋爱广场开关',
   'POST /gallery/spaces': '恋爱广场公开空间分页',
   'POST /gallery/space/detail': '恋爱广场公开空间详情',
   'POST /gallery/space/story/detail': '恋爱广场公开故事详情',
@@ -241,6 +232,19 @@ export function isSuccessHttpStatus(value) {
   return status !== undefined && status >= 200 && status < 400
 }
 
+/** 请求失败口径：HTTP 状态码不在 200-399，或业务错误码 / 异常摘要非空。 */
+export function isOperationLogFailed(row) {
+  const item = row && typeof row === 'object' ? row : {}
+  return !isSuccessHttpStatus(item.httpStatus)
+    || Boolean(trimmedText(item.businessErrorCode))
+    || Boolean(trimmedText(item.exceptionSummary))
+}
+
+/** 日志状态徽标配色：按统一失败口径决定，HTTP 200 但业务失败时也标红。 */
+export function operationLogStatusBadgeClass(row) {
+  return isOperationLogFailed(row) ? 'bg-rose-50 text-rose-600' : 'bg-emerald-50 text-emerald-600'
+}
+
 /** 状态码徽标配色：成功绿色、失败红色、缺失灰蓝色。 */
 export function httpStatusBadgeClass(value) {
   const status = toOptionalNumber(value)
@@ -337,8 +341,10 @@ export function buildOperationLogPagePayload(filters = {}, paging = {}) {
   const clientType = normalizeClientType(source.clientType)
   if (clientType) payload.clientType = clientType
 
-  const httpMethod = trimmedText(source.httpMethod).toUpperCase()
-  if (httpMethod) payload.httpMethod = httpMethod
+  if (source.onlyFailed === true) payload.onlyFailed = true
+
+  const requestName = trimmedText(source.requestName)
+  if (requestName) payload.requestName = requestName
 
   const httpStatus = toOptionalNumber(source.httpStatus)
   if (httpStatus !== undefined) payload.httpStatus = httpStatus

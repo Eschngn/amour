@@ -17,10 +17,12 @@ import {
   formatUserPrimary,
   httpMethodLabel,
   httpStatusBadgeClass,
+  isOperationLogFailed,
   normalizeClientType,
   normalizePageNumber,
   normalizePageSize,
   operationLogRequestName,
+  operationLogStatusBadgeClass,
   rawTextOrDash,
   resolveRequestName,
   toOptionalNumber,
@@ -63,6 +65,8 @@ test('空值、空串与纯空白字段不会出现在请求体中', () => {
     timeRange: ['  ', null],
     userId: '',
     clientType: '  ',
+    onlyFailed: false,
+    requestName: '   ',
     httpMethod: '',
     httpStatus: '',
     businessErrorCode: '   ',
@@ -74,10 +78,12 @@ test('空值、空串与纯空白字段不会出现在请求体中', () => {
 
 test('文本条件去除首尾空白，精确字段原样传给后端', () => {
   const payload = buildOperationLogPagePayload({
+    requestName: '  查询情侣空间  ',
     businessErrorCode: '  AUTH_401  ',
     traceId: '  trace-abc-123  ',
     requestPath: '  /admin/space/list  ',
   })
+  assert.equal(payload.requestName, '查询情侣空间')
   assert.equal(payload.businessErrorCode, 'AUTH_401')
   assert.equal(payload.traceId, 'trace-abc-123')
   assert.equal(payload.requestPath, '/admin/space/list')
@@ -107,13 +113,13 @@ test('用户 ID 与状态码按数字处理，0 不被吞掉，非法值忽略',
   assert.equal(toOptionalNumber('  7 '), 7)
 })
 
-test('请求端只接受 Web 端与微信小程序端（去空白、转小写），方法统一大写', () => {
+test('请求端只接受 Web 端与微信小程序端（去空白、转小写），旧 httpMethod 条件不再发送', () => {
   const payload = buildOperationLogPagePayload({
     clientType: '  MINIPROGRAM ',
     httpMethod: '  post ',
   })
   assert.equal(payload.clientType, 'miniprogram')
-  assert.equal(payload.httpMethod, 'POST')
+  assert.equal('httpMethod' in payload, false)
 
   assert.equal(normalizeClientType(' Web '), 'web')
   assert.equal(normalizeClientType('miniprogram'), 'miniprogram')
@@ -129,6 +135,21 @@ test('请求端只接受 Web 端与微信小程序端（去空白、转小写）
   // 手工传入管理控制台/未知请求端值时不向后端发送该筛选（后端也不会返回管理控制台日志）。
   assert.equal('clientType' in buildOperationLogPagePayload({ clientType: 'admin' }), false)
   assert.equal('clientType' in buildOperationLogPagePayload({ clientType: 'unknown' }), false)
+})
+
+test('只看请求失败与请求名称：onlyFailed 仅布尔 true 发送，requestName 去空白后发送', () => {
+  const failedOnly = buildOperationLogPagePayload({ onlyFailed: true, requestName: ' 登录 ' })
+  assert.strictEqual(failedOnly.onlyFailed, true)
+  assert.strictEqual(failedOnly.requestName, '登录')
+
+  // 假值、字符串 'true'、数字 1 等非布尔 true 均不发送 onlyFailed。
+  for (const onlyFailed of [false, null, undefined, '', 0, 1, 'true']) {
+    const payload = buildOperationLogPagePayload({ onlyFailed })
+    assert.equal('onlyFailed' in payload, false, `onlyFailed=${String(onlyFailed)} 不应发送`)
+  }
+
+  const blankName = buildOperationLogPagePayload({ requestName: '  \t ' })
+  assert.equal('requestName' in blankName, false)
 })
 
 test('页码与每页条数归一化：默认 20、最大 100', () => {
@@ -160,7 +181,8 @@ test('重置构造每次返回独立的空条件对象', () => {
     timeRange: null,
     userId: null,
     clientType: null,
-    httpMethod: null,
+    onlyFailed: false,
+    requestName: '',
     httpStatus: null,
     businessErrorCode: '',
     traceId: '',
@@ -169,7 +191,7 @@ test('重置构造每次返回独立的空条件对象', () => {
   assert.notEqual(first, second)
 
   // 模拟页面 Object.assign 重置：原对象被清空，另一个空条件对象不受影响。
-  const pageFilters = { ...first, userId: 12, requestPath: '/x', timeRange: ['a', 'b'] }
+  const pageFilters = { ...first, userId: 12, onlyFailed: true, requestName: '登录', requestPath: '/x', timeRange: ['a', 'b'] }
   Object.assign(pageFilters, createEmptyOperationLogFilters())
   assert.deepEqual(pageFilters, second)
   second.userId = 99
@@ -197,6 +219,7 @@ test('请求端标签映射与标签配色：筛选项仅保留 Web 端与微信
 
 test('具体请求名称按接口定义与 request_path / http_method 生成', () => {
   assert.equal(resolveRequestName('/gallery/spaces', 'POST'), '恋爱广场公开空间分页')
+  assert.equal(resolveRequestName('/gallery/switch', 'POST'), '查询恋爱广场开关')
   assert.equal(resolveRequestName('  /space/review/status ', 'get'), '查看空间公开审核状态')
   assert.equal(resolveRequestName('/api/photo/page/', ' post '), '前台分页查询相册照片')
   assert.equal(resolveRequestName('/story/manage/node/global-order', 'POST'), '批量调整全部故事全局顺序')
@@ -209,6 +232,7 @@ test('具体请求名称按接口定义与 request_path / http_method 生成', (
   assert.equal(operationLogRequestName({ requestPath: '/space/status', httpMethod: 'POST' }), '查看当前空间状态')
   assert.equal(operationLogRequestName(null), '-')
   assert.ok(REQUEST_NAME_MAP['POST /gallery/spaces'])
+  assert.ok(REQUEST_NAME_MAP['POST /gallery/switch'])
 })
 
 test('上报数据请求判定与后端排除口径一致', () => {
@@ -248,6 +272,27 @@ test('状态码成功/失败配色与耗时文案', () => {
   assert.equal(formatDurationMs('32'), '32 ms')
   assert.equal(formatDurationMs(null), '-')
   assert.equal(formatDurationMs('abc'), '-')
+})
+
+test('统一请求失败口径：状态码异常、业务错误码或异常摘要非空均视为失败', () => {
+  assert.equal(isOperationLogFailed({ httpStatus: 200, businessErrorCode: '', exceptionSummary: '' }), false)
+  assert.equal(isOperationLogFailed({ httpStatus: 204, businessErrorCode: null, exceptionSummary: null }), false)
+  assert.equal(isOperationLogFailed({ httpStatus: 302, businessErrorCode: '  ', exceptionSummary: '  ' }), false)
+  // HTTP 200 但存在业务错误码或异常摘要，同样判定为失败。
+  assert.equal(isOperationLogFailed({ httpStatus: 200, businessErrorCode: ' 50012 ', exceptionSummary: '' }), true)
+  assert.equal(isOperationLogFailed({ httpStatus: 200, businessErrorCode: '', exceptionSummary: ' 超时 ' }), true)
+  assert.equal(isOperationLogFailed({ httpStatus: 200, businessErrorCode: 'BIZ_ERROR', exceptionSummary: '异常' }), true)
+  // 状态码不在 200-399（含缺失/未知）视为失败。
+  assert.equal(isOperationLogFailed({ httpStatus: 199 }), true)
+  assert.equal(isOperationLogFailed({ httpStatus: 400 }), true)
+  assert.equal(isOperationLogFailed({ httpStatus: 500 }), true)
+  assert.equal(isOperationLogFailed({ httpStatus: 0 }), true)
+  assert.equal(isOperationLogFailed({}), true)
+  assert.equal(isOperationLogFailed(null), true)
+
+  assert.match(operationLogStatusBadgeClass({ httpStatus: 200, businessErrorCode: '', exceptionSummary: '' }), /emerald/)
+  assert.match(operationLogStatusBadgeClass({ httpStatus: 200, businessErrorCode: 'BIZ', exceptionSummary: '' }), /rose/)
+  assert.match(operationLogStatusBadgeClass({ httpStatus: 500 }), /rose/)
 })
 
 test('普通展示文案去空白兜底为短横线，正文只读原样保留', () => {

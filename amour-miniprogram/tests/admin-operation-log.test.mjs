@@ -10,7 +10,8 @@ import { readFileSync } from 'node:fs'
  * - 页面结构：自定义 navigation-bar、无 bottom-nav、wx:for 与 wx:if 不同元素、
  *   WXML 事件处理器均有定义、只读边界（无写 / 删 / 导出入口）；
  * - 纯函数模型：buildOperationLogPagePayload（空白省略、数字转换、clientType 小写、
- *   httpMethod 大写、时间格式）、validateOperationLogFilters 校验、格式化回退；
+ *   onlyFailed / requestName 条件、时间格式）、validateOperationLogFilters 校验、
+ *   请求失败判定与格式化回退；
  * - onLoad 守卫：非管理员静默拦截回「我的」、未登录走登录引导、不放行不发请求；
  * - 列表：首屏 current=1,size=20、空态文案、错误 + 重试、刷新保持条件与当前页、
  *   查询 / 重置回第 1 页、分页 prev / next / 加载更多、过期响应与过期错误丢弃；
@@ -257,7 +258,8 @@ function fillFilters(page, overrides = {}) {
     endDate: '2026-02-28',
     userId: '7',
     clientType: 'web',
-    httpMethod: 'POST',
+    onlyFailed: true,
+    requestName: ' 查询情侣空间 ',
     httpStatus: '200',
     businessErrorCode: '  ',
     traceId: 'trace-abc-001',
@@ -270,7 +272,9 @@ function fillFilters(page, overrides = {}) {
   if (values.clientType === 'web') page.onChangeClientType({ detail: { value: 1 } })
   if (values.clientType === 'miniprogram') page.onChangeClientType({ detail: { value: 2 } })
   if (values.clientType === '') page.onChangeClientType({ detail: { value: 0 } })
-  page.onInputHttpMethod({ detail: { value: values.httpMethod } })
+  const wantOnlyFailed = values.onlyFailed === true
+  if (page.data.filters.onlyFailed !== wantOnlyFailed) page.onToggleOnlyFailed()
+  page.onInputRequestName({ detail: { value: values.requestName } })
   page.onInputHttpStatus({ detail: { value: values.httpStatus } })
   page.onInputBusinessErrorCode({ detail: { value: values.businessErrorCode } })
   page.onInputTraceId({ detail: { value: values.traceId } })
@@ -313,6 +317,8 @@ test('页面结构：自定义 navigation-bar、无 bottom-nav、wx:for 与 wx:i
   assert.match(less, /@import "\.\.\/\.\.\/styles\/tokens\.less"/)
   assert.match(less, /\.page-scroll/)
   assert.match(less, /\.body-text\s*\{[^}]*white-space:\s*pre-wrap/s)
+  assert.match(less, /\.failure-toggle-row/)
+  assert.match(less, /\.log-card-head-status/)
 
   // wx:for 与 wx:if 不在同一节点。
   const loopTags = wxml.match(/<[^>]*wx:for="[^"]*"[^>]*>/g) || []
@@ -349,6 +355,9 @@ test('页面结构：自定义 navigation-bar、无 bottom-nav、wx:for 与 wx:i
     '请求路径',
     '请求端',
     '请求方法',
+    '只看请求失败',
+    '请求名称（中文模糊）',
+    '请求失败',
     'HTTP 状态码',
     '用户标识',
     '记录 ID',
@@ -359,6 +368,26 @@ test('页面结构：自定义 navigation-bar、无 bottom-nav、wx:for 与 wx:i
     assert.ok(haystack.includes(text) || wxml.includes(text), `缺少文案 / 字段：${text}`)
   }
   assert.match(js, /guardPageReady\(PAGE_ROUTE, \{ silent: true \}\)/)
+
+  // 已移除请求方法筛选，仅保留详情展示；失败开关与请求名称模糊查询常驻筛选区。
+  for (const legacy of [
+    'onChangeHttpMethod',
+    'onInputHttpMethod',
+    'httpMethodRange',
+    'httpMethodIndex',
+    'HTTP_METHOD_PICKER',
+    'HTTP_METHOD_OPTIONS',
+  ]) {
+    assert.equal(js.includes(legacy), false, `页面脚本不应保留请求方法筛选：${legacy}`)
+    assert.equal(wxml.includes(legacy), false, `页面模板不应保留请求方法筛选：${legacy}`)
+  }
+  assert.doesNotMatch(wxml, /\{\{item\.httpMethodText\}\}/, '列表卡片不再展示请求方法徽标')
+  assert.ok(wxml.includes('filters.onlyFailed'))
+  assert.ok(wxml.includes('onToggleOnlyFailed'))
+  assert.ok(wxml.includes('filters.requestName'))
+  assert.ok(wxml.includes('onInputRequestName'))
+  assert.ok(wxml.includes('wx:if="{{item.failed}}"'))
+  assert.ok(wxml.includes('wx:if="{{detail.failed}}"'))
 
   // 只读边界：不新增写 / 删 / 导出入口。
   ;['delete', 'remove', 'create', 'update', 'export', 'submit', 'edit', 'save'].forEach((word) => {
@@ -392,8 +421,8 @@ test('只读边界：全流程只访问 /admin/operation-log/list 与 /admin/ope
   assert.deepEqual(adminRequests().find(r => r.path === DETAIL_PATH).data, { id: 1001 })
   // 查询 payload 只包含读取参数。
   const allowed = new Set([
-    'current', 'size', 'startTime', 'endTime', 'userId', 'clientType', 'httpMethod',
-    'httpStatus', 'businessErrorCode', 'traceId', 'requestPath',
+    'current', 'size', 'startTime', 'endTime', 'userId', 'clientType', 'onlyFailed',
+    'requestName', 'httpStatus', 'businessErrorCode', 'traceId', 'requestPath',
   ])
   adminRequests().filter(r => r.path === LIST_PATH).forEach((record) => {
     Object.keys(record.data || {}).forEach(key => assert.ok(allowed.has(key), `查询 payload 出现多余字段 ${key}`))
@@ -419,13 +448,14 @@ test('buildOperationLogPagePayload：空筛选只带 current/size（默认 20，
   assert.equal(query.MAX_PAGE_SIZE, 100)
 })
 
-test('buildOperationLogPagePayload：空白省略、数字转 number、clientType 小写、httpMethod 大写、时间保留格式', () => {
+test('buildOperationLogPagePayload：空白省略、数字转 number、clientType 小写、onlyFailed / requestName 条件、时间保留格式', () => {
   const filters = {
     startTime: ' 2026-02-01 00:00:00 ',
     endTime: '2026-02-28 23:59:59',
     userId: ' 7 ',
     clientType: ' Web ',
-    httpMethod: ' post ',
+    onlyFailed: true,
+    requestName: ' 查询情侣空间 ',
     httpStatus: '407',
     businessErrorCode: ' 50012 ',
     traceId: ' trace-abc-001 ',
@@ -439,7 +469,8 @@ test('buildOperationLogPagePayload：空白省略、数字转 number、clientTyp
     endTime: '2026-02-28 23:59:59',
     userId: 7,
     clientType: 'web',
-    httpMethod: 'POST',
+    onlyFailed: true,
+    requestName: '查询情侣空间',
     httpStatus: 407,
     businessErrorCode: '50012',
     traceId: 'trace-abc-001',
@@ -454,18 +485,25 @@ test('buildOperationLogPagePayload：空白省略、数字转 number、clientTyp
     endTime: '',
     userId: '   ',
     clientType: 'unknown',
-    httpMethod: '  ',
+    onlyFailed: false,
+    requestName: '   ',
     httpStatus: 'abc',
     businessErrorCode: '\t',
     traceId: '\n',
     requestPath: '   ',
   }, { current: 1, size: 20 })
   assert.deepEqual(blank, { current: 1, size: 20 })
-  assert.deepEqual(query.buildOperationLogPagePayload({ clientType: 'MiniProgram', httpMethod: 'delete' }, { current: 1, size: 20 }), {
+  // onlyFailed 仅布尔 true 才发送；旧 httpMethod 条件不再进入 payload。
+  assert.deepEqual(query.buildOperationLogPagePayload({ onlyFailed: 'true', httpMethod: 'post' }, { current: 1, size: 20 }), {
+    current: 1,
+    size: 20,
+  })
+  assert.deepEqual(query.buildOperationLogPagePayload({ clientType: 'MiniProgram', onlyFailed: true, requestName: ' 用户登录 ' }, { current: 1, size: 20 }), {
     current: 1,
     size: 20,
     clientType: 'miniprogram',
-    httpMethod: 'DELETE',
+    onlyFailed: true,
+    requestName: '用户登录',
   })
 })
 
@@ -541,7 +579,7 @@ test('日期 picker：开始取 00:00:00、结束取 23:59:59，可只填一端�
   assert.deepEqual(takeHeld(LIST_PATH).data, { current: 1, size: 20 })
 })
 
-test('展示格式化：用户 / 请求端标签 / 方法 / 状态成功样式 / 耗时 / 空值与正文原样', () => {
+test('展示格式化：用户 / 请求端标签 / 方法 / 状态成功样式 / 失败判定 / 耗时 / 空值与正文原样', () => {
   assert.equal(query.clientTypeLabel('web'), 'Web端')
   assert.equal(query.clientTypeLabel('miniprogram'), '微信小程序端')
   assert.equal(query.clientTypeLabel('other'), '未知')
@@ -559,6 +597,16 @@ test('展示格式化：用户 / 请求端标签 / 方法 / 状态成功样式 /
   assert.equal(query.isSuccessHttpStatus(199), false)
   assert.equal(query.isSuccessHttpStatus(400), false)
   assert.equal(query.isSuccessHttpStatus(500), false)
+
+  assert.equal(query.isOperationLogFailed({ httpStatus: 200, businessErrorCode: '', exceptionSummary: '' }), false)
+  assert.equal(query.isOperationLogFailed({ httpStatus: 200, businessErrorCode: '  ', exceptionSummary: '  ' }), false)
+  assert.equal(query.isOperationLogFailed({ httpStatus: 200, businessErrorCode: ' 50012 ', exceptionSummary: '' }), true)
+  assert.equal(query.isOperationLogFailed({ httpStatus: 200, businessErrorCode: '', exceptionSummary: ' 超时 ' }), true)
+  assert.equal(query.isOperationLogFailed({ httpStatus: 199, businessErrorCode: '', exceptionSummary: '' }), true)
+  assert.equal(query.isOperationLogFailed({ httpStatus: 400, businessErrorCode: '', exceptionSummary: '' }), true)
+  assert.equal(query.isOperationLogFailed({ httpStatus: 500, businessErrorCode: '', exceptionSummary: '' }), true)
+  assert.equal(query.isOperationLogFailed({ httpStatus: 0, businessErrorCode: '', exceptionSummary: '' }), true)
+  assert.equal(query.isOperationLogFailed({}), true)
 
   assert.equal(query.formatUserPrimary('平台管理员', 7), '平台管理员（用户 ID 7）')
   assert.equal(query.formatUserPrimary('', 7), '用户 #7')
@@ -586,6 +634,7 @@ test('展示格式化：用户 / 请求端标签 / 方法 / 状态成功样式 /
   assert.equal(row.clientIpText, '-')
   assert.equal(row.businessErrorCodeText, '-')
   assert.equal(row.durationText, '0 ms')
+  assert.equal(row.failed, false)
   assert.equal(row.httpStatusTone, 'emerald')
   assert.equal(row.requestNameText, '查询情侣空间列表')
   assert.equal(row.createTimeText, '2026-02-02 10:00:00')
@@ -594,9 +643,21 @@ test('展示格式化：用户 / 请求端标签 / 方法 / 状态成功样式 /
   assert.equal(fallback.id, '-')
   assert.equal(fallback.userPrimary, '-')
   assert.equal(fallback.userMeta, '恋语 ID A-7788')
+  assert.equal(fallback.failed, true)
   assert.equal(fallback.httpStatusTone, 'rose')
   assert.equal(fallback.requestNameText, '未知接口（POST /admin/space/list）')
   assert.equal(query.operationLogRequestName({ requestPath: '', requestName: '' }), '-')
+
+  // HTTP 200 但业务错误码 / 异常摘要非空，同样按请求失败展示。
+  const bizFailedRow = query.buildOperationLogRow(logRow({ businessErrorCode: ' 50012 ', exceptionSummary: '' }))
+  assert.equal(bizFailedRow.failed, true)
+  assert.equal(bizFailedRow.httpStatusTone, 'rose')
+  const exceptionFailedRow = query.buildOperationLogRow(logRow({ businessErrorCode: '', exceptionSummary: ' 超时 ' }))
+  assert.equal(exceptionFailedRow.failed, true)
+  assert.equal(exceptionFailedRow.httpStatusTone, 'rose')
+  const detailFailed = query.buildOperationLogDetail(logDetail({ httpStatus: 200, businessErrorCode: '50012', exceptionSummary: '' }))
+  assert.equal(detailFailed.failed, true)
+  assert.equal(detailFailed.httpStatusTone, 'rose')
 })
 
 /* ============================ onLoad 守卫 ============================ */
@@ -705,6 +766,7 @@ test('列表加载成功：展示全部摘要字段、total 与分页状态', as
   assert.equal(first.requestPathText, '/admin/space/list')
   assert.equal(first.requestNameText, '查询情侣空间列表')
   assert.equal(first.httpStatusText, '200')
+  assert.equal(first.failed, false)
   assert.equal(first.httpStatusTone, 'emerald')
   assert.equal(first.businessErrorCodeText, '-')
   assert.equal(first.durationText, '128 ms')
@@ -716,6 +778,7 @@ test('列表加载成功：展示全部摘要字段、total 与分页状态', as
   assert.equal(second.httpMethodText, 'GET')
   assert.equal(second.userPrimary, '用户 #8')
   assert.equal(second.userMeta, '用户 ID 8')
+  assert.equal(second.failed, true)
   assert.equal(second.httpStatusTone, 'rose')
   assert.equal(second.businessErrorCodeText, '50012')
   assert.equal(second.durationText, '42 ms')
@@ -791,7 +854,8 @@ test('查询：收集全部筛选字段，空白条件省略，数字转 number�
     endTime: '2026-02-28 23:59:59',
     userId: 7,
     clientType: 'web',
-    httpMethod: 'POST',
+    onlyFailed: true,
+    requestName: '查询情侣空间',
     httpStatus: 200,
     traceId: 'trace-abc-001',
     requestPath: '/admin/space',
@@ -834,29 +898,34 @@ test('查询校验：非法用户 ID / 状态码 / 时间倒挂 → toast 提示
   assert.equal(payload.httpStatus, 200)
 })
 
-test('clientType / httpMethod 选择器：全部不发送；自定义方法大写', async () => {
+test('clientType 选择器 / 失败开关 / 请求名称：默认不发送，开启与输入后发送且不再发送请求方法', async () => {
   const page = await mountWithFirstPage([], 0)
   page.onChangeClientType({ detail: { value: 1 } })
-  page.onChangeHttpMethod({ detail: { value: 2 } })
   page.onQuery()
   let payload = takeHeld(LIST_PATH).data
-  assert.equal(payload.clientType, 'web')
-  assert.equal(payload.httpMethod, 'POST')
+  assert.deepEqual(payload, { current: 1, size: 20, clientType: 'web' })
   ok(takenOptions(LIST_PATH), { current: 1, size: 20, total: 0, records: [] })
   await settle()
 
   page.onChangeClientType({ detail: { value: 2 } })
-  page.onChangeHttpMethod({ detail: { value: 0 } })
-  page.onInputHttpMethod({ detail: { value: ' options ' } })
+  page.onToggleOnlyFailed()
+  page.onInputRequestName({ detail: { value: ' 查询情侣空间 ' } })
   page.onQuery()
   payload = takeHeld(LIST_PATH).data
-  assert.equal(payload.clientType, 'miniprogram')
-  assert.equal(payload.httpMethod, 'OPTIONS')
+  assert.deepEqual(payload, {
+    current: 1,
+    size: 20,
+    clientType: 'miniprogram',
+    onlyFailed: true,
+    requestName: '查询情侣空间',
+  })
+  assert.equal('httpMethod' in payload, false)
   ok(takenOptions(LIST_PATH), { current: 1, size: 20, total: 0, records: [] })
   await settle()
 
   page.onChangeClientType({ detail: { value: 0 } })
-  page.onChangeHttpMethod({ detail: { value: 0 } })
+  page.onToggleOnlyFailed()
+  page.onInputRequestName({ detail: { value: '   ' } })
   page.onQuery()
   payload = takeHeld(LIST_PATH).data
   assert.deepEqual(payload, { current: 1, size: 20 })
@@ -873,6 +942,8 @@ test('重置：清空筛选、选择器与日期，并回到第 1 页', async ()
   ok(takeHeld(LIST_PATH).options, { current: 1, size: 20, total: 45, records: [logRow()] })
   await settle()
   assert.equal(page.data.filters.userId, '7')
+  assert.equal(page.data.filters.onlyFailed, true)
+  assert.equal(page.data.filters.requestName, ' 查询情侣空间 ')
 
   page.onReset()
   const payload = takeHeld(LIST_PATH).data
@@ -883,7 +954,9 @@ test('重置：清空筛选、选择器与日期，并回到第 1 页', async ()
   assert.equal(page.data.startDate, '')
   assert.equal(page.data.endDate, '')
   assert.equal(page.data.clientTypeIndex, 0)
-  assert.equal(page.data.httpMethodIndex, 0)
+  assert.equal(page.data.filters.onlyFailed, false)
+  assert.equal(page.data.filters.requestName, '')
+  assert.equal('httpMethod' in page.data.filters, false)
   assert.equal(page.data.current, 1)
 })
 
@@ -904,6 +977,9 @@ test('刷新：保持筛选条件与当前页；加载中再次刷新被忽略�
   assert.equal(refreshHeld.data.size, 20)
   assert.equal(refreshHeld.data.clientType, 'web')
   assert.equal(refreshHeld.data.userId, 7)
+  assert.equal(refreshHeld.data.onlyFailed, true)
+  assert.equal(refreshHeld.data.requestName, '查询情侣空间')
+  assert.equal('httpMethod' in refreshHeld.data, false)
   assert.equal(page.data.loading, true)
   assert.equal(heldCount(LIST_PATH), 0)
 
@@ -1071,7 +1147,9 @@ test('详情：只读展示全部摘要字段 + 请求 / 响应正文原样纯�
   assert.equal(detail.requestNameText, '查询情侣空间列表')
   assert.equal(detail.requestPathText, '/admin/space/list')
   assert.equal(detail.httpStatusText, '200')
-  assert.equal(detail.httpStatusTone, 'emerald')
+  // HTTP 200 但异常摘要非空，按请求失败展示。
+  assert.equal(detail.failed, true)
+  assert.equal(detail.httpStatusTone, 'rose')
   assert.equal(detail.businessErrorCodeText, '-')
   assert.equal(detail.durationText, '128 ms')
   assert.equal(detail.clientIpText, '10.0.0.8')
@@ -1116,6 +1194,8 @@ test('详情空值：用户 / 路径 / 状态等缺失退化为 -，纯文本正
   assert.equal(detail.requestNameText, '-')
   assert.equal(detail.requestPathText, '-')
   assert.equal(detail.httpStatusText, '-')
+  assert.equal(detail.failed, true)
+  assert.equal(detail.httpStatusTone, 'rose')
   assert.equal(detail.businessErrorCodeText, '-')
   assert.equal(detail.durationText, '-')
   assert.equal(detail.clientIpText, '-')

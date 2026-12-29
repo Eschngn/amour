@@ -26,7 +26,10 @@
                 <text class="field-caption">具体请求名称</text>
                 <text class="log-detail-name">{{detail.requestNameText}}</text>
               </view>
-              <text class="badge badge--{{detail.httpStatusTone}}">{{detail.httpStatusText}}</text>
+              <view class="log-detail-top-badges">
+                <text wx:if="{{detail.failed}}" class="badge badge--rose">请求失败</text>
+                <text class="badge badge--{{detail.httpStatusTone}}">{{detail.httpStatusText}}</text>
+              </view>
             </view>
 
             <view class="log-detail-path-block">
@@ -166,6 +169,23 @@
             </view>
 
             <view class="filter-item filter-item--full">
+              <view class="failure-toggle-row {{filters.onlyFailed ? 'is-active' : ''}}" bindtap="onToggleOnlyFailed" aria-role="switch" aria-checked="{{filters.onlyFailed}}">
+                <view class="failure-toggle-copy">
+                  <text class="failure-toggle-title">只看请求失败</text>
+                  <text class="failure-toggle-hint">HTTP 状态码非 2xx/3xx，或存在业务错误码、异常摘要</text>
+                </view>
+                <view class="failure-toggle-switch {{filters.onlyFailed ? 'is-on' : ''}}">
+                  <view class="failure-toggle-knob"></view>
+                </view>
+              </view>
+            </view>
+
+            <view class="filter-item filter-item--full">
+              <text class="field-label">请求名称（中文模糊）</text>
+              <input class="filter-input" type="text" value="{{filters.requestName}}" placeholder="输入请求名称关键字（模糊匹配）" placeholder-class="input-placeholder" bindinput="onInputRequestName" />
+            </view>
+
+            <view class="filter-item filter-item--full">
               <text class="field-label">请求路径关键字</text>
               <input class="filter-input" type="text" value="{{filters.requestPath}}" placeholder="请求路径关键字（包含匹配）" placeholder-class="input-placeholder" bindinput="onInputRequestPath" />
             </view>
@@ -189,16 +209,6 @@
 
           <view wx:if="{{filtersExpanded}}" class="filter-expand">
             <view class="filter-grid">
-              <view class="filter-item filter-item--full">
-                <text class="field-label">请求方法</text>
-                <view class="method-row">
-                  <picker class="method-cell" mode="selector" range="{{httpMethodRange}}" value="{{httpMethodIndex}}" bindchange="onChangeHttpMethod">
-                    <view class="picker-value">{{httpMethodRange[httpMethodIndex]}}</view>
-                  </picker>
-                  <input class="filter-input method-input" type="text" value="{{filters.httpMethod}}" placeholder="或输入自定义方法" placeholder-class="input-placeholder" bindinput="onInputHttpMethod" />
-                </view>
-              </view>
-
               <view class="filter-item filter-item--half">
                 <text class="field-label">HTTP 状态码</text>
                 <input class="filter-input" type="number" value="{{filters.httpStatus}}" placeholder="状态码（100-599）" placeholder-class="input-placeholder" bindinput="onInputHttpStatus" />
@@ -243,12 +253,14 @@
             <view class="log-card-accent log-card-accent--{{item.httpStatusTone}}"></view>
             <view class="log-card-head">
               <text class="log-time">{{item.createTimeText}}</text>
-              <text class="badge badge--{{item.httpStatusTone}}">{{item.httpStatusText}}</text>
+              <view class="log-card-head-status">
+                <text wx:if="{{item.failed}}" class="badge badge--rose">请求失败</text>
+                <text class="badge badge--{{item.httpStatusTone}}">{{item.httpStatusText}}</text>
+              </view>
             </view>
 
             <view class="log-path-row">
               <text class="badge badge--{{item.clientTypeTone}}">{{item.clientTypeLabel}}</text>
-              <text class="badge badge--slate">{{item.httpMethodText}}</text>
               <text class="log-path">{{item.requestPathText}}</text>
             </view>
 

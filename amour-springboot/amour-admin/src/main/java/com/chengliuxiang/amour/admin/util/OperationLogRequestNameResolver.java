@@ -1,9 +1,13 @@
 package com.chengliuxiang.amour.admin.util;
 
+import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 按现有前台/小程序接口定义，将操作日志的 request_path 与 http_method 映射为具体请求名称。
@@ -15,7 +19,7 @@ public final class OperationLogRequestNameResolver {
     private static final Map<String, String> REQUEST_NAMES;
 
     static {
-        Map<String, String> names = new HashMap<>();
+        Map<String, String> names = new LinkedHashMap<>();
         names.put("POST /analytics/page-view", "上报页面浏览");
         names.put("POST /gallery/switch", "查询恋爱广场开关");
         names.put("POST /admin/space/plaza-switch/query", "查询恋爱广场开关（后台）");
@@ -122,6 +126,49 @@ public final class OperationLogRequestNameResolver {
             return "未知接口（" + method + " " + rawPath + "）";
         }
         return "未知接口（" + rawPath + "）";
+    }
+
+    /**
+     * 按请求名称字面量包含匹配，返回对应接口的路径候选。
+     *
+     * <p>每个接口同时生成原始路径、{@code /api} 前缀及尾斜杠变体并去重；
+     * 关键字空白或无匹配时返回空集合，由调用方返回空页。</p>
+     */
+    public static List<String> findNormalizedPathsByRequestName(String requestNameKeyword) {
+        String keyword = requestNameKeyword == null ? "" : requestNameKeyword.trim();
+        if (keyword.isEmpty()) {
+            return Collections.emptyList();
+        }
+        Set<String> paths = new LinkedHashSet<>();
+        for (Map.Entry<String, String> entry : REQUEST_NAMES.entrySet()) {
+            if (!entry.getValue().contains(keyword)) {
+                continue;
+            }
+            String key = entry.getKey();
+            int separator = key.indexOf(' ');
+            addPathCandidates(paths, separator >= 0 ? key.substring(separator + 1) : key);
+        }
+        if (paths.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return Collections.unmodifiableList(new ArrayList<>(paths));
+    }
+
+    private static void addPathCandidates(Set<String> paths, String rawPath) {
+        String normalizedPath = normalizeLookupPath(rawPath);
+        if (normalizedPath.isEmpty()) {
+            return;
+        }
+        String basePath = normalizedPath.startsWith("/") ? normalizedPath : "/" + normalizedPath;
+        paths.add(basePath);
+        if ("/".equals(basePath)) {
+            paths.add("/api");
+            paths.add("/api/");
+            return;
+        }
+        paths.add(basePath + "/");
+        paths.add("/api" + basePath);
+        paths.add("/api" + basePath + "/");
     }
 
     private static String normalizeLookupPath(String rawPath) {

@@ -74,7 +74,8 @@ test('筛选面板包含全部字段、明确的查询与重置按钮，查询/�
     'v-model="filters.timeRange"',
     'v-model="filters.userId"',
     'v-model="filters.clientType"',
-    'v-model="filters.httpMethod"',
+    'v-model="filters.onlyFailed"',
+    'v-model="filters.requestName"',
     'v-model="filters.httpStatus"',
     'v-model="filters.businessErrorCode"',
     'v-model="filters.traceId"',
@@ -82,6 +83,14 @@ test('筛选面板包含全部字段、明确的查询与重置按钮，查询/�
   ]) {
     assert.ok(page.includes(binding), `缺少筛选字段绑定 ${binding}`)
   }
+  // 请求方法筛选已移除，也不再导出方法下拉选项。
+  assert.equal(page.includes('filters.httpMethod'), false)
+  assert.equal(page.includes('HTTP_METHOD_OPTIONS'), false)
+  // 只看请求失败：原生复选框，变更即触发查询；请求名称支持中文模糊查询（回车/清空触发）。
+  assert.match(page, /<input[\s\S]{0,120}v-model="filters\.onlyFailed"[\s\S]{0,80}type="checkbox"[\s\S]{0,80}@change="applyFilters"/)
+  assert.match(page, /aria-label="只看请求失败"/)
+  assert.match(page, /<el-input[\s\S]{0,120}v-model="filters\.requestName"[\s\S]{0,220}placeholder="请求名称（中文模糊）"[\s\S]{0,300}@keyup\.enter="applyFilters"[\s\S]{0,80}@clear="applyFilters"/)
+  assert.match(page, /失败口径：HTTP 状态码不在 200-399，或业务错误码、异常摘要非空/)
   assert.match(page, /<el-date-picker[\s\S]{0,500}type="datetimerange"/)
   assert.match(page, /format="YYYY-MM-DD HH:mm"/)
   assert.match(page, /value-format="YYYY-MM-DD HH:mm:ss"/)
@@ -126,25 +135,33 @@ test('加载/错误重试/空结果与乱序响应处理', () => {
 
 test('表格列齐全、分页组件绑定与横向滚动', () => {
   const table = page.slice(page.indexOf('<table'), page.indexOf('</table>'))
-  assert.match(page, /<table class="w-full min-w-\[1680px\]/)
+  assert.match(page, /<table class="w-full min-w-\[1580px\]/)
   assert.match(page, /<div v-else class="overflow-x-auto">/)
-  for (const heading of ['时间', '用户', '请求端', '请求方法', '请求路径', '具体请求名称', '状态码', '业务错误码', '耗时', 'IP', '异常摘要', 'traceId', '操作']) {
+  for (const heading of ['时间', '用户', '请求端', '请求路径', '具体请求名称', '状态码', '业务错误码', '耗时', 'IP', '异常摘要', 'traceId', '操作']) {
     assert.match(table, new RegExp(`>\\s*${heading}\\s*<`), `缺少表头 ${heading}`)
   }
+  // 列表不再展示请求方法列，仅在详情抽屉保留。
+  assert.doesNotMatch(table, />\s*请求方法\s*</)
   for (const field of [
-    'row.createTime', 'row.clientType', 'row.httpMethod',
+    'row.createTime', 'row.clientType',
     'row.requestPath', 'row.httpStatus', 'row.businessErrorCode', 'row.durationMs', 'row.clientIp',
     'row.exceptionSummary', 'row.traceId',
   ]) {
     assert.ok(table.includes(field), `表格缺少字段 ${field}`)
   }
+  assert.equal(table.includes('httpMethodLabel(row.httpMethod)'), false)
+  // 失败行展示统一红色「请求失败」标识，状态码配色按统一失败口径决定。
+  assert.match(table, /isOperationLogFailed\(row\)/)
+  assert.match(table, /operationLogStatusBadgeClass\(row\)/)
+  assert.match(table, /请求失败/)
+  assert.match(table, /colspan="12"/)
   // 用户列通过纯函数合并展示 userDisplayName 与 userId（有昵称时附带 ID，否则显示用户 #ID）。
   assert.match(table, /formatUserPrimary\(row\)/)
   assert.match(table, /formatUserMeta\(row\)/)
   assert.match(page, /formatDurationMs\(row\.durationMs\)/)
   assert.match(page, /clientTypeLabel\(row\.clientType\)/)
   assert.match(table, /operationLogRequestName\(row\)/)
-  assert.match(page, /httpStatusBadgeClass\(row\.httpStatus\)/)
+  assert.equal(page.includes('httpStatusBadgeClass('), false)
   assert.match(page, /:title="formatTextOrDash\(row\.exceptionSummary\)"/)
   assert.match(page, /<AdminPagination v-model:current="current" v-model:page-size="pageSize" :total="total" :disabled="loading" \/>/)
   assert.match(page, /@dblclick="handleRowDoubleClick\(\$event, \(\) => openDetail\(row\)\)"/)
@@ -166,6 +183,11 @@ test('详情抽屉按 ID 调详情接口、原样只读展示正文并标注采�
   assert.match(drawer, /detail\.traceId/)
   assert.match(drawer, /具体请求名称/)
   assert.match(drawer, /operationLogRequestName\(detail\)/)
+  // 详情仍展示请求方法，并沿用统一失败口径标识失败请求。
+  assert.match(drawer, /httpMethodLabel\(detail\.httpMethod\)/)
+  assert.match(drawer, /isOperationLogFailed\(detail\)/)
+  assert.match(drawer, /operationLogStatusBadgeClass\(detail\)/)
+  assert.match(drawer, /请求失败/)
   assert.match(drawer, /采集时已脱敏/)
   assert.match(page, /rawTextOrDash/)
   assert.doesNotMatch(page, /v-html|innerHTML|decodeURIComponent|JSON\.parse\([^)]*Body|atob\(|desensit|maskSensitive|redact/i)

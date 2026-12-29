@@ -25,6 +25,12 @@ public class AdminOperationLogPageReqVO {
 
     private String httpMethod;
 
+    /** 按请求中文名称字面量模糊匹配；空白时忽略。 */
+    private String requestName;
+
+    /** 为 true 时只返回失败请求；为 null 或 false 时不过滤。 */
+    private Boolean onlyFailed;
+
     private Integer httpStatus;
 
     private String businessErrorCode;

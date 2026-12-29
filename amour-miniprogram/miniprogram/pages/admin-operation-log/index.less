@@ -69,6 +69,73 @@ page {
   line-height: 1.55;
 }
 
+.failure-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: @space-3;
+  min-height: 96rpx;
+  padding: @space-3;
+  border: 1rpx solid @rose-line-strong;
+  border-radius: @radius-md;
+  background: @bg-page;
+  box-sizing: border-box;
+}
+
+.failure-toggle-row.is-active {
+  border-color: @danger;
+  background: @danger-soft;
+}
+
+.failure-toggle-copy {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4rpx;
+}
+
+.failure-toggle-title {
+  color: @text-primary;
+  font-size: @font-sm;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.failure-toggle-row.is-active .failure-toggle-title { color: @danger; }
+
+.failure-toggle-hint {
+  color: @text-tertiary;
+  font-size: @font-xs;
+  line-height: 1.45;
+}
+
+.failure-toggle-switch {
+  position: relative;
+  flex: none;
+  width: 76rpx;
+  height: 44rpx;
+  border-radius: @radius-pill;
+  background: @rose-line-strong;
+  transition: background-color 0.18s ease;
+}
+
+.failure-toggle-switch.is-on { background: @danger; }
+
+.failure-toggle-knob {
+  position: absolute;
+  top: 4rpx;
+  left: 4rpx;
+  width: 36rpx;
+  height: 36rpx;
+  border-radius: 50%;
+  background: @bg-card;
+  box-shadow: @shadow-soft;
+  transition: transform 0.18s ease;
+}
+
+.failure-toggle-switch.is-on .failure-toggle-knob { transform: translateX(32rpx); }
+
 /* ------------------------------ 日志卡片 ------------------------------ */
 
 .log-card {
@@ -101,6 +168,16 @@ page {
   align-items: center;
   justify-content: space-between;
   gap: @space-2;
+}
+
+.log-card-head-status,
+.log-detail-top-badges {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: @space-1;
 }
 
 .log-time {

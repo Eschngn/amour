@@ -36,19 +36,18 @@
           >
             <el-option v-for="item in CLIENT_TYPE_OPTIONS" :key="item.value" :value="item.value" :label="item.label" />
           </el-select>
-          <el-select
-            v-model="filters.httpMethod"
-            clearable
-            filterable
-            allow-create
-            default-first-option
-            placeholder="全部方法"
-            aria-label="请求方法"
-            class="admin-filter-field admin-filter-field--select"
-            @change="applyFilters"
+          <label
+            class="admin-filter-field admin-filter-field--check"
+            title="HTTP 状态码不在 200-399，或业务错误码、异常摘要非空"
           >
-            <el-option v-for="item in HTTP_METHOD_OPTIONS" :key="item.value" :value="item.value" :label="item.label" />
-          </el-select>
+            <input
+              v-model="filters.onlyFailed"
+              type="checkbox"
+              aria-label="只看请求失败"
+              @change="applyFilters"
+            />
+            <span>只看请求失败</span>
+          </label>
           <el-input-number
             v-model="filters.httpStatus"
             :min="100"
@@ -75,6 +74,15 @@
             clearable
             placeholder="traceId（精确）"
             aria-label="traceId"
+            class="admin-filter-field admin-filter-field--wide"
+            @keyup.enter="applyFilters"
+            @clear="applyFilters"
+          />
+          <el-input
+            v-model="filters.requestName"
+            clearable
+            placeholder="请求名称（中文模糊）"
+            aria-label="请求名称（中文模糊）"
             class="admin-filter-field admin-filter-field--wide"
             @keyup.enter="applyFilters"
             @clear="applyFilters"
@@ -117,6 +125,7 @@
           </button>
         </div>
       </div>
+      <p class="mt-2 text-xs leading-5 text-slate-500">失败口径：HTTP 状态码不在 200-399，或业务错误码、异常摘要非空。</p>
     </section>
 
     <section class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm" aria-label="操作日志列表">
@@ -126,13 +135,12 @@
         <button type="button" class="ml-2 font-semibold underline" @click="load">重试</button>
       </div>
       <div v-else class="overflow-x-auto">
-        <table class="w-full min-w-[1680px] divide-y divide-slate-200 text-left text-sm">
+        <table class="w-full min-w-[1580px] divide-y divide-slate-200 text-left text-sm">
           <thead class="bg-slate-50 text-xs font-medium tracking-wide text-slate-500">
             <tr>
               <th scope="col" class="whitespace-nowrap px-5 py-3">时间</th>
               <th scope="col" class="px-4 py-3">用户</th>
               <th scope="col" class="px-4 py-3">请求端</th>
-              <th scope="col" class="px-4 py-3">请求方法</th>
               <th scope="col" class="px-4 py-3">请求路径</th>
               <th scope="col" class="px-4 py-3">具体请求名称</th>
               <th scope="col" class="px-4 py-3">状态码</th>
@@ -162,7 +170,6 @@
                   {{ clientTypeLabel(row.clientType) }}
                 </span>
               </td>
-              <td class="whitespace-nowrap px-4 py-4 font-mono text-xs font-semibold text-slate-700">{{ httpMethodLabel(row.httpMethod) }}</td>
               <td class="max-w-[20rem] px-4 py-4">
                 <p class="line-clamp-3 break-all font-mono text-[11px] leading-5 text-slate-600" :title="formatTextOrDash(row.requestPath)">
                   {{ formatTextOrDash(row.requestPath) }}
@@ -174,9 +181,18 @@
                 </p>
               </td>
               <td class="whitespace-nowrap px-4 py-4">
-                <span class="rounded-full px-2.5 py-1 text-[11px] font-semibold" :class="httpStatusBadgeClass(row.httpStatus)">
-                  {{ formatTextOrDash(row.httpStatus) }}
-                </span>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span
+                    v-if="isOperationLogFailed(row)"
+                    class="rounded-full bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-600"
+                  >请求失败</span>
+                  <span
+                    class="rounded-full px-2.5 py-1 text-[11px] font-semibold"
+                    :class="operationLogStatusBadgeClass(row)"
+                  >
+                    {{ formatTextOrDash(row.httpStatus) }}
+                  </span>
+                </div>
               </td>
               <td class="max-w-[10rem] px-4 py-4">
                 <span class="break-all font-mono text-[11px] text-slate-600">{{ formatTextOrDash(row.businessErrorCode) }}</span>
@@ -204,7 +220,7 @@
               </td>
             </tr>
             <tr v-if="!rows.length">
-              <td colspan="13" class="px-6 py-16 text-center text-sm text-slate-400">暂无符合条件的操作日志</td>
+              <td colspan="12" class="px-6 py-16 text-center text-sm text-slate-400">暂无符合条件的操作日志</td>
             </tr>
           </tbody>
         </table>
@@ -263,7 +279,14 @@
             <div>
               <p class="text-[11px] text-slate-400">状态码 / 业务错误码</p>
               <p class="mt-1 flex flex-wrap items-center gap-2">
-                <span class="rounded-full px-2.5 py-1 text-[11px] font-semibold" :class="httpStatusBadgeClass(detail.httpStatus)">
+                <span
+                  v-if="isOperationLogFailed(detail)"
+                  class="rounded-full bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-600"
+                >请求失败</span>
+                <span
+                  class="rounded-full px-2.5 py-1 text-[11px] font-semibold"
+                  :class="operationLogStatusBadgeClass(detail)"
+                >
                   {{ formatTextOrDash(detail.httpStatus) }}
                 </span>
                 <span class="break-all font-mono text-[11px] text-slate-600">{{ formatTextOrDash(detail.businessErrorCode) }}</span>
@@ -322,7 +345,6 @@ import { fetchAdminOperationLogDetail, fetchAdminOperationLogPage } from '@/api/
 import {
   CLIENT_TYPE_OPTIONS,
   DEFAULT_PAGE_SIZE,
-  HTTP_METHOD_OPTIONS,
   buildOperationLogPagePayload,
   clientTypeBadgeClass,
   clientTypeLabel,
@@ -332,7 +354,8 @@ import {
   formatUserMeta,
   formatUserPrimary,
   httpMethodLabel,
-  httpStatusBadgeClass,
+  isOperationLogFailed,
+  operationLogStatusBadgeClass,
   operationLogRequestName,
   rawTextOrDash,
 } from '@/utils/operationLogQuery'

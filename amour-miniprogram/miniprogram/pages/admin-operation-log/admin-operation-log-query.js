@@ -21,8 +21,6 @@ const CLIENT_TYPE_OPTIONS = [
   { value: 'miniprogram', label: '微信小程序端' },
 ]
 
-const HTTP_METHOD_OPTIONS = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'HEAD', 'OPTIONS']
-
 const TIME_FORMAT_HINT = '时间按整天筛选：开始日 00:00:00 至结束日 23:59:59（可只填一端，均为闭区间）'
 
 function createEmptyOperationLogFilters() {
@@ -31,7 +29,8 @@ function createEmptyOperationLogFilters() {
     endTime: '',
     userId: '',
     clientType: '',
-    httpMethod: '',
+    onlyFailed: false,
+    requestName: '',
     httpStatus: '',
     businessErrorCode: '',
     traceId: '',
@@ -79,6 +78,14 @@ function httpMethodLabel(value) {
 function isSuccessHttpStatus(status) {
   const value = toOptionalNumber(status)
   return value !== undefined && value >= 200 && value < 400
+}
+
+/** 请求失败口径：HTTP 状态码不在 200-399，或业务错误码 / 异常摘要非空。 */
+function isOperationLogFailed(row) {
+  const item = row && typeof row === 'object' ? row : {}
+  return !isSuccessHttpStatus(item.httpStatus)
+    || Boolean(trimmedText(item.businessErrorCode))
+    || Boolean(trimmedText(item.exceptionSummary))
 }
 
 function formatDurationMs(value) {
@@ -143,7 +150,8 @@ function normalizePageSize(value) {
  * 构造 `/admin/operation-log/list` 查询请求体：
  * - 字符串 trim 后非空才发送；空 / 空白条件不发；
  * - userId / httpStatus 转 number（调用方应先通过 validateOperationLogFilters）；
- * - clientType 小写且仅 web / miniprogram；httpMethod 大写；
+ * - clientType 小写且仅 web / miniprogram；
+ * - onlyFailed 仅在显式为 true 时发送；requestName 去空白后发送；
  * - 分页固定字段 current / size（默认 20，最大 100）。
  */
 function buildOperationLogPagePayload(filters, paging) {
@@ -167,8 +175,10 @@ function buildOperationLogPagePayload(filters, paging) {
   const clientType = normalizeClientType(source.clientType)
   if (clientType) payload.clientType = clientType
 
-  const httpMethod = trimmedText(source.httpMethod).toUpperCase()
-  if (httpMethod) payload.httpMethod = httpMethod
+  if (source.onlyFailed === true) payload.onlyFailed = true
+
+  const requestName = trimmedText(source.requestName)
+  if (requestName) payload.requestName = requestName
 
   const httpStatus = toOptionalNumber(source.httpStatus)
   if (httpStatus !== undefined) payload.httpStatus = httpStatus
@@ -258,6 +268,7 @@ function validateOperationLogFilters(filters) {
 function buildOperationLogRow(row) {
   const item = row && typeof row === 'object' ? row : {}
   const hasId = toOptionalNumber(item.id) !== undefined
+  const failed = isOperationLogFailed(item)
   return {
     id: hasId ? item.id : '-',
     createTimeText: formatTextOrDash(item.createTime),
@@ -269,7 +280,8 @@ function buildOperationLogRow(row) {
     requestPathText: formatTextOrDash(item.requestPath),
     requestNameText: operationLogRequestName(item),
     httpStatusText: formatTextOrDash(item.httpStatus),
-    httpStatusTone: isSuccessHttpStatus(item.httpStatus) ? 'emerald' : 'rose',
+    failed,
+    httpStatusTone: failed ? 'rose' : 'emerald',
     businessErrorCodeText: formatTextOrDash(item.businessErrorCode),
     durationText: formatDurationMs(item.durationMs),
     clientIpText: formatTextOrDash(item.clientIp),
@@ -282,6 +294,7 @@ function buildOperationLogRow(row) {
 function buildOperationLogDetail(detail) {
   const item = detail && typeof detail === 'object' ? detail : {}
   const hasId = toOptionalNumber(item.id) !== undefined
+  const failed = isOperationLogFailed(item)
   return {
     idText: hasId ? `#${item.id}` : '-',
     createTimeText: formatTextOrDash(item.createTime),
@@ -292,7 +305,8 @@ function buildOperationLogDetail(detail) {
     requestNameText: formatTextOrDash(item.requestName || operationLogRequestName(item)),
     requestPathText: formatTextOrDash(item.requestPath),
     httpStatusText: formatTextOrDash(item.httpStatus),
-    httpStatusTone: isSuccessHttpStatus(item.httpStatus) ? 'emerald' : 'rose',
+    failed,
+    httpStatusTone: failed ? 'rose' : 'emerald',
     businessErrorCodeText: formatTextOrDash(item.businessErrorCode),
     durationText: formatDurationMs(item.durationMs),
     clientIpText: formatTextOrDash(item.clientIp),
@@ -308,7 +322,6 @@ module.exports = {
   MAX_PAGE_SIZE,
   CLIENT_TYPE_LABELS,
   CLIENT_TYPE_OPTIONS,
-  HTTP_METHOD_OPTIONS,
   TIME_FORMAT_HINT,
   createEmptyOperationLogFilters,
   trimmedText,
@@ -318,6 +331,7 @@ module.exports = {
   clientTypeBadgeTone,
   httpMethodLabel,
   isSuccessHttpStatus,
+  isOperationLogFailed,
   formatDurationMs,
   formatTextOrDash,
   rawTextOrDash,

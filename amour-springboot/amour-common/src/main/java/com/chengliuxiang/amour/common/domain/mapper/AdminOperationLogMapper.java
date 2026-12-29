@@ -46,12 +46,15 @@ public interface AdminOperationLogMapper extends com.baomidou.mybatisplus.core.m
      * 分页查询。时间参数为与 create_time 存储格式一致的本地时间字符串
      * （yyyy-MM-dd HH:mm:ss），闭区间；SQLite 文本按字典序比较即时间顺序。
      * 所有条件均使用 MyBatis 参数绑定，LIKE 关键字内部的 % / _ 按字面量处理。
+     * onlyFailed 为 true 时仅保留失败请求；requestNamePaths 为 null 时不过滤，
+     * 为空集合时不匹配任何记录，非空时按路径精确 IN 过滤。
      */
     default IPage<RequestOperationLogReadDO> selectOperationLogPage(long current, long size, String startTime,
                                                                     String endTime, Long userId, String clientType,
-                                                                    String httpMethod, Integer httpStatus,
-                                                                    String businessErrorCode, String traceId,
-                                                                    String requestPathPattern) {
+                                                                    String httpMethod, Boolean onlyFailed,
+                                                                    List<String> requestNamePaths,
+                                                                    Integer httpStatus, String businessErrorCode,
+                                                                    String traceId, String requestPathPattern) {
         LambdaQueryWrapper<RequestOperationLogReadDO> wrapper =
                 new LambdaQueryWrapper<RequestOperationLogReadDO>()
                         .select(RequestOperationLogReadDO::getId,
@@ -88,6 +91,19 @@ public interface AdminOperationLogMapper extends com.baomidou.mybatisplus.core.m
                         .eq(StringUtils.isNotBlank(businessErrorCode),
                                 RequestOperationLogReadDO::getBusinessErrorCode, businessErrorCode)
                         .eq(StringUtils.isNotBlank(traceId), RequestOperationLogReadDO::getTraceId, traceId);
+        if (Boolean.TRUE.equals(onlyFailed)) {
+            wrapper.and(w -> w.lt(RequestOperationLogReadDO::getHttpStatus, 200)
+                    .or().ge(RequestOperationLogReadDO::getHttpStatus, 400)
+                    .or().apply("TRIM(COALESCE(business_error_code, '')) <> ''")
+                    .or().apply("TRIM(COALESCE(exception_summary, '')) <> ''"));
+        }
+        if (requestNamePaths != null) {
+            if (requestNamePaths.isEmpty()) {
+                wrapper.apply("1 = 0");
+            } else {
+                wrapper.in(RequestOperationLogReadDO::getRequestPath, requestNamePaths);
+            }
+        }
         if (StringUtils.isNotBlank(requestPathPattern)) {
             // 自定义参数化 LIKE：用户输入先按字面量转义 \，% 与 _ 作为普通字符匹配。
             wrapper.apply("request_path LIKE {0} ESCAPE '\\'", requestPathPattern);

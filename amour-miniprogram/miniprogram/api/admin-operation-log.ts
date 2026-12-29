@@ -21,6 +21,8 @@ export interface AdminOperationLogPageQuery {
   userId?: number | null
   clientType?: string | null
   httpMethod?: string | null
+  onlyFailed?: boolean | null
+  requestName?: string | null
   httpStatus?: number | null
   businessErrorCode?: string | null
   traceId?: string | null

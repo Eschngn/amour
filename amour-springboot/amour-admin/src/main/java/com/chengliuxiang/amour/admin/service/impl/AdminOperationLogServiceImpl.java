@@ -89,10 +89,25 @@ public class AdminOperationLogServiceImpl implements AdminOperationLogService {
         String requestPathKeyword = trimToNull(query.getRequestPath());
         String requestPathPattern = requestPathKeyword == null
                 ? null : "%" + escapeLike(requestPathKeyword) + "%";
+        String requestNameKeyword = trimToNull(query.getRequestName());
+        List<String> requestNamePaths = null;
+        if (requestNameKeyword != null) {
+            requestNamePaths = OperationLogRequestNameResolver
+                    .findNormalizedPathsByRequestName(requestNameKeyword);
+            if (requestNamePaths.isEmpty()) {
+                return Response.success(PageResult.<AdminOperationLogPageRspVO>builder()
+                        .current(current)
+                        .size(size)
+                        .total(0L)
+                        .records(Collections.emptyList())
+                        .build());
+            }
+        }
+        Boolean onlyFailed = Boolean.TRUE.equals(query.getOnlyFailed());
 
         IPage<RequestOperationLogReadDO> page = adminOperationLogMapper.selectOperationLogPage(
-                current, size, startTime, endTime, userId, clientType, httpMethod, httpStatus,
-                businessErrorCode, traceId, requestPathPattern);
+                current, size, startTime, endTime, userId, clientType, httpMethod, onlyFailed,
+                requestNamePaths, httpStatus, businessErrorCode, traceId, requestPathPattern);
 
         List<RequestOperationLogReadDO> rows = page.getRecords() == null
                 ? Collections.emptyList() : page.getRecords();

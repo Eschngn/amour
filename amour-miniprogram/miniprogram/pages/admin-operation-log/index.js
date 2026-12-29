@@ -31,7 +31,6 @@ const {
 const {
   DEFAULT_PAGE_SIZE,
   CLIENT_TYPE_OPTIONS,
-  HTTP_METHOD_OPTIONS,
   TIME_FORMAT_HINT,
   createEmptyOperationLogFilters,
   normalizePageNumber,
@@ -53,7 +52,6 @@ const BODY_NOTICE = '以下正文为采集时已脱敏并截断后的存储值�
 const DETAIL_LEAVE_DURATION = DETAIL_SWIPE_DURATION
 
 const CLIENT_TYPE_PICKER = CLIENT_TYPE_OPTIONS.map(item => item.label)
-const HTTP_METHOD_PICKER = ['全部方法'].concat(HTTP_METHOD_OPTIONS)
 const CLIENT_TYPE_VALUES = CLIENT_TYPE_OPTIONS.map(item => item.value)
 
 Page({
@@ -65,8 +63,6 @@ Page({
     endDate: '',
     clientTypeIndex: 0,
     clientTypeRange: CLIENT_TYPE_PICKER,
-    httpMethodIndex: 0,
-    httpMethodRange: HTTP_METHOD_PICKER,
     timeFormatHint: TIME_FORMAT_HINT,
 
     rows: [],
@@ -172,8 +168,12 @@ Page({
     this.setData({ 'filters.requestPath': (event && event.detail && event.detail.value) || '' })
   },
 
-  onInputHttpMethod(event) {
-    this.setData({ 'filters.httpMethod': (event && event.detail && event.detail.value) || '' })
+  onInputRequestName(event) {
+    this.setData({ 'filters.requestName': (event && event.detail && event.detail.value) || '' })
+  },
+
+  onToggleOnlyFailed() {
+    this.setData({ 'filters.onlyFailed': !this.data.filters.onlyFailed })
   },
 
   onChangeClientType(event) {
@@ -182,15 +182,6 @@ Page({
     this.setData({
       clientTypeIndex: index,
       'filters.clientType': CLIENT_TYPE_VALUES[index],
-    })
-  },
-
-  onChangeHttpMethod(event) {
-    const index = Number(event && event.detail && event.detail.value)
-    if (!Number.isInteger(index) || index < 0 || index >= HTTP_METHOD_PICKER.length) return
-    this.setData({
-      httpMethodIndex: index,
-      'filters.httpMethod': index === 0 ? '' : HTTP_METHOD_PICKER[index],
     })
   },
 
@@ -249,7 +240,6 @@ Page({
       startDate: '',
       endDate: '',
       clientTypeIndex: 0,
-      httpMethodIndex: 0,
     })
     await this.loadList(1)
   },
@@ -670,7 +660,6 @@ Page({
 
 module.exports = {
   CLIENT_TYPE_PICKER,
-  HTTP_METHOD_PICKER,
   BODY_NOTICE,
   EMPTY_LIST_TEXT,
   EMPTY_DETAIL_TEXT,
